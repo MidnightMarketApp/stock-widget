@@ -9,3 +9,11 @@ the widget only accepts updates from this repository.
 
 Holdings and settings are stored only on each computer
 (`%APPDATA%\stock-widget\widget-data.json`) and are never part of an update.
+
+## iPhone
+
+The `mobile/` folder is the iPhone version, which runs in the free
+[Scriptable](https://apps.apple.com/app/scriptable/id1405459188) app.
+Copy `mobile/Stock Widget (loader).js` into a new Scriptable script; it
+downloads `mobile/stock-widget.js` from here each time it runs, so it stays
+up to date automatically.
