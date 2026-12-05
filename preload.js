@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('widget', {
   setStore: (patch) => ipcRenderer.invoke('store:set', patch),
   fetchQuotes: (symbols) => ipcRenderer.invoke('quotes:fetch', symbols),
   importFidelity: () => ipcRenderer.invoke('import:fidelity'),
+  fetchChart: (symbol, range) => ipcRenderer.invoke('chart:fetch', symbol, range),
+  notify: (title, body) => ipcRenderer.send('notify', { title, body }),
   setBounds: (b) => ipcRenderer.send('win:setBounds', b),
   getBounds: () => ipcRenderer.invoke('win:getBounds'),
   setEditing: (v) => ipcRenderer.send('ui:editing', v),
@@ -12,7 +14,7 @@ contextBridge.exposeInMainWorld('widget', {
   hide: () => ipcRenderer.send('win:hide'),
   quit: () => ipcRenderer.send('app:quit'),
   on: (channel, fn) => {
-    const allowed = ['ui:edit', 'ui:refresh', 'ui:preset', 'ui:settings', 'ui:account', 'ui:toast'];
+    const allowed = ['ui:edit', 'ui:refresh', 'ui:preset', 'ui:settings', 'ui:account', 'ui:toast', 'ui:imported'];
     if (allowed.includes(channel)) ipcRenderer.on(channel, (_e, payload) => fn(payload));
   }
 });

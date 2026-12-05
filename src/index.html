@@ -13,7 +13,7 @@
     <section id="front" class="face">
       <header class="hdr drag">
         <div class="hdr-row">
-          <span id="acctTitle" class="title">Individual</span>
+          <span id="acctTitle" class="title">Total Portfolio</span>
           <span id="status" class="status"><i class="dot"></i><span id="statusText">Loading…</span></span>
           <button id="menuBtn" class="icon-btn no-drag" title="Menu">&#8943;</button>
         </div>
@@ -38,8 +38,20 @@
       </header>
 
       <div id="listWrap" class="list-wrap">
-        <div class="list-cap"><span id="holdCount">Holdings</span><span id="modeLbl" class="mode no-drag" title="Change what the colored badges show">Today % ⇅</span></div>
+        <div class="list-cap">
+          <span id="holdCount">Holdings</span>
+          <div class="cap-right no-drag">
+            <span id="modeLbl" class="mode" title="Change what the colored numbers show">Today % ⇅</span>
+            <div class="vseg" id="viewSeg">
+              <button data-view="list" title="List"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 2.5h10M1 6h10M1 9.5h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+              <button data-view="alloc" title="Allocation"><svg width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6 6V1.4A4.6 4.6 0 0 1 10.6 6Z" fill="currentColor"/></svg></button>
+              <button data-view="hist" title="History"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 10l3.2-3.6 2.4 2L11 2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            </div>
+          </div>
+        </div>
         <div id="list" class="list"></div>
+        <div id="alloc" class="panel" hidden></div>
+        <div id="hist" class="panel" hidden></div>
         <div id="empty" class="empty" hidden>
           <p id="emptyText">Add the stocks in this account to see live prices and your gains.</p>
           <button id="emptyAdd" class="pill-btn no-drag">Add Stocks</button>
@@ -48,11 +60,49 @@
 
       <footer class="ftr drag">
         <div class="tabs no-drag" id="tabs">
-          <button data-acct="individual">Individual</button>
-          <button data-acct="roth">Roth IRA</button>
+          <button data-acct="individual"><span class="full">Individual</span><span class="short">Indiv</span></button>
+          <button data-acct="roth"><span class="full">Roth IRA</span><span class="short">Roth</span></button>
+          <button data-acct="watch"><span class="full">Watchlist</span><span class="short">Watch</span></button>
         </div>
         <span id="updated" class="updated">—</span>
       </footer>
+    </section>
+
+    <!-- DETAIL: tap a stock -->
+    <section id="detail" class="face detail" hidden>
+      <header class="hdr drag">
+        <div class="hdr-row">
+          <button id="dBack" class="icon-btn back-btn no-drag" title="Back">‹</button>
+          <div class="d-title"><span id="dSym" class="d-sym">—</span><span id="dName" class="d-name"></span></div>
+          <button id="dWatch" class="watch-btn no-drag" title="Watchlist">☆</button>
+        </div>
+      </header>
+      <div class="d-body no-drag">
+        <div id="dPrice" class="d-price">—</div>
+        <div id="dChg" class="d-chg"></div>
+        <div id="dExt" class="d-ext"></div>
+        <div class="rseg" id="dRanges">
+          <button data-r="1d">1D</button><button data-r="5d">5D</button><button data-r="1mo">1M</button>
+          <button data-r="6mo">6M</button><button data-r="1y">1Y</button><button data-r="5y">5Y</button>
+        </div>
+        <div id="dChart" class="d-chart"></div>
+        <div id="dStats" class="d-grid"></div>
+        <div id="dPos"></div>
+        <div class="d-sec">
+          <div class="d-sec-h">Price Alerts</div>
+          <div id="dAlerts"></div>
+          <div class="alert-add">
+            <select id="aType">
+              <option value="above">Price rises above</option>
+              <option value="below">Price falls below</option>
+              <option value="move">Moves up or down by %</option>
+            </select>
+            <input id="aVal" inputmode="decimal" placeholder="$">
+            <button id="aAdd" class="pill-btn">Add</button>
+          </div>
+          <p id="aMsg" class="ed-msg"></p>
+        </div>
+      </div>
     </section>
 
     <!-- BACK: editor -->
@@ -65,11 +115,12 @@
         <div class="tabs ed-tabs no-drag" id="edTabs">
           <button data-acct="individual">Individual</button>
           <button data-acct="roth">Roth IRA</button>
+          <button data-acct="watch">Watchlist</button>
         </div>
       </header>
 
       <div class="editor no-drag">
-        <div class="ed-head"><span>Ticker</span><span>Shares</span><span>Avg cost / share</span><span></span></div>
+        <div class="ed-head" id="edHead"><span>Ticker</span><span>Shares</span><span>Avg cost / share</span><span></span></div>
         <div id="edRows"></div>
         <div class="ed-actions">
           <button id="addRow" class="link-btn">+ Add stock</button>
@@ -78,6 +129,10 @@
         <p id="edMsg" class="ed-msg"></p>
 
         <div class="settings">
+          <div class="set-h">Price alerts</div>
+          <div id="edAlerts" class="ed-alerts"></div>
+
+          <div class="set-h">Settings</div>
           <label class="set-row">Refresh every
             <select id="setRefresh">
               <option value="2">2 sec</option><option value="5">5 sec</option>
@@ -90,11 +145,12 @@
               <button data-theme="default">Default</button><button data-theme="oled">OLED Black</button>
             </div>
           </div>
-          <label class="set-row">Keep on top <input type="checkbox" id="setTop"></label>
-          <label class="set-row">Lock position &amp; size <input type="checkbox" id="setLock"></label>
-          <label class="set-row">Start with Windows <input type="checkbox" id="setLogin"></label>
+          <label class="set-row desk-only">Auto-import Fidelity downloads <input type="checkbox" id="setAuto"></label>
+          <label class="set-row desk-only">Keep on top <input type="checkbox" id="setTop"></label>
+          <label class="set-row desk-only">Lock position &amp; size <input type="checkbox" id="setLock"></label>
+          <label class="set-row desk-only">Start with Windows <input type="checkbox" id="setLogin"></label>
         </div>
-        <p class="fine">Resize by dragging any edge or corner of the widget (hold Shift to snap to 10 px), or click the widget and press Ctrl + arrow keys to resize 1 px at a time. Prices from Yahoo Finance, including pre-market and after-hours trading.</p>
+        <p class="fine desk-only">Auto-import: when you download your positions from Fidelity.com (Positions → Download), the widget picks the file up from your Downloads folder and updates your holdings automatically.<br><br>Resize by dragging any edge or corner (hold Shift to snap to 10 px), or click the widget and press Ctrl + arrow keys to resize 1 px at a time.</p>
       </div>
     </section>
 

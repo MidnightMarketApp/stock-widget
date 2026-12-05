@@ -1,5 +1,5 @@
 // Stock Widget - main process
-const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, screen, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, screen, dialog, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -18,7 +18,13 @@ const DEFAULTS = {
   launchAtLogin: false,
   refreshSeconds: 5,
   displayMode: 0,
-  theme: 'default'         // default | oled
+  theme: 'default',        // default | oled
+  watchlist: [],           // ['TSLA', ...]
+  alerts: [],              // [{ id, symbol, type: above|below|move, value, active }]
+  history: [],             // [{ d: 'YYYY-MM-DD', t, i, r }] daily portfolio values
+  view: 'list',            // list | alloc | hist
+  autoImport: true,        // pick up Fidelity positions CSVs from Downloads
+  lastAutoImport: null
 };
 
 let win = null;
@@ -37,7 +43,7 @@ function load() {
     delete d.holdings;
   }
   d.accounts = { individual: [], roth: [], ...(d.accounts || {}) };
-  if (!ACCOUNTS.includes(d.activeAccount)) d.activeAccount = 'individual';
+  if (![...ACCOUNTS, 'watch'].includes(d.activeAccount)) d.activeAccount = 'individual';
   delete d.size;
   return d;
 }
@@ -119,7 +125,10 @@ async function fetchQuote(symbol) {
         spark: spark.length >= 2 ? spark : cl.filter(v => v != null),
         session,
         marketOpen: session === 'open',
-        time: m.regularMarketTime ? m.regularMarketTime * 1000 : Date.now()
+        time: m.regularMarketTime ? m.regularMarketTime * 1000 : Date.now(),
+        dayHigh: m.regularMarketDayHigh ?? null, dayLow: m.regularMarketDayLow ?? null,
+        wkHigh: m.fiftyTwoWeekHigh ?? null, wkLow: m.fiftyTwoWeekLow ?? null,
+        volume: m.regularMarketVolume ?? null
       };
     } catch (e) {
       lastErr = e;
@@ -134,6 +143,38 @@ ipcMain.handle('quotes:fetch', async (_e, symbols) => {
   return results.map((r, i) => r.status === 'fulfilled'
     ? { symbol: symbols[i], ok: true, data: r.value }
     : { symbol: symbols[i], ok: false, error: String(r.reason?.message || r.reason) });
+});
+
+// ---------- charts for the detail / history views ----------
+const CHART_RANGES = { '1d': '5m', '5d': '15m', '1mo': '1d', '3mo': '1d', '6mo': '1d', '1y': '1d', '5y': '1wk' };
+async function fetchChart(symbol, range) {
+  const interval = CHART_RANGES[range];
+  if (!interval) throw new Error('bad range');
+  let lastErr;
+  for (const host of ['query1.finance.yahoo.com', 'query2.finance.yahoo.com']) {
+    try {
+      const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=${interval}&includePrePost=false&_=${Date.now()}`;
+      const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, cache: 'no-store' });
+      const j = await r.json().catch(() => null);
+      const res = j?.chart?.result?.[0];
+      if (!res) throw new Error(j?.chart?.error?.description || `HTTP ${r.status}`);
+      const ts = res.timestamp || [], cl = res.indicators?.quote?.[0]?.close || [];
+      const points = [];
+      for (let i = 0; i < ts.length; i++) if (cl[i] != null) points.push({ t: ts[i] * 1000, v: cl[i] });
+      return { points, prevClose: res.meta?.chartPreviousClose ?? res.meta?.previousClose ?? null };
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error('Failed');
+}
+ipcMain.handle('chart:fetch', (_e, symbol, range) => fetchChart(symbol, range));
+
+ipcMain.on('notify', (_e, { title, body }) => {
+  try {
+    if (!Notification.isSupported()) return;
+    const n = new Notification({ title, body, icon: path.join(__dirname, 'assets', 'icon.png') });
+    n.on('click', () => { if (win) { win.show(); win.focus(); } });
+    n.show();
+  } catch (e) { console.error('notify failed', e); }
 });
 
 // ---------- Fidelity positions CSV import ----------
@@ -209,6 +250,61 @@ ipcMain.handle('import:fidelity', async () => {
   } catch (e) { return { error: e.message }; }
 });
 
+// ---------- auto-import: watch Downloads for new Fidelity positions files ----------
+function mergeInto(list, add) {
+  const m = new Map();
+  for (const h of [...list, ...add]) {
+    const c = m.get(h.symbol) || { symbol: h.symbol, shares: 0, costTotal: 0, costKnown: true };
+    c.shares += +h.shares || 0;
+    if (h.cost == null) c.costKnown = false; else c.costTotal += h.cost * (+h.shares || 0);
+    m.set(h.symbol, c);
+  }
+  return [...m.values()].map(c => ({ symbol: c.symbol, shares: +c.shares.toFixed(6), cost: c.costKnown && c.shares ? +(c.costTotal / c.shares).toFixed(4) : null }));
+}
+
+function autoImportFile(full) {
+  if (data.autoImport === false) return;
+  let st;
+  try { st = fs.statSync(full); } catch { return; }
+  if (!st.isFile() || st.size === 0 || st.size > 5 * 1024 * 1024) return;
+  const sig = `${full}|${st.mtimeMs}|${st.size}`;
+  if (data.lastAutoImport === sig) return;
+  let text;
+  try { text = fs.readFileSync(full, 'utf8'); } catch { return; }
+  const head = text.slice(0, 2000).toLowerCase();
+  if (!(head.includes('symbol') && head.includes('quantity') && head.includes('account'))) return;  // not a Fidelity positions file
+  let groups;
+  try { groups = parseFidelityPositions(text); } catch { return; }
+  if (!groups.length) return;
+  const single = groups.length === 1;
+  const fallback = ACCOUNTS.includes(data.activeAccount) ? data.activeAccount : 'individual';
+  const incoming = {};
+  for (const g of groups) {
+    const b = /roth/i.test(g.name) ? 'roth' : /individual|brokerage|joint/i.test(g.name) ? 'individual' : (single ? fallback : 'individual');
+    incoming[b] = mergeInto(incoming[b] || [], g.holdings);
+  }
+  data.accounts = { ...data.accounts, ...incoming };
+  data.lastAutoImport = sig;
+  save();
+  const parts = Object.keys(incoming).map(b => `${incoming[b].length} ${b === 'roth' ? 'Roth IRA' : 'Individual'}`);
+  const summary = `Imported from Fidelity: ${parts.join(' · ')} positions`;
+  send('ui:imported', { store: data, summary });
+  try { if (Notification.isSupported()) new Notification({ title: 'Stock Widget', body: summary + ` (${path.basename(full)})` }).show(); } catch {}
+}
+
+function watchDownloads() {
+  const dir = app.getPath('downloads');
+  const timers = new Map();
+  try {
+    fs.watch(dir, (_ev, file) => {
+      if (!file || !/\.csv$/i.test(file)) return;          // ignores .crdownload / .tmp until renamed
+      const full = path.join(dir, file);
+      clearTimeout(timers.get(full));
+      timers.set(full, setTimeout(() => { timers.delete(full); autoImportFile(full); }, 1500));
+    });
+  } catch (e) { console.error('downloads watch failed', e); }
+}
+
 // ---------- store ----------
 ipcMain.handle('store:get', () => data);
 ipcMain.handle('store:set', (_e, patch) => {
@@ -266,7 +362,7 @@ function menuTemplate() {
     { label: 'Refresh Now', click: () => send('ui:refresh') },
     { label: `Check for Updates (v${localVersion()})`, click: () => checkForUpdates(true) },
     { type: 'separator' },
-    { label: 'Account', submenu: [['individual', 'Individual'], ['roth', 'Roth IRA']].map(([k, l]) => ({
+    { label: 'Account', submenu: [['individual', 'Individual'], ['roth', 'Roth IRA'], ['watch', 'Watchlist']].map(([k, l]) => ({
         label: l, type: 'radio', checked: data.activeAccount === k, click: () => send('ui:account', k)
       })) },
     { label: 'Size Preset', submenu: Object.entries(PRESETS).map(([l, [w, h]]) => ({
@@ -437,6 +533,7 @@ if (!app.requestSingleInstanceLock()) {
     createWindow();
     createTray();
     watchForUpdates();
+    watchDownloads();
     setTimeout(() => checkForUpdates(false), 15000);
     setInterval(() => checkForUpdates(false), UPDATE_EVERY_MS);
   });

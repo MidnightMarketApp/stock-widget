@@ -1,11 +1,13 @@
-// Stock Widget - renderer
+// Stock Widget - renderer (shared by the Windows app and the iPhone app)
 const api = window.widget;
 const $ = (id) => document.getElementById(id);
 
 const ACCT_LABEL = { individual: 'Individual', roth: 'Roth IRA' };
+const TAB_LABEL = { individual: 'Individual', roth: 'Roth IRA', watch: 'Watchlist' };
 const MODES = ['Today %', 'Today $', 'All-time $', 'All-time %'];
 const MIN_W = 180, MIN_H = 180;
 const CLOSED_SECS = 15;   // overnight / weekends
+const PALETTE = ['#0a84ff', '#30d158', '#ff9f0a', '#bf5af2', '#ff375f', '#64d2ff', '#ffd60a', '#ac8e68', '#5e5ce6', '#8e8e93'];
 
 let store = null;
 let quotes = {};       // SYMBOL -> quote
@@ -15,12 +17,22 @@ let lastUpdate = null;
 let timer = null;
 let editing = false;
 let fetching = false;
-let drafts = null;     // editor working copy { individual: [...], roth: [...] }
+let drafts = null;     // editor working copy { individual, roth, watch }
 let edAcct = 'individual';
-let preEditBounds = null;
+let overlay = null;    // null | 'edit' | 'detail'
+let preOverlayBounds = null;
+let detailSym = null, detailRange = '1d', detailChartAt = 0, detailRngHtml = '';
+const chartCache = {}; // `${sym}|${range}` -> { at, data }
 
-const holdings = () => store.accounts[store.activeAccount] || [];
-const allSymbols = () => [...new Set(Object.values(store.accounts).flat().map(h => h.symbol))];
+// ---------- store helpers ----------
+const isWatchTab = () => store.activeAccount === 'watch';
+const holdings = () => isWatchTab() ? [] : (store.accounts[store.activeAccount] || []);
+const allHoldings = () => [...(store.accounts.individual || []), ...(store.accounts.roth || [])];
+const watchlist = () => store.watchlist || [];
+const allSymbols = () => [...new Set([...allHoldings().map(h => h.symbol), ...watchlist()])];
+const positionsFor = (sym) => Object.keys(ACCT_LABEL).flatMap(a => (store.accounts[a] || []).filter(h => h.symbol === sym).map(h => ({ acct: a, h })));
+const activeAlerts = (sym) => (store.alerts || []).filter(a => a.symbol === sym && a.active);
+const etDate = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(d);
 
 // ---------- formatting ----------
 const fmtMoney = (v, cur = 'USD') => {
@@ -31,9 +43,11 @@ const fmtMoney = (v, cur = 'USD') => {
 const fmtSigned = (v) => (v == null || !isFinite(v)) ? '—' : (v >= 0 ? '+' : '−') + fmtMoney(Math.abs(v));
 const fmtPct = (v) => (v == null || !isFinite(v)) ? '—' : (v >= 0 ? '+' : '−') + Math.abs(v * 100).toFixed(2) + '%';
 const fmtArrowPct = (v) => (v == null || !isFinite(v)) ? '' : (v > 0 ? '▲ ' : v < 0 ? '▼ ' : '') + Math.abs(v * 100).toFixed(2) + '%';
+const fmtBig = (v) => (v == null || !isFinite(v)) ? '—' : v >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(1) + 'K' : String(v);
 const cls = (v) => (v == null || !isFinite(v) || Math.abs(v) < 1e-9) ? '' : (v > 0 ? 'up' : 'down');
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const extLabel = (s) => s === 'pre' ? 'Pre-Market' : 'After Hours';
+const livePrice = (q) => q.extPrice ?? q.price;
 
 // ---------- math ----------
 function positionStats(h) {
@@ -100,6 +114,69 @@ function sparkSvg(q) {
   </svg>`;
 }
 
+// ---------- big interactive chart (detail + history) ----------
+let chartSeq = 0;
+function drawChart(el, { pts, color, base, refs = [], height = 170, fmtT, fmtV = fmtMoney }) {
+  el.innerHTML = '';
+  if (!pts || pts.length < 2) { el.innerHTML = '<div class="chart-empty">No chart data</div>'; return; }
+  const W = Math.max(200, el.clientWidth || 340), H = height, padT = 8, padB = 8;
+  const vals = pts.map(p => p.v);
+  let min = Math.min(...vals), max = Math.max(...vals);
+  if (base != null) { min = Math.min(min, base); max = Math.max(max, base); }
+  const span0 = (max - min) || Math.abs(max) * 0.01 || 1;
+  const shownRefs = refs.filter(r => r.v != null && r.v >= min - span0 * 0.25 && r.v <= max + span0 * 0.25);
+  for (const r of shownRefs) { min = Math.min(min, r.v); max = Math.max(max, r.v); }
+  const span = (max - min) || 1;
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t, tspan = (t1 - t0) || 1;
+  const X = (t) => ((t - t0) / tspan) * W;
+  const Y = (v) => padT + (1 - (v - min) / span) * (H - padT - padB);
+  const d = pts.map((p, i) => (i ? 'L' : 'M') + X(p.t).toFixed(1) + ' ' + Y(p.v).toFixed(1)).join(' ');
+  const gid = 'g' + (++chartSeq);
+  const refSvg = [
+    base != null ? `<line x1="0" x2="${W}" y1="${Y(base)}" y2="${Y(base)}" stroke="rgba(255,255,255,.28)" stroke-dasharray="3 3"/>` : '',
+    ...shownRefs.map(r => `<line x1="0" x2="${W}" y1="${Y(r.v)}" y2="${Y(r.v)}" stroke="${r.color}" stroke-dasharray="5 4" stroke-width="1.2"/>
+      <text x="${W - 4}" y="${Y(r.v) - 4}" text-anchor="end" class="ref-lbl" fill="${r.color}">${esc(r.label)}</text>`)
+  ].join('');
+  el.innerHTML = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
+      <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="${color}" stop-opacity=".28"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
+      <path d="${d} L${W} ${H} L0 ${H} Z" fill="url(#${gid})"/>
+      ${refSvg}
+      <path d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+      <line class="xh" x1="0" x2="0" y1="0" y2="${H}" stroke="rgba(255,255,255,.45)" visibility="hidden"/>
+      <circle class="xd" r="4" fill="${color}" stroke="#000" stroke-width="1.5" visibility="hidden"/>
+    </svg><div class="xtip" hidden></div>`;
+  const svg = el.querySelector('svg'), xh = svg.querySelector('.xh'), xd = svg.querySelector('.xd'), tip = el.querySelector('.xtip');
+  const show = (clientX) => {
+    const r = svg.getBoundingClientRect();
+    const t = t0 + ((clientX - r.left) / r.width) * tspan;
+    let lo = 0, hi = pts.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (pts[mid].t < t) lo = mid; else hi = mid; }
+    const p = Math.abs(pts[lo].t - t) < Math.abs(pts[hi].t - t) ? pts[lo] : pts[hi];
+    const px = X(p.t), py = Y(p.v);
+    xh.setAttribute('x1', px); xh.setAttribute('x2', px); xh.setAttribute('visibility', 'visible');
+    xd.setAttribute('cx', px); xd.setAttribute('cy', py); xd.setAttribute('visibility', 'visible');
+    tip.hidden = false;
+    tip.innerHTML = `<b>${fmtV(p.v)}</b><span>${fmtT(p.t)}</span>`;
+    const tw = tip.offsetWidth;
+    tip.style.left = Math.min(Math.max(0, (px / W) * r.width - tw / 2), r.width - tw) + 'px';
+  };
+  const hide = () => { xh.setAttribute('visibility', 'hidden'); xd.setAttribute('visibility', 'hidden'); tip.hidden = true; };
+  svg.addEventListener('pointermove', (e) => show(e.clientX));
+  svg.addEventListener('pointerdown', (e) => show(e.clientX));
+  svg.addEventListener('pointerleave', hide);
+  svg.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') setTimeout(hide, 1500); });
+}
+
+async function getChart(sym, range, maxAgeMs) {
+  const k = sym + '|' + range, c = chartCache[k];
+  if (c && Date.now() - c.at < maxAgeMs) return c.data;
+  const data = await api.fetchChart(sym, range);
+  chartCache[k] = { at: Date.now(), data };
+  return data;
+}
+
+// ---------- list rows ----------
 function badgeFor(s) {
   switch (store.displayMode) {
     case 1: return { text: fmtSigned(s.dayGain), c: cls(s.dayGain) };
@@ -107,6 +184,54 @@ function badgeFor(s) {
     case 3: return s.lifePct == null ? { text: 'add cost', c: '' } : { text: fmtPct(s.lifePct), c: cls(s.lifePct) };
     default: return { text: fmtPct(s.dayPct), c: cls(s.dayPct) };
   }
+}
+const bell = (sym) => activeAlerts(sym).length ? '<span class="bell" title="Price alert set">🔔</span>' : '';
+
+function extLine(q, sym) {
+  if (q.extPrice == null) return '';
+  const chg = q.extPrice - q.price, pct = q.price ? chg / q.price : null;
+  return `<div class="ext">
+      <span class="ext-lbl">${extLabel(q.extSession)}</span>
+      <span class="ext-px" data-k="x:${esc(sym)}">${fmtMoney(q.extPrice, q.currency)}</span>
+      <span class="${cls(chg)}">${fmtSigned(chg)} (${fmtPct(pct)})</span>
+    </div>`;
+}
+
+function holdingRow(h, s) {
+  if (!s) {
+    const err = errors[h.symbol];
+    return `<div class="row ${err ? 'err' : ''}" data-sym="${esc(h.symbol)}">
+      <div class="left"><div class="sym">${esc(h.symbol)}</div><div class="sub">${esc(+h.shares || 0)} shares</div></div>
+      <svg class="spark"></svg>
+      <div class="right"><div class="price">${err ? esc(err) : '…'}</div></div></div>`;
+  }
+  const b = badgeFor(s), q = s.q;
+  return `<div class="row tap" data-sym="${esc(h.symbol)}">
+    <div class="left"><div class="sym">${esc(h.symbol)}${bell(h.symbol)}</div><div class="sub">${esc(q.name)}</div></div>
+    ${sparkSvg(q)}
+    <div class="right">
+      <div class="price" data-k="p:${esc(h.symbol)}">${fmtMoney(q.price, q.currency)}</div>
+      <button class="badge ${b.c}">${b.text}</button>
+    </div>${extLine(q, h.symbol)}</div>`;
+}
+
+function watchRow(sym) {
+  const q = quotes[sym];
+  if (!q || q.price == null) {
+    const err = errors[sym];
+    return `<div class="row ${err ? 'err' : ''}" data-sym="${esc(sym)}">
+      <div class="left"><div class="sym">${esc(sym)}</div><div class="sub">Watching</div></div>
+      <svg class="spark"></svg><div class="right"><div class="price">${err ? esc(err) : '…'}</div></div></div>`;
+  }
+  const prev = q.prevClose ?? q.price, chg = q.price - prev, pct = prev ? chg / prev : 0;
+  const text = store.displayMode === 1 ? fmtSigned(chg) : fmtPct(pct);
+  return `<div class="row tap" data-sym="${esc(sym)}">
+    <div class="left"><div class="sym">${esc(sym)}${bell(sym)}</div><div class="sub">${esc(q.name)}</div></div>
+    ${sparkSvg(q)}
+    <div class="right">
+      <div class="price" data-k="p:${esc(sym)}">${fmtMoney(q.price, q.currency)}</div>
+      <button class="badge ${cls(chg)}">${text}</button>
+    </div>${extLine(q, sym)}</div>`;
 }
 
 function setStat(id, amt, pct, hint) {
@@ -127,14 +252,15 @@ function flash(el, key, val) {
 }
 
 // ---------- render ----------
+function currentView() { return isWatchTab() ? 'list' : (store.view || 'list'); }
+
 function render() {
   const acct = store.activeAccount;
   const list = holdings();
-  const everything = Object.values(store.accounts).flat();
+  const everything = allHoldings();
   const t = totals(everything);          // top section = Individual + Roth combined
   const ta = totals(list);               // this tab only
 
-  $('acctTitle').textContent = 'Total Portfolio';
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.acct === acct));
 
   $('total').textContent = t.any ? fmtMoney(t.value) : (everything.length ? '…' : '$0.00');
@@ -154,57 +280,203 @@ function render() {
     : !qs.length ? (allSymbols().length ? 'Loading…' : '')
     : { open: 'Market Open', pre: 'Pre-Market', post: 'After Hours', closed: 'Market Closed' }[sess];
 
-  $('modeLbl').textContent = MODES[store.displayMode] + ' ⇅';
-  // caption: this account's own value and day change
-  $('holdCount').innerHTML = `<b>${ACCT_LABEL[acct]}</b> · ${list.length} holding${list.length === 1 ? '' : 's'}` +
-    (ta.any ? ` · ${fmtMoney(ta.value)} <span class="${cls(ta.dayGain)}">${fmtSigned(ta.dayGain)}</span>` : '');
-  $('empty').hidden = list.length > 0;
-  $('emptyText').textContent = `Add the stocks in your ${ACCT_LABEL[acct]} account to see live prices and your gains.`;
+  // caption + view switch
+  const view = currentView();
+  $('viewSeg').hidden = isWatchTab();
+  document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.view === view));
+  $('modeLbl').hidden = view !== 'list';
+  $('modeLbl').textContent = (isWatchTab() ? (store.displayMode === 1 ? 'Today $' : 'Today %') : MODES[store.displayMode]) + ' ⇅';
+  if (isWatchTab()) {
+    $('holdCount').innerHTML = `<b>Watchlist</b> · ${watchlist().length} stock${watchlist().length === 1 ? '' : 's'}`;
+  } else {
+    $('holdCount').innerHTML = `<b>${ACCT_LABEL[acct]}</b> · ${list.length} holding${list.length === 1 ? '' : 's'}` +
+      (ta.any ? ` · ${fmtMoney(ta.value)} <span class="${cls(ta.dayGain)}">${fmtSigned(ta.dayGain)}</span>` : '');
+  }
+  const emptyNow = isWatchTab() ? !watchlist().length : !list.length;
+  $('empty').hidden = !emptyNow;
+  $('emptyText').textContent = isWatchTab()
+    ? 'Add stocks you want to keep an eye on. They show live prices but don\'t count toward your totals.'
+    : `Add the stocks in your ${ACCT_LABEL[acct]} account to see live prices and your gains.`;
+  $('emptyAdd').textContent = isWatchTab() ? 'Add to Watchlist' : 'Add Stocks';
 
-  const rows = list.map(h => ({ h, s: positionStats(h) }))
-    .sort((a, b) => (b.s?.value ?? -1) - (a.s?.value ?? -1));
+  $('list').hidden = view !== 'list';
+  $('alloc').hidden = view !== 'alloc' || emptyNow;
+  $('hist').hidden = view !== 'hist' || emptyNow;
 
-  $('list').innerHTML = rows.map(({ h, s }) => {
-    if (!s) {
-      const err = errors[h.symbol];
-      return `<div class="row ${err ? 'err' : ''}">
-        <div class="left"><div class="sym">${esc(h.symbol)}</div><div class="sub">${esc(+h.shares || 0)} shares</div></div>
-        <svg class="spark"></svg>
-        <div class="right"><div class="price">${err ? esc(err) : '…'}</div></div></div>`;
+  if (view === 'list') {
+    if (isWatchTab()) {
+      const syms = watchlist().slice().sort((a, b) => {
+        const qa = quotes[a], qb = quotes[b];
+        return (qb && qb.prevClose ? (qb.price - qb.prevClose) / qb.prevClose : -9) - (qa && qa.prevClose ? (qa.price - qa.prevClose) / qa.prevClose : -9);
+      });
+      $('list').innerHTML = syms.map(watchRow).join('');
+    } else {
+      const rows = list.map(h => ({ h, s: positionStats(h) })).sort((a, b) => (b.s?.value ?? -1) - (a.s?.value ?? -1));
+      $('list').innerHTML = rows.map(({ h, s }) => holdingRow(h, s)).join('');
     }
-    const b = badgeFor(s);
-    const q = s.q;
-    const tip = [
-      q.name,
-      `${s.shares} shares · ${fmtMoney(s.value)}`,
-      `Today: ${fmtSigned(s.dayGain)} (${fmtPct(s.dayPct)})`,
-      s.lifeGain != null ? `All time: ${fmtSigned(s.lifeGain)} (${fmtPct(s.lifePct)})` : 'All time: add avg cost in Edit Holdings',
-      q.extPrice != null ? `${extLabel(q.extSession)}: ${fmtMoney(q.extPrice)} (${fmtPct(s.extPct)}) · position ${fmtSigned(s.extGain)}` : ''
-    ].filter(Boolean).join('\n');
-    const ext = q.extPrice != null ? `<div class="ext">
-        <span class="ext-lbl">${extLabel(q.extSession)}</span>
-        <span class="ext-px" data-k="x:${esc(h.symbol)}">${fmtMoney(q.extPrice, q.currency)}</span>
-        <span class="${cls(s.extChg)}">${fmtSigned(s.extChg)} (${fmtPct(s.extPct)})</span>
-      </div>` : '';
-    return `<div class="row" title="${esc(tip)}">
-      <div class="left"><div class="sym">${esc(h.symbol)}</div><div class="sub">${esc(q.name)}</div></div>
-      ${sparkSvg(q)}
-      <div class="right">
-        <div class="price" data-k="p:${esc(h.symbol)}">${fmtMoney(q.price, q.currency)}</div>
-        <button class="badge ${b.c}">${b.text}</button>
-      </div>${ext}</div>`;
-  }).join('');
+    document.querySelectorAll('#list [data-k]').forEach(el => {
+      const [kind, sym] = el.dataset.k.split(':');
+      const q = quotes[sym];
+      flash(el, el.dataset.k, kind === 'p' ? q?.price : q?.extPrice);
+    });
+  } else if (view === 'alloc' && !emptyNow) {
+    renderAlloc(list, ta);
+  } else if (view === 'hist' && !emptyNow) {
+    renderHist(false);
+  }
 
-  document.querySelectorAll('[data-k]').forEach(el => {
-    const [kind, sym] = el.dataset.k.split(':');
-    const q = quotes[sym];
-    flash(el, el.dataset.k, kind === 'p' ? q?.price : q?.extPrice);
-  });
-
+  if (overlay === 'detail') updateDetail();
   tickUpdated();
 }
 
-// "Live · updated 3s ago" ticker — makes it obvious the feed is alive
+// ---------- allocation donut ----------
+function renderAlloc(list, ta) {
+  const parts = list.map(h => ({ sym: h.symbol, s: positionStats(h) })).filter(p => p.s && p.s.value > 0)
+    .sort((a, b) => b.s.value - a.s.value);
+  if (!parts.length || !ta.value) { $('alloc').innerHTML = '<div class="chart-empty">Waiting for prices…</div>'; return; }
+  let slices = parts.slice(0, 9).map((p, i) => ({ label: p.sym, value: p.s.value, day: p.s.dayGain, color: PALETTE[i] }));
+  if (parts.length > 9) {
+    const rest = parts.slice(9);
+    slices.push({ label: 'Other', value: rest.reduce((a, p) => a + p.s.value, 0), day: rest.reduce((a, p) => a + p.s.dayGain, 0), color: PALETTE[9] });
+  }
+  const R = 54, C = 2 * Math.PI * R;
+  let off = 0;
+  const arcs = slices.map(s => {
+    const len = (s.value / ta.value) * C;
+    const a = `<circle r="${R}" cx="70" cy="70" fill="none" stroke="${s.color}" stroke-width="20"
+      stroke-dasharray="${Math.max(0, len - 1.5)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 70 70)"/>`;
+    off += len;
+    return a;
+  }).join('');
+  const top = slices[0];
+  $('alloc').innerHTML = `
+    <div class="alloc-wrap">
+      <svg class="donut" viewBox="0 0 140 140" width="140" height="140">${arcs}
+        <text x="70" y="66" text-anchor="middle" class="donut-v">${esc(fmtMoney(ta.value).replace(/\.\d\d$/, ''))}</text>
+        <text x="70" y="82" text-anchor="middle" class="donut-l">${esc(ACCT_LABEL[store.activeAccount])}</text>
+      </svg>
+      <div class="legend">${slices.map(s => `
+        <div class="lg-row tap" data-sym="${s.label === 'Other' ? '' : esc(s.label)}">
+          <i style="background:${s.color}"></i><span class="lg-sym">${esc(s.label)}</span>
+          <span class="lg-pct">${(s.value / ta.value * 100).toFixed(1)}%</span>
+          <span class="lg-val">${fmtMoney(s.value).replace(/\.\d\d$/, '')}</span>
+        </div>`).join('')}
+      </div>
+    </div>
+    <p class="alloc-note">${top.value / ta.value > 0.3 ? `⚠ ${esc(top.label)} is ${(top.value / ta.value * 100).toFixed(0)}% of this account.` : `Largest position: ${esc(top.label)} at ${(top.value / ta.value * 100).toFixed(0)}%.`}</p>`;
+}
+
+// ---------- portfolio history ----------
+let histBusy = false, histAt = 0, histKey = '';
+function histScopeValue(entry, scope) { return scope === 'total' ? entry.t : scope === 'individual' ? entry.i : entry.r; }
+
+function recordHistory() {
+  const hs = allHoldings();
+  if (!hs.length || !hs.every(h => quotes[h.symbol]?.price != null)) return;
+  const lastTrade = Math.max(...hs.map(h => quotes[h.symbol].time || 0));
+  if (!lastTrade) return;
+  const d = etDate(new Date(lastTrade));
+  const ind = totals(store.accounts.individual || []).value, roth = totals(store.accounts.roth || []).value;
+  const entry = { d, t: +(ind + roth).toFixed(2), i: +ind.toFixed(2), r: +roth.toFixed(2) };
+  const hist = (store.history || []).slice();
+  const idx = hist.findIndex(e => e.d === d);
+  const prev = idx >= 0 ? hist[idx] : null;
+  if (prev && Math.abs(prev.t - entry.t) < 0.01 && prev.i === entry.i) return;
+  if (idx >= 0) hist[idx] = entry; else { hist.push(entry); hist.sort((a, b) => a.d < b.d ? -1 : 1); }
+  store.history = hist.slice(-2500);
+  if (!prev || Date.now() - (recordHistory.savedAt || 0) > 120000) {
+    recordHistory.savedAt = Date.now();
+    api.setStore({ history: store.history }).then(s => { store = s; });
+  }
+}
+
+async function estimateHistory(range, scope) {
+  // value of your *current* shares over time, from each stock's price history
+  const sets = scope === 'total' ? allHoldings() : (store.accounts[scope] || []);
+  const shares = {};
+  for (const h of sets) shares[h.symbol] = (shares[h.symbol] || 0) + (+h.shares || 0);
+  const syms = Object.keys(shares);
+  const fetchRange = range === '5y' ? '5y' : '1y';
+  const charts = await Promise.all(syms.map(s => getChart(s, fetchRange, 30 * 60 * 1000).catch(() => null)));
+  const byDate = new Map();   // date -> {sym: close}
+  charts.forEach((c, i) => {
+    if (!c) return;
+    for (const p of c.points) {
+      const d = etDate(new Date(p.t));
+      if (!byDate.has(d)) byDate.set(d, {});
+      byDate.get(d)[syms[i]] = p.v;
+    }
+  });
+  const dates = [...byDate.keys()].sort();
+  const last = {};
+  const out = [];
+  for (const d of dates) {
+    Object.assign(last, byDate.get(d));
+    if (Object.keys(last).length < syms.length * 0.5) continue;  // skip dates before most stocks have data
+    out.push({ d, v: syms.reduce((a, s) => a + (last[s] != null ? last[s] * shares[s] : 0), 0) });
+  }
+  return out;
+}
+
+async function renderHist(force) {
+  const scope = store.histScope === 'acct' && !isWatchTab() ? store.activeAccount : 'total';
+  const range = store.histRange || '3mo';
+  const key = scope + '|' + range;
+  if (!force && key === histKey && Date.now() - histAt < 60000 && $('hist').innerHTML) return;
+  if (histBusy) return;
+  histBusy = true; histKey = key; histAt = Date.now();
+  const el = $('hist');
+  if (!el.querySelector('.hist-chart')) el.innerHTML = '<div class="chart-empty">Loading history…</div>';
+  try {
+    const est = await estimateHistory(range, scope);
+    const rec = (store.history || []).map(e => ({ d: e.d, v: histScopeValue(e, scope) })).filter(e => e.v != null);
+    const recMap = new Map(rec.map(e => [e.d, e.v]));
+    const merged = new Map(est.map(e => [e.d, e.v]));
+    for (const [d, v] of recMap) merged.set(d, v);
+    // today's live value
+    const liveVal = scope === 'total' ? totals(allHoldings()).value : totals(store.accounts[scope] || []).value;
+    if (liveVal) merged.set(etDate(), liveVal);
+    const days = { '1mo': 31, '3mo': 92, '1y': 366, '5y': 1830 }[range];
+    const cutoff = etDate(new Date(Date.now() - days * 864e5));
+    const pts = [...merged].filter(([d]) => d >= cutoff).sort((a, b) => a[0] < b[0] ? -1 : 1)
+      .map(([d, v]) => ({ t: Date.parse(d + 'T16:00:00-05:00'), v }));
+    const firstRec = rec.length ? rec[0].d : null;
+    const chg = pts.length > 1 ? pts[pts.length - 1].v - pts[0].v : null;
+    const chgPct = chg != null && pts[0].v ? chg / pts[0].v : null;
+    const scopeName = scope === 'total' ? 'Total portfolio' : ACCT_LABEL[scope];
+    el.innerHTML = `
+      <div class="hist-top">
+        <div class="seg sm" id="hScope"><button data-s="total">Total</button><button data-s="acct">${esc(ACCT_LABEL[store.activeAccount] || 'Account')}</button></div>
+        <div class="rseg sm" id="hRange"><button data-r="1mo">1M</button><button data-r="3mo">3M</button><button data-r="1y">1Y</button><button data-r="5y">5Y</button></div>
+      </div>
+      <div class="hist-chg">${esc(scopeName)}: <b class="${cls(chg)}">${fmtSigned(chg)} (${fmtPct(chgPct)})</b> over ${{ '1mo': '1 month', '3mo': '3 months', '1y': '1 year', '5y': '5 years' }[range]}</div>
+      <div class="hist-chart d-chart"></div>
+      <p class="alloc-note">${firstRec ? `Recorded daily since ${new Date(firstRec + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}. ` : ''}${!firstRec || firstRec > cutoff ? 'Earlier values are estimated from your current shares (past buys and sells aren\'t known).' : ''}</p>`;
+    el.querySelectorAll('#hScope button').forEach(b => {
+      b.classList.toggle('on', (b.dataset.s === 'total') === (scope === 'total'));
+      b.onclick = async () => { store = await api.setStore({ histScope: b.dataset.s }); renderHist(true); };
+    });
+    el.querySelectorAll('#hRange button').forEach(b => {
+      b.classList.toggle('on', b.dataset.r === range);
+      b.onclick = async () => { store = await api.setStore({ histRange: b.dataset.r }); renderHist(true); };
+    });
+    const up = chg == null || chg >= 0;
+    drawChart(el.querySelector('.hist-chart'), {
+      pts, color: up ? '#30d158' : '#ff453a', height: 150,
+      fmtT: (t) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+    });
+  } catch (e) {
+    el.innerHTML = `<div class="chart-empty">Couldn't load history: ${esc(e.message || e)}</div>`;
+  } finally { histBusy = false; }
+}
+
+document.querySelectorAll('#viewSeg button').forEach(b => b.onclick = async () => {
+  store = await api.setStore({ view: b.dataset.view });
+  histKey = '';
+  render();
+});
+
+// ---------- "Live · updated 3s ago" ----------
 function tickUpdated() {
   const el = $('updated');
   if (!lastUpdate) { el.textContent = allSymbols().length ? 'Connecting…' : ''; el.style.color = ''; return; }
@@ -230,31 +502,250 @@ function clockSession() {
   if (mins >= 960 && mins < 1200) return 'post';   // 4:00 - 8:00 PM
   return 'closed';
 }
-
 function currentSession() {
   const qs = Object.values(quotes);
   for (const s of ['open', 'pre', 'post']) if (qs.some(q => q.session === s)) return s;
-  return clockSession();   // Yahoo sometimes mislabels the session; trust the clock then
+  return clockSession();
 }
 
 function applyLayout() {
   const w = $('widget');
   const W = window.innerWidth, H = window.innerHeight;
-  const compact = !editing && (W < 300 || H < 230);
+  const compact = !overlay && (W < 300 || H < 230);
   const tiny = compact && H < 190;
   w.className = ['widget',
     store.theme === 'oled' ? 'theme-oled' : '',
     store.locked ? 'locked locked-size' : '',
+    W < 330 ? 'narrow' : '',
     compact ? 'compact' : '', compact && H < 270 ? 'short' : '', tiny ? 'tiny' : ''].filter(Boolean).join(' ');
 }
-window.addEventListener('resize', () => store && applyLayout());
+window.addEventListener('resize', () => {
+  if (!store) return;
+  applyLayout();
+  if (overlay === 'detail') { detailChartAt = 0; loadDetailChart(); }
+  else if (currentView() === 'hist') { histKey = ''; render(); }
+});
+
+// ---------- price alerts ----------
+function checkAlerts() {
+  const alerts = store.alerts || [];
+  if (!alerts.length) return;
+  let changed = false;
+  const today = etDate();
+  for (const a of alerts) {
+    const q = quotes[a.symbol];
+    if (!a.active || !q || q.price == null) continue;
+    const p = livePrice(q);
+    const prev = q.prevClose ?? q.price;
+    const pct = prev ? (p - prev) / prev : 0;
+    let msg = null;
+    if (a.type === 'above' && p >= a.value) msg = `${a.symbol} rose above ${fmtMoney(a.value)} — now ${fmtMoney(p)}`;
+    else if (a.type === 'below' && p <= a.value) msg = `${a.symbol} fell below ${fmtMoney(a.value)} — now ${fmtMoney(p)}`;
+    else if (a.type === 'move' && Math.abs(pct * 100) >= a.value && a.firedDay !== today)
+      msg = `${a.symbol} is ${pct >= 0 ? 'up' : 'down'} ${Math.abs(pct * 100).toFixed(2)}% today — ${fmtMoney(p)}`;
+    if (!msg) continue;
+    changed = true;
+    if (a.type === 'move') a.firedDay = today; else { a.active = false; a.firedAt = Date.now(); }
+    api.notify('Stock Alert: ' + a.symbol, msg);
+    toast('🔔 ' + msg);
+  }
+  if (changed) api.setStore({ alerts }).then(s => { store = s; render(); });
+}
+
+function alertText(a) {
+  if (a.type === 'above') return `Rises above ${fmtMoney(a.value)}`;
+  if (a.type === 'below') return `Falls below ${fmtMoney(a.value)}`;
+  return `Moves ±${a.value}% in a day`;
+}
+async function removeAlert(id) {
+  store = await api.setStore({ alerts: (store.alerts || []).filter(a => a.id !== id) });
+  renderAlertLists();
+  render();
+}
+async function rearmAlert(id) {
+  store = await api.setStore({ alerts: (store.alerts || []).map(a => a.id === id ? { ...a, active: true, firedAt: null } : a) });
+  renderAlertLists();
+}
+function alertItems(list) {
+  if (!list.length) return '<div class="muted-note">No alerts yet.</div>';
+  return list.map(a => `<div class="al-row ${a.active ? '' : 'done'}">
+      <span class="al-sym">${esc(a.symbol)}</span><span class="al-txt">${esc(alertText(a))}</span>
+      ${a.active ? '' : `<button class="link-btn sm" data-rearm="${a.id}">Re-arm</button>`}
+      <button class="del" data-del="${a.id}" title="Delete">✕</button></div>`).join('');
+}
+function wireAlertButtons(root) {
+  root.querySelectorAll('[data-del]').forEach(b => b.onclick = () => removeAlert(b.dataset.del));
+  root.querySelectorAll('[data-rearm]').forEach(b => b.onclick = () => rearmAlert(b.dataset.rearm));
+}
+function renderAlertLists() {
+  if (overlay === 'detail' && detailSym) {
+    $('dAlerts').innerHTML = alertItems((store.alerts || []).filter(a => a.symbol === detailSym));
+    wireAlertButtons($('dAlerts'));
+  }
+  if (overlay === 'edit') {
+    $('edAlerts').innerHTML = alertItems(store.alerts || []) + '<div class="muted-note">Add alerts by tapping a stock.</div>';
+    wireAlertButtons($('edAlerts'));
+  }
+}
+
+$('aType').onchange = () => { $('aVal').placeholder = $('aType').value === 'move' ? '%' : '$'; };
+$('aAdd').onclick = async () => {
+  const type = $('aType').value;
+  const value = parseFloat($('aVal').value.replace(/[$,%\s]/g, ''));
+  const msg = $('aMsg'); msg.className = 'ed-msg'; msg.textContent = '';
+  if (!(value > 0)) { msg.textContent = type === 'move' ? 'Enter a percent, like 5.' : 'Enter a price, like 150.'; return; }
+  const q = quotes[detailSym];
+  if (q && type === 'above' && livePrice(q) >= value) { msg.textContent = `It's already above ${fmtMoney(value)}.`; return; }
+  if (q && type === 'below' && livePrice(q) <= value) { msg.textContent = `It's already below ${fmtMoney(value)}.`; return; }
+  const a = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), symbol: detailSym, type, value, active: true };
+  store = await api.setStore({ alerts: [...(store.alerts || []), a] });
+  $('aVal').value = '';
+  msg.className = 'ed-msg ok'; msg.textContent = 'Alert added. You\'ll get a notification when it hits.';
+  renderAlertLists();
+};
+
+// ---------- detail view (tap a stock) ----------
+async function enterOverlay(kind, minW, minH) {
+  overlay = kind;
+  editing = kind === 'edit';
+  api.setEditing(true);
+  preOverlayBounds = await api.getBounds();
+  $('front').hidden = true;
+  $('back').hidden = kind !== 'edit';
+  $('detail').hidden = kind !== 'detail';
+  applyLayout();
+  if (preOverlayBounds) api.setBounds({ width: Math.max(minW, preOverlayBounds.width), height: Math.max(minH, preOverlayBounds.height), keepOnScreen: true });
+}
+function exitOverlay() {
+  overlay = null; editing = false;
+  $('back').hidden = true; $('detail').hidden = true; $('front').hidden = false;
+  if (preOverlayBounds) api.setBounds({ width: preOverlayBounds.width, height: preOverlayBounds.height });
+  setTimeout(() => api.setEditing(false), 500);
+  applyLayout();
+  render();
+}
+
+async function openDetail(sym) {
+  if (!sym) return;
+  detailSym = sym; detailChartAt = 0; detailRngHtml = '';
+  $('aMsg').textContent = ''; $('aVal').value = '';
+  await enterOverlay('detail', 380, 660);
+  $('detail').querySelector('.d-body').scrollTop = 0;
+  updateDetail();
+  renderAlertLists();
+  loadDetailChart();
+}
+
+function updateDetail() {
+  const sym = detailSym, q = quotes[sym];
+  $('dSym').textContent = sym;
+  $('dName').textContent = q ? q.name : '';
+  const onWatch = watchlist().includes(sym);
+  $('dWatch').textContent = onWatch ? '★' : '☆';
+  $('dWatch').title = onWatch ? 'Remove from Watchlist' : 'Add to Watchlist';
+  $('dWatch').classList.toggle('on', onWatch);
+  if (!q || q.price == null) { $('dPrice').textContent = errors[sym] || '…'; $('dChg').textContent = ''; $('dExt').textContent = ''; return; }
+  const prev = q.prevClose ?? q.price, chg = q.price - prev, pct = prev ? chg / prev : 0;
+  $('dPrice').textContent = fmtMoney(q.price, q.currency);
+  $('dChg').innerHTML = `<span class="${cls(chg)}">${fmtSigned(chg)} (${fmtPct(pct)})</span> <span class="muted">today</span>` + detailRngHtml;
+  $('dExt').innerHTML = q.extPrice != null
+    ? `<span class="ext-lbl">${extLabel(q.extSession)}</span> ${fmtMoney(q.extPrice)} <span class="${cls(q.extPrice - q.price)}">${fmtSigned(q.extPrice - q.price)} (${fmtPct((q.extPrice - q.price) / q.price)})</span>` : '';
+  const stat = (k, v) => `<div><span class="k">${k}</span><b>${v}</b></div>`;
+  $('dStats').innerHTML = [
+    stat('Prev close', fmtMoney(prev)),
+    stat('Day range', q.dayLow != null ? `${fmtMoney(q.dayLow)} – ${fmtMoney(q.dayHigh)}` : '—'),
+    stat('52-wk range', q.wkLow != null ? `${fmtMoney(q.wkLow)} – ${fmtMoney(q.wkHigh)}` : '—'),
+    stat('Volume', fmtBig(q.volume))
+  ].join('');
+
+  const pos = positionsFor(sym);
+  if (!pos.length) { $('dPos').innerHTML = ''; return; }
+  const all = pos.map(p => ({ ...p, s: positionStats(p.h) }));
+  const block = (title, sh, value, avg, day, life, lifePct) => `
+    <div class="pos-card">
+      <div class="pos-h">${esc(title)}</div>
+      <div class="d-grid">
+        ${stat('Shares', +sh.toFixed(4))}${stat('Market value', fmtMoney(value))}
+        ${stat('Avg cost', avg != null ? fmtMoney(avg) : '—')}
+        ${stat('Today', `<span class="${cls(day)}">${fmtSigned(day)}</span>`)}
+        ${stat('All time', life != null ? `<span class="${cls(life)}">${fmtSigned(life)} (${fmtPct(lifePct)})</span>` : 'add avg cost')}
+      </div></div>`;
+  let html = '<div class="d-sec-h">Your Position</div>';
+  for (const p of all) {
+    if (!p.s) continue;
+    html += block(ACCT_LABEL[p.acct], p.s.shares, p.s.value, p.h.cost != null && p.h.cost !== '' ? +p.h.cost : null, p.s.dayGain, p.s.lifeGain, p.s.lifePct);
+  }
+  if (all.length > 1 && all.every(p => p.s)) {
+    const t = totals(all.map(p => p.h));
+    const sh = all.reduce((a, p) => a + p.s.shares, 0);
+    const known = all.every(p => p.s.costBasis != null);
+    html += block('Both accounts', sh, t.value, known ? all.reduce((a, p) => a + p.s.costBasis, 0) / sh : null, t.dayGain, t.lifeGain, t.lifePct);
+  }
+  $('dPos').innerHTML = html;
+}
+
+function avgCostFor(sym) {
+  const pos = positionsFor(sym).filter(p => p.h.cost != null && p.h.cost !== '');
+  const sh = pos.reduce((a, p) => a + (+p.h.shares || 0), 0);
+  return sh ? pos.reduce((a, p) => a + (+p.h.shares || 0) * +p.h.cost, 0) / sh : null;
+}
+
+async function loadDetailChart() {
+  if (overlay !== 'detail') return;
+  const sym = detailSym, range = detailRange;
+  document.querySelectorAll('#dRanges button').forEach(b => b.classList.toggle('on', b.dataset.r === range));
+  const el = $('dChart');
+  if (!el.querySelector('svg')) el.innerHTML = '<div class="chart-empty">Loading chart…</div>';
+  try {
+    const data = await getChart(sym, range, range === '1d' ? 30000 : range === '5d' ? 120000 : 600000);
+    if (overlay !== 'detail' || sym !== detailSym || range !== detailRange) return;
+    detailChartAt = Date.now();
+    const pts = data.points.slice();
+    const q = quotes[sym];
+    if (range === '1d' && q && q.price != null && pts.length && pts[pts.length - 1].v !== q.price) pts.push({ t: Date.now(), v: q.price });
+    const base = range === '1d' ? (data.prevClose ?? q?.prevClose) : null;
+    const first = base ?? (pts[0] && pts[0].v);
+    const up = pts.length ? pts[pts.length - 1].v >= first : true;
+    const cost = avgCostFor(sym);
+    const refs = [];
+    if (cost != null) refs.push({ v: cost, label: 'Your cost ' + fmtMoney(cost), color: '#ffd60a' });
+    for (const a of activeAlerts(sym)) if (a.type !== 'move') refs.push({ v: a.value, label: '🔔 ' + fmtMoney(a.value), color: '#bf8cff' });
+    const intraday = range === '1d' || range === '5d';
+    drawChart(el, {
+      pts, base, refs, color: up ? '#30d158' : '#ff453a', height: 180,
+      fmtT: (t) => intraday
+        ? new Date(t).toLocaleString('en-US', { weekday: range === '5d' ? 'short' : undefined, hour: 'numeric', minute: '2-digit' })
+        : new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+    });
+    // range change in %
+    detailRngHtml = '';
+    if (!intraday && pts.length > 1) {
+      const c = pts[pts.length - 1].v - pts[0].v;
+      detailRngHtml = ` <span class="rng-chg ${cls(c)}">${fmtPct(c / pts[0].v)} past ${$('dRanges').querySelector('.on').textContent}</span>`;
+    }
+    updateDetail();
+  } catch (e) {
+    el.innerHTML = `<div class="chart-empty">Couldn't load chart: ${esc(e.message || e)}</div>`;
+  }
+}
+
+document.querySelectorAll('#dRanges button').forEach(b => b.onclick = () => {
+  detailRange = b.dataset.r; detailChartAt = 0; detailRngHtml = ''; updateDetail(); loadDetailChart();
+});
+$('dBack').onclick = () => { detailSym = null; exitOverlay(); };
+$('dWatch').onclick = async () => {
+  const w = watchlist();
+  store = await api.setStore({ watchlist: w.includes(detailSym) ? w.filter(s => s !== detailSym) : [...w, detailSym] });
+  updateDetail();
+};
 
 // ---------- polling ----------
 async function refresh() {
   clearTimeout(timer);
   if (fetching) return;
   fetching = true;
-  const syms = allSymbols();   // fetch both accounts so switching tabs is instant
+  const syms = allSymbols();
+  if (detailSym && !syms.includes(detailSym)) syms.push(detailSym);
   try {
     if (syms.length) {
       const res = await api.fetchQuotes(syms);
@@ -267,16 +758,19 @@ async function refresh() {
     }
   } catch (e) { console.error(e); }
   fetching = false;
+  checkAlerts();
+  recordHistory();
   if (!editing) render();
-  // fast polling in pre-market, regular and after-hours sessions
+  if (overlay === 'detail' && detailRange === '1d' && Date.now() - detailChartAt > 60000) loadDetailChart();
   const secs = currentSession() !== 'closed' ? (+store.refreshSeconds || 5) : CLOSED_SECS;
   timer = setTimeout(refresh, secs * 1000);
 }
 
-// ---------- account tabs ----------
+// ---------- tabs ----------
 async function switchAccount(acct) {
-  if (!ACCT_LABEL[acct] || acct === store.activeAccount) return;
+  if (!TAB_LABEL[acct] || acct === store.activeAccount) return;
   store = await api.setStore({ activeAccount: acct });
+  histKey = '';
   render();
 }
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => switchAccount(b.dataset.acct));
@@ -289,6 +783,10 @@ function showSize(w, h, persist) {
   sizeTip.hidden = false;
   clearTimeout(tipTimer);
   if (!persist) tipTimer = setTimeout(() => sizeTip.hidden = true, 900);
+}
+function toast(text) {
+  sizeTip.textContent = text; sizeTip.hidden = false;
+  clearTimeout(tipTimer); tipTimer = setTimeout(() => sizeTip.hidden = true, 3500);
 }
 
 function initResize() {
@@ -311,7 +809,7 @@ function initResize() {
         if (d.includes('n')) h = st.bh - dy;
         if (ev.shiftKey) { w = Math.round(w / 10) * 10; h = Math.round(h / 10) * 10; }
         w = Math.max(MIN_W, w); h = Math.max(MIN_H, h);
-        if (d.includes('w')) x = st.bx + st.bw - w;   // keep the opposite edge pinned
+        if (d.includes('w')) x = st.bx + st.bw - w;
         if (d.includes('n')) y = st.by + st.bh - h;
         last = { x, y, width: w, height: h };
         showSize(w, h, true);
@@ -330,9 +828,9 @@ function initResize() {
   }
 }
 
-// Ctrl + arrows: resize 1px (Ctrl+Shift: 10px)
 document.addEventListener('keydown', (e) => {
-  if (editing || store.locked || !e.ctrlKey) return;
+  if (e.key === 'Escape' && overlay === 'detail') { detailSym = null; exitOverlay(); return; }
+  if (overlay || store.locked || !e.ctrlKey) return;
   const step = e.shiftKey ? 10 : 1;
   const map = { ArrowRight: [step, 0], ArrowLeft: [-step, 0], ArrowDown: [0, step], ArrowUp: [0, -step] };
   const m = map[e.key];
@@ -344,14 +842,16 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------- editor ----------
-function edRow(h = {}) {
+function edRow(h = {}, watch = false) {
   const div = document.createElement('div');
-  div.className = 'ed-row';
-  div.innerHTML = `
-    <input class="sym-in" placeholder="AAPL" maxlength="12" value="${esc(h.symbol || '')}">
-    <input class="sh-in" placeholder="10" inputmode="decimal" value="${h.shares ?? ''}">
-    <input class="cost-in" placeholder="150.00 (optional)" inputmode="decimal" value="${h.cost ?? ''}">
-    <button class="del" title="Remove">✕</button>`;
+  div.className = 'ed-row' + (watch ? ' watch' : '');
+  div.innerHTML = watch
+    ? `<input class="sym-in" placeholder="AAPL" maxlength="12" value="${esc(h.symbol || '')}"><span></span><span></span>
+       <button class="del" title="Remove">✕</button>`
+    : `<input class="sym-in" placeholder="AAPL" maxlength="12" value="${esc(h.symbol || '')}">
+       <input class="sh-in" placeholder="10" inputmode="decimal" value="${h.shares ?? ''}">
+       <input class="cost-in" placeholder="150.00 (optional)" inputmode="decimal" value="${h.cost ?? ''}">
+       <button class="del" title="Remove">✕</button>`;
   div.querySelector('.del').onclick = () => div.remove();
   return div;
 }
@@ -360,50 +860,58 @@ function readRows() {
   return [...$('edRows').querySelectorAll('.ed-row')].map(r => ({
     el: r,
     symbol: r.querySelector('.sym-in').value.trim().toUpperCase(),
-    shares: r.querySelector('.sh-in').value.trim(),
-    cost: r.querySelector('.cost-in').value.trim()
+    shares: r.querySelector('.sh-in')?.value.trim() ?? '',
+    cost: r.querySelector('.cost-in')?.value.trim() ?? ''
   }));
 }
 function stashRows() {
-  drafts[edAcct] = readRows().filter(r => r.symbol || r.shares || r.cost)
-    .map(({ symbol, shares, cost }) => ({ symbol, shares, cost }));
+  const rows = readRows().filter(r => r.symbol || r.shares || r.cost);
+  drafts[edAcct] = edAcct === 'watch' ? rows.map(r => ({ symbol: r.symbol })) : rows.map(({ symbol, shares, cost }) => ({ symbol, shares, cost }));
 }
 function showEdAccount(acct) {
   edAcct = acct;
+  const watch = acct === 'watch';
   document.querySelectorAll('#edTabs button').forEach(b => b.classList.toggle('on', b.dataset.acct === acct));
+  $('edHead').innerHTML = watch ? '<span>Ticker</span><span></span><span></span><span></span>' : '<span>Ticker</span><span>Shares</span><span>Avg cost / share</span><span></span>';
+  $('importFid').hidden = watch;
+  $('addRow').textContent = watch ? '+ Add to watchlist' : '+ Add stock';
   const rows = $('edRows'); rows.innerHTML = '';
-  (drafts[acct].length ? drafts[acct] : [{}]).forEach(h => rows.appendChild(edRow(h)));
+  (drafts[acct].length ? drafts[acct] : [{}]).forEach(h => rows.appendChild(edRow(h, watch)));
 }
 document.querySelectorAll('#edTabs button').forEach(b => b.onclick = () => {
   if (b.dataset.acct === edAcct) return;
   stashRows(); $('edMsg').textContent = ''; showEdAccount(b.dataset.acct);
 });
 
-async function openEditor() {
-  editing = true;
-  api.setEditing(true);
-  preEditBounds = await api.getBounds();
+async function openEditor(tab) {
   drafts = {
     individual: (store.accounts.individual || []).map(h => ({ ...h })),
-    roth: (store.accounts.roth || []).map(h => ({ ...h }))
+    roth: (store.accounts.roth || []).map(h => ({ ...h })),
+    watch: watchlist().map(symbol => ({ symbol }))
   };
-  $('front').hidden = true; $('back').hidden = false;
-  applyLayout();
-  showEdAccount(store.activeAccount);
+  await enterOverlay('edit', 380, 640);
+  showEdAccount(tab || store.activeAccount);
   $('edMsg').textContent = ''; $('edMsg').className = 'ed-msg';
   $('setRefresh').value = String(store.refreshSeconds);
   $('setTop').checked = !!store.alwaysOnTop;
   $('setLock').checked = !!store.locked;
   $('setLogin').checked = !!store.launchAtLogin;
+  $('setAuto').checked = store.autoImport !== false;
   markTheme(store.theme);
-  if (preEditBounds) api.setBounds({ width: Math.max(380, preEditBounds.width), height: Math.max(600, preEditBounds.height), keepOnScreen: true });
+  renderAlertLists();
 }
 
-function validate(list) {
+function validate(list, watch) {
   const out = [], seen = new Set(), problems = [];
   for (const r of list) {
     if (!r.symbol && !String(r.shares ?? '').trim()) continue;
     const symbol = String(r.symbol).trim().toUpperCase();
+    if (watch) {
+      const bad = { sym: !/^[A-Z0-9.\-^=]{1,12}$/.test(symbol) || seen.has(symbol) };
+      if (seen.has(symbol)) problems.push(`${symbol} is listed twice.`);
+      if (bad.sym) { problems.push(''); r.bad = bad; continue; }
+      seen.add(symbol); out.push(symbol); continue;
+    }
     const shares = parseFloat(String(r.shares ?? '').replace(/[,$]/g, ''));
     const costRaw = String(r.cost ?? '').replace(/[,$]/g, '').trim();
     const cost = costRaw === '' ? null : parseFloat(costRaw);
@@ -417,10 +925,9 @@ function validate(list) {
 }
 
 async function closeEditor() {
-  // validate the visible account with field highlighting
   const visible = readRows();
   visible.forEach(r => r.el.querySelectorAll('input').forEach(i => i.classList.remove('bad')));
-  const v = validate(visible);
+  const v = validate(visible, edAcct === 'watch');
   if (v.problems.length) {
     visible.forEach(r => {
       if (!r.bad) return;
@@ -433,33 +940,33 @@ async function closeEditor() {
     return;
   }
   stashRows();
-  const other = edAcct === 'individual' ? 'roth' : 'individual';
-  const vo = validate(drafts[other]);
-  if (vo.problems.length) {
-    showEdAccount(other);
-    $('edMsg').className = 'ed-msg';
-    $('edMsg').textContent = `Check the ${ACCT_LABEL[other]} list: ` + (vo.problems.find(Boolean) || 'some fields are invalid.');
-    return;
+  const results = {};
+  for (const tab of Object.keys(TAB_LABEL)) {
+    const r = validate(drafts[tab], tab === 'watch');
+    if (r.problems.length) {
+      showEdAccount(tab);
+      $('edMsg').className = 'ed-msg';
+      $('edMsg').textContent = `Check the ${TAB_LABEL[tab]} list: ` + (r.problems.find(Boolean) || 'some fields are invalid.');
+      return;
+    }
+    results[tab] = r.out;
   }
-  const accounts = { [edAcct]: v.out, [other]: vo.out };
   const theme = document.querySelector('#setTheme button.on')?.dataset.theme || store.theme;
   store = await api.setStore({
-    accounts, theme,
+    accounts: { individual: results.individual, roth: results.roth },
+    watchlist: results.watch,
+    theme,
     refreshSeconds: +$('setRefresh').value,
     alwaysOnTop: $('setTop').checked,
     locked: $('setLock').checked,
-    launchAtLogin: $('setLogin').checked
+    launchAtLogin: $('setLogin').checked,
+    autoImport: $('setAuto').checked
   });
   const keep = new Set(allSymbols());
   for (const k of Object.keys(quotes)) if (!keep.has(k)) delete quotes[k];
   for (const k of Object.keys(errors)) if (!keep.has(k)) delete errors[k];
-
-  editing = false;
-  $('back').hidden = true; $('front').hidden = false;
-  if (preEditBounds) api.setBounds({ width: preEditBounds.width, height: preEditBounds.height });
-  setTimeout(() => api.setEditing(false), 500);
-  applyLayout();
-  render();
+  histKey = '';
+  exitOverlay();
   refresh();
 }
 
@@ -492,27 +999,21 @@ $('importFid').onclick = async () => {
   const msg = $('edMsg');
   msg.className = 'ed-msg'; msg.textContent = '';
   const r = await api.importFidelity();
-  if (r.canceled) return;
+  if (!r || r.canceled) return;
   if (r.error) { msg.textContent = r.error; return; }
-  stashRows();   // keep anything typed in the visible tab
-
-  // Decide which tab each Fidelity account goes to.
+  stashRows();
   const bucketFor = (name, single) => {
     if (/roth/i.test(name)) return 'roth';
     if (/individual|brokerage|joint/i.test(name)) return 'individual';
-    return single ? edAcct : 'individual';   // unnamed single-account file -> the tab you're on
+    return single && edAcct !== 'watch' ? edAcct : 'individual';
   };
   const incoming = {};
   for (const g of r.groups) {
     const b = bucketFor(g.name, r.groups.length === 1);
     incoming[b] = mergeHoldings(incoming[b] || [], g.holdings);
   }
-  // Only replace the account(s) that are in the file; the other keeps its holdings.
   const parts = [];
-  for (const b of Object.keys(incoming)) {
-    drafts[b] = incoming[b];
-    parts.push(`${incoming[b].length} ${ACCT_LABEL[b]}`);
-  }
+  for (const b of Object.keys(incoming)) { drafts[b] = incoming[b]; parts.push(`${incoming[b].length} ${ACCT_LABEL[b]}`); }
   const kept = Object.keys(ACCT_LABEL).filter(b => !incoming[b]);
   showEdAccount(incoming[edAcct] ? edAcct : Object.keys(incoming)[0]);
   msg.className = 'ed-msg ok';
@@ -522,35 +1023,50 @@ $('importFid').onclick = async () => {
 
 // ---------- events ----------
 $('menuBtn').onclick = () => api.openMenu();
-document.addEventListener('contextmenu', (e) => { if (!editing) { e.preventDefault(); api.openMenu(); } });
-$('emptyAdd').onclick = openEditor;
-$('addRow').onclick = () => { const r = edRow(); $('edRows').appendChild(r); r.querySelector('input').focus(); };
+document.addEventListener('contextmenu', (e) => { if (!overlay) { e.preventDefault(); api.openMenu(); } });
+$('emptyAdd').onclick = () => openEditor(isWatchTab() ? 'watch' : undefined);
+$('addRow').onclick = () => { const r = edRow({}, edAcct === 'watch'); $('edRows').appendChild(r); r.querySelector('input').focus(); };
 $('doneBtn').onclick = closeEditor;
-document.addEventListener('keydown', (e) => { if (editing && e.key === 'Enter') closeEditor(); });
+document.addEventListener('keydown', (e) => { if (editing && e.key === 'Enter' && e.target.id !== 'aVal') closeEditor(); });
+$('aVal').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('aAdd').click(); });
 
 async function cycleMode() {
   store = await api.setStore({ displayMode: (store.displayMode + 1) % MODES.length });
   render();
 }
-$('list').addEventListener('click', (e) => { if (e.target.closest('.badge')) cycleMode(); });
+$('listWrap').addEventListener('click', (e) => {
+  if (e.target.closest('.badge')) { cycleMode(); return; }
+  const row = e.target.closest('.tap[data-sym]');
+  if (row && row.dataset.sym) openDetail(row.dataset.sym);
+});
 $('modeLbl').onclick = cycleMode;
 
-api.on('ui:edit', () => { if (!editing) openEditor(); });
+api.on('ui:edit', () => { if (!overlay) openEditor(); });
 api.on('ui:refresh', refresh);
 api.on('ui:account', switchAccount);
 api.on('ui:preset', (b) => { api.setBounds({ ...b, keepOnScreen: true }); showSize(b.width, b.height); });
-api.on('ui:toast', (text) => {
-  sizeTip.textContent = text; sizeTip.hidden = false;
-  clearTimeout(tipTimer); tipTimer = setTimeout(() => sizeTip.hidden = true, 3000);
-});
+api.on('ui:toast', toast);
 api.on('ui:settings', (s) => { store = s; applyLayout(); render(); });
+api.on('ui:imported', ({ store: s, summary }) => {
+  store = s;
+  if (overlay === 'edit') {   // keep the editor in sync with the new holdings
+    drafts.individual = (store.accounts.individual || []).map(h => ({ ...h }));
+    drafts.roth = (store.accounts.roth || []).map(h => ({ ...h }));
+    showEdAccount(edAcct);
+  }
+  histKey = '';
+  toast('⤓ ' + summary);
+  render();
+  refresh();
+});
 
-// refresh right away when the PC wakes / network returns
 window.addEventListener('online', refresh);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 
 (async function init() {
   store = await api.getStore();
+  store.watchlist = store.watchlist || [];
+  store.alerts = store.alerts || [];
   initResize();
   applyLayout();
   render();
