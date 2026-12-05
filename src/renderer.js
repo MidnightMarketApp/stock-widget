@@ -5,6 +5,7 @@ const $ = (id) => document.getElementById(id);
 const ACCT_LABEL = { individual: 'Individual', roth: 'Roth IRA' };
 const MODES = ['Today %', 'Today $', 'All-time $', 'All-time %'];
 const MIN_W = 180, MIN_H = 180;
+const CLOSED_SECS = 15;   // overnight / weekends
 
 let store = null;
 let quotes = {};       // SYMBOL -> quote
@@ -146,9 +147,7 @@ function render() {
 
   // status pill
   const qs = Object.values(quotes);
-  const sess = qs.find(q => q.session === 'open') ? 'open'
-    : qs.find(q => q.session === 'pre') ? 'pre'
-    : qs.find(q => q.session === 'post') ? 'post' : 'closed';
+  const sess = currentSession();
   const allFailed = allSymbols().length && !qs.length && Object.keys(errors).length;
   $('status').className = 'status ' + (allFailed ? 'err' : qs.length ? sess : '');
   $('statusText').textContent = allFailed ? 'Offline'
@@ -211,7 +210,7 @@ function tickUpdated() {
   if (!lastUpdate) { el.textContent = allSymbols().length ? 'Connecting…' : ''; el.style.color = ''; return; }
   const secs = Math.round((Date.now() - lastUpdate) / 1000);
   const fast = currentSession() !== 'closed';
-  const expected = fast ? (+store.refreshSeconds || 5) : 60;
+  const expected = fast ? (+store.refreshSeconds || 5) : CLOSED_SECS;
   const stale = secs > expected * 3 + 10;
   const ago = secs < 60 ? `${secs}s ago` : `${Math.floor(secs / 60)}m ago`;
   el.textContent = (fast && !stale ? '● Live · ' : '') + 'Updated ' + ago;
@@ -219,10 +218,23 @@ function tickUpdated() {
 }
 setInterval(() => { if (store && !editing) tickUpdated(); }, 1000);
 
+// US market hours by the clock (Eastern Time), used alongside what Yahoo reports
+function clockSession() {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: 'numeric', hour12: false }).formatToParts(new Date());
+  const get = (t) => (parts.find(x => x.type === t) || {}).value;
+  const wd = get('weekday');
+  if (wd === 'Sat' || wd === 'Sun') return 'closed';
+  const mins = (+get('hour') % 24) * 60 + +get('minute');
+  if (mins >= 240 && mins < 570) return 'pre';     // 4:00 - 9:30 AM
+  if (mins >= 570 && mins < 960) return 'open';    // 9:30 AM - 4:00 PM
+  if (mins >= 960 && mins < 1200) return 'post';   // 4:00 - 8:00 PM
+  return 'closed';
+}
+
 function currentSession() {
   const qs = Object.values(quotes);
   for (const s of ['open', 'pre', 'post']) if (qs.some(q => q.session === s)) return s;
-  return 'closed';
+  return clockSession();   // Yahoo sometimes mislabels the session; trust the clock then
 }
 
 function applyLayout() {
@@ -257,7 +269,7 @@ async function refresh() {
   fetching = false;
   if (!editing) render();
   // fast polling in pre-market, regular and after-hours sessions
-  const secs = currentSession() !== 'closed' ? (+store.refreshSeconds || 5) : 60;
+  const secs = currentSession() !== 'closed' ? (+store.refreshSeconds || 5) : CLOSED_SECS;
   timer = setTimeout(refresh, secs * 1000);
 }
 
