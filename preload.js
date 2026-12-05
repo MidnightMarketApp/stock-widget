@@ -1,0 +1,18 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('widget', {
+  getStore: () => ipcRenderer.invoke('store:get'),
+  setStore: (patch) => ipcRenderer.invoke('store:set', patch),
+  fetchQuotes: (symbols) => ipcRenderer.invoke('quotes:fetch', symbols),
+  importFidelity: () => ipcRenderer.invoke('import:fidelity'),
+  setBounds: (b) => ipcRenderer.send('win:setBounds', b),
+  getBounds: () => ipcRenderer.invoke('win:getBounds'),
+  setEditing: (v) => ipcRenderer.send('ui:editing', v),
+  openMenu: () => ipcRenderer.send('win:menu'),
+  hide: () => ipcRenderer.send('win:hide'),
+  quit: () => ipcRenderer.send('app:quit'),
+  on: (channel, fn) => {
+    const allowed = ['ui:edit', 'ui:refresh', 'ui:preset', 'ui:settings', 'ui:account', 'ui:toast'];
+    if (allowed.includes(channel)) ipcRenderer.on(channel, (_e, payload) => fn(payload));
+  }
+});

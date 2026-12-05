@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>Stock Widget</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="widget" class="widget">
+
+    <!-- FRONT: the widget -->
+    <section id="front" class="face">
+      <header class="hdr drag">
+        <div class="hdr-row">
+          <span id="acctTitle" class="title">Individual</span>
+          <span id="status" class="status"><i class="dot"></i><span id="statusText">Loading…</span></span>
+          <button id="menuBtn" class="icon-btn no-drag" title="Menu">&#8943;</button>
+        </div>
+        <div id="total" class="total">—</div>
+        <div class="stats">
+          <div class="stat" id="statDay">
+            <span class="lbl">Today</span>
+            <span class="amt">—</span>
+            <span class="pct"></span>
+          </div>
+          <div class="stat" id="statLife">
+            <span class="lbl">All Time</span>
+            <span class="amt">—</span>
+            <span class="pct"></span>
+          </div>
+          <div class="stat" id="statExt" hidden>
+            <span class="lbl">After Hours</span>
+            <span class="amt">—</span>
+            <span class="pct"></span>
+          </div>
+        </div>
+      </header>
+
+      <div id="listWrap" class="list-wrap">
+        <div class="list-cap"><span id="holdCount">Holdings</span><span id="modeLbl" class="mode no-drag" title="Change what the colored badges show">Today % ⇅</span></div>
+        <div id="list" class="list"></div>
+        <div id="empty" class="empty" hidden>
+          <p id="emptyText">Add the stocks in this account to see live prices and your gains.</p>
+          <button id="emptyAdd" class="pill-btn no-drag">Add Stocks</button>
+        </div>
+      </div>
+
+      <footer class="ftr drag">
+        <div class="tabs no-drag" id="tabs">
+          <button data-acct="individual">Individual</button>
+          <button data-acct="roth">Roth IRA</button>
+        </div>
+        <span id="updated" class="updated">—</span>
+      </footer>
+    </section>
+
+    <!-- BACK: editor -->
+    <section id="back" class="face back" hidden>
+      <header class="hdr drag">
+        <div class="hdr-row">
+          <span class="title">Edit Holdings</span>
+          <button id="doneBtn" class="pill-btn no-drag">Done</button>
+        </div>
+        <div class="tabs ed-tabs no-drag" id="edTabs">
+          <button data-acct="individual">Individual</button>
+          <button data-acct="roth">Roth IRA</button>
+        </div>
+      </header>
+
+      <div class="editor no-drag">
+        <div class="ed-head"><span>Ticker</span><span>Shares</span><span>Avg cost / share</span><span></span></div>
+        <div id="edRows"></div>
+        <div class="ed-actions">
+          <button id="addRow" class="link-btn">+ Add stock</button>
+          <button id="importFid" class="link-btn" title="Fidelity.com → Positions → Download (CSV)">⤓ Import from Fidelity CSV</button>
+        </div>
+        <p id="edMsg" class="ed-msg"></p>
+
+        <div class="settings">
+          <label class="set-row">Refresh every
+            <select id="setRefresh">
+              <option value="2">2 sec</option><option value="5">5 sec</option>
+              <option value="10">10 sec</option><option value="15">15 sec</option>
+              <option value="30">30 sec</option><option value="60">60 sec</option>
+            </select>
+          </label>
+          <div class="set-row">Theme
+            <div class="seg" id="setTheme">
+              <button data-theme="default">Default</button><button data-theme="oled">OLED Black</button>
+            </div>
+          </div>
+          <label class="set-row">Keep on top <input type="checkbox" id="setTop"></label>
+          <label class="set-row">Lock position &amp; size <input type="checkbox" id="setLock"></label>
+          <label class="set-row">Start with Windows <input type="checkbox" id="setLogin"></label>
+        </div>
+        <p class="fine">Resize by dragging any edge or corner of the widget (hold Shift to snap to 10 px), or click the widget and press Ctrl + arrow keys to resize 1 px at a time. Prices from Yahoo Finance, including pre-market and after-hours trading.</p>
+      </div>
+    </section>
+
+    <div id="sizeTip" class="size-tip" hidden></div>
+  </div>
+  <script src="renderer.js"></script>
+</body>
+</html>

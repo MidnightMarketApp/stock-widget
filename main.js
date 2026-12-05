@@ -1,0 +1,444 @@
+// Stock Widget - main process
+const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, screen, dialog } = require('electron');
+const path = require('path');
+const fs = require('fs');
+
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
+const ACCOUNTS = ['individual', 'roth'];
+const MIN_W = 180, MIN_H = 180;
+
+const DEFAULTS = {
+  accounts: { individual: [], roth: [] },   // each: [{ symbol, shares, cost }]
+  activeAccount: 'individual',
+  position: null,          // { x, y }
+  width: 380,
+  height: 470,
+  alwaysOnTop: false,
+  locked: false,
+  launchAtLogin: false,
+  refreshSeconds: 5,
+  displayMode: 0,
+  theme: 'default'         // default | oled
+};
+
+let win = null;
+let tray = null;
+let data = null;
+
+// ---------- persistence ----------
+const storePath = () => path.join(app.getPath('userData'), 'widget-data.json');
+function load() {
+  let d;
+  try { d = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(storePath(), 'utf8')) }; }
+  catch { d = { ...DEFAULTS }; }
+  // migrate v1 (single holdings list) -> Individual account
+  if (Array.isArray(d.holdings)) {
+    d.accounts = { individual: d.holdings, roth: [] };
+    delete d.holdings;
+  }
+  d.accounts = { individual: [], roth: [], ...(d.accounts || {}) };
+  if (!ACCOUNTS.includes(d.activeAccount)) d.activeAccount = 'individual';
+  delete d.size;
+  return d;
+}
+let saveTimer;
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      fs.mkdirSync(path.dirname(storePath()), { recursive: true });
+      fs.writeFileSync(storePath(), JSON.stringify(data, null, 2));
+    } catch (e) { console.error('save failed', e); }
+  }, 150);
+}
+
+// ---------- quotes (Yahoo Finance chart endpoint, no API key) ----------
+function period(m, name) {
+  const tp = m.tradingPeriods?.[name];
+  const p = Array.isArray(tp) ? (Array.isArray(tp[0]) ? tp[0][0] : tp[0]) : null;
+  return p || m.currentTradingPeriod?.[name] || null;
+}
+
+function sessionNow(m) {
+  const c = m.currentTradingPeriod || {};
+  const now = Date.now() / 1000;
+  const inP = (p) => p && now >= p.start && now < p.end;
+  if (inP(c.regular)) return 'open';
+  if (inP(c.pre)) return 'pre';
+  if (inP(c.post)) return 'post';
+  return 'closed';
+}
+
+async function fetchQuote(symbol) {
+  const qs = 'range=1d&interval=1m&includePrePost=true';
+  const hosts = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
+  let lastErr;
+  for (const host of hosts) {
+    try {
+      const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?${qs}&_=${Date.now()}`;
+      const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, cache: 'no-store' });
+      const j = await r.json().catch(() => null);
+      const res = j?.chart?.result?.[0];
+      if (!res) {
+        const desc = j?.chart?.error?.description || `HTTP ${r.status}`;
+        if (r.status === 404 || /No data found/i.test(desc)) throw Object.assign(new Error('Unknown ticker'), { fatal: true });
+        throw new Error(desc);
+      }
+      const m = res.meta || {};
+      const ts = res.timestamp || [];
+      const cl = res.indicators?.quote?.[0]?.close || [];
+      const reg = period(m, 'regular');
+
+      // regular-session points for the sparkline; last point overall for extended hours
+      const spark = [];
+      let lastIdx = -1;
+      for (let i = 0; i < ts.length; i++) {
+        if (cl[i] == null) continue;
+        lastIdx = i;
+        if (!reg || (ts[i] >= reg.start && ts[i] < reg.end)) spark.push(cl[i]);
+      }
+
+      const price = m.regularMarketPrice ?? (spark.length ? spark[spark.length - 1] : null);
+      const prevClose = m.chartPreviousClose ?? m.previousClose ?? price;
+
+      let extPrice = null, extSession = null, extTime = null;
+      if (reg && lastIdx >= 0 && price != null) {
+        const t = ts[lastIdx];
+        if (t >= reg.end) extSession = 'post';
+        else if (t < reg.start) extSession = 'pre';
+        if (extSession) { extPrice = cl[lastIdx]; extTime = t * 1000; }
+      }
+
+      const session = sessionNow(m);
+      return {
+        symbol: symbol.toUpperCase(),
+        name: m.shortName || m.longName || symbol.toUpperCase(),
+        price, prevClose,
+        extPrice, extSession, extTime,
+        currency: m.currency || 'USD',
+        spark: spark.length >= 2 ? spark : cl.filter(v => v != null),
+        session,
+        marketOpen: session === 'open',
+        time: m.regularMarketTime ? m.regularMarketTime * 1000 : Date.now()
+      };
+    } catch (e) {
+      lastErr = e;
+      if (e.fatal) break;
+    }
+  }
+  throw lastErr || new Error('Failed');
+}
+
+ipcMain.handle('quotes:fetch', async (_e, symbols) => {
+  const results = await Promise.allSettled(symbols.map(fetchQuote));
+  return results.map((r, i) => r.status === 'fulfilled'
+    ? { symbol: symbols[i], ok: true, data: r.value }
+    : { symbol: symbols[i], ok: false, error: String(r.reason?.message || r.reason) });
+});
+
+// ---------- Fidelity positions CSV import ----------
+function parseCsv(text) {
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') q = false;
+      else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); rows.push(row); row = []; cell = '';
+    } else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+const num = (s) => { const v = parseFloat(String(s || '').replace(/[$,+%\s]/g, '')); return isFinite(v) ? v : null; };
+
+function parseFidelityPositions(text) {
+  const rows = parseCsv(text.replace(/^﻿/, ''));
+  const hi = rows.findIndex(r => r.some(c => /^symbol$/i.test(c.trim())));
+  if (hi < 0) throw new Error('This doesn\'t look like a Fidelity positions file (no "Symbol" column).');
+  const head = rows[hi].map(c => c.trim().toLowerCase());
+  const col = (re) => head.findIndex(h => re.test(h));
+  const iSym = col(/^symbol$/), iQty = col(/^quantity$/), iAvg = col(/average cost basis/),
+        iTot = col(/cost basis total/), iType = col(/^type$/), iAcct = col(/^account name$/);
+  if (iQty < 0) throw new Error('No "Quantity" column found.');
+
+  const out = new Map(); // account name -> Map(symbol -> agg)
+  for (const r of rows.slice(hi + 1)) {
+    const sym = (r[iSym] || '').trim().toUpperCase();
+    if (!sym || /pending/i.test(sym) || sym.endsWith('**')) continue;  // cash / money market / pending
+    if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(sym)) continue;              // skips options, CUSIPs, footer text
+    const shares = num(r[iQty]);
+    if (!(shares > 0)) continue;
+    if (iType >= 0 && /short/i.test(r[iType] || '')) continue;
+    const acctName = iAcct >= 0 ? (r[iAcct] || '').trim() : '';
+    let total = iTot >= 0 ? num(r[iTot]) : null;
+    if (total == null && iAvg >= 0 && num(r[iAvg]) != null) total = num(r[iAvg]) * shares;
+    if (!out.has(acctName)) out.set(acctName, new Map());
+    const agg = out.get(acctName);
+    const a = agg.get(sym) || { shares: 0, cost: 0, costKnown: true };
+    a.shares += shares;
+    if (total == null) a.costKnown = false; else a.cost += total;
+    agg.set(sym, a);
+  }
+  const toList = (agg) => [...agg].map(([symbol, a]) => ({
+    symbol,
+    shares: +a.shares.toFixed(6),
+    cost: a.costKnown && a.shares ? +(a.cost / a.shares).toFixed(4) : null
+  }));
+  // one group per Fidelity account in the file; the widget decides which tab each goes to
+  return [...out].map(([name, agg]) => ({ name, holdings: toList(agg) })).filter(g => g.holdings.length);
+}
+
+ipcMain.handle('import:fidelity', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Choose your Fidelity positions CSV',
+    defaultPath: app.getPath('downloads'),
+    filters: [{ name: 'CSV', extensions: ['csv'] }],
+    properties: ['openFile']
+  });
+  if (r.canceled || !r.filePaths[0]) return { canceled: true };
+  try {
+    const groups = parseFidelityPositions(fs.readFileSync(r.filePaths[0], 'utf8'));
+    if (!groups.length) return { error: 'No stock positions found in that file.' };
+    return { groups, file: path.basename(r.filePaths[0]) };
+  } catch (e) { return { error: e.message }; }
+});
+
+// ---------- store ----------
+ipcMain.handle('store:get', () => data);
+ipcMain.handle('store:set', (_e, patch) => {
+  data = { ...data, ...patch };
+  applySettings();
+  save();
+  rebuildTrayMenu();
+  return data;
+});
+
+// ---------- window ----------
+ipcMain.on('win:setBounds', (_e, b) => {
+  if (!win) return;
+  const cur = win.getBounds();
+  const nb = {
+    x: Math.round(b.x ?? cur.x),
+    y: Math.round(b.y ?? cur.y),
+    width: Math.max(MIN_W, Math.round(b.width ?? cur.width)),
+    height: Math.max(MIN_H, Math.round(b.height ?? cur.height))
+  };
+  if (b.keepOnScreen) {
+    const wa = screen.getDisplayMatching(cur).workArea;
+    nb.width = Math.min(nb.width, wa.width); nb.height = Math.min(nb.height, wa.height);
+    nb.x = Math.max(wa.x, Math.min(nb.x, wa.x + wa.width - nb.width));
+    nb.y = Math.max(wa.y, Math.min(nb.y, wa.y + wa.height - nb.height));
+  }
+  win.setBounds(nb);
+  // Fallback: some Windows builds ignore programmatic resizes on non-resizable windows.
+  const after = win.getBounds();
+  if (after.width !== nb.width || after.height !== nb.height) {
+    win.setResizable(true); win.setBounds(nb); win.setResizable(false);
+  }
+});
+ipcMain.handle('win:getBounds', () => win ? win.getBounds() : null);
+ipcMain.on('win:menu', () => { if (win) buildContextMenu().popup({ window: win }); });
+ipcMain.on('win:hide', () => win && win.hide());
+ipcMain.on('app:quit', () => app.quit());
+
+function applySettings() {
+  if (!win) return;
+  win.setAlwaysOnTop(!!data.alwaysOnTop, 'floating');
+  win.setMovable(!data.locked);
+  const loginOpts = { openAtLogin: !!data.launchAtLogin };
+  if (!app.isPackaged) { loginOpts.path = process.execPath; loginOpts.args = [app.getAppPath()]; }
+  try { app.setLoginItemSettings(loginOpts); } catch {}
+}
+
+function send(channel, payload) { if (win) win.webContents.send(channel, payload); }
+
+const PRESETS = { Small: [200, 200], Medium: [380, 300], Large: [380, 470], Tall: [380, 680] };
+
+function menuTemplate() {
+  return [
+    { label: 'Edit Holdings…', click: () => { win.show(); send('ui:edit'); } },
+    { label: 'Refresh Now', click: () => send('ui:refresh') },
+    { label: `Check for Updates (v${localVersion()})`, click: () => checkForUpdates(true) },
+    { type: 'separator' },
+    { label: 'Account', submenu: [['individual', 'Individual'], ['roth', 'Roth IRA']].map(([k, l]) => ({
+        label: l, type: 'radio', checked: data.activeAccount === k, click: () => send('ui:account', k)
+      })) },
+    { label: 'Size Preset', submenu: Object.entries(PRESETS).map(([l, [w, h]]) => ({
+        label: `${l}  (${w} × ${h})`, click: () => send('ui:preset', { width: w, height: h })
+      })) },
+    { label: 'OLED Black Theme', type: 'checkbox', checked: data.theme === 'oled',
+      click: (i) => { data.theme = i.checked ? 'oled' : 'default'; save(); send('ui:settings', data); } },
+    { label: 'Keep on Top', type: 'checkbox', checked: !!data.alwaysOnTop,
+      click: (i) => { data.alwaysOnTop = i.checked; applySettings(); save(); send('ui:settings', data); } },
+    { label: 'Lock Position && Size', type: 'checkbox', checked: !!data.locked,
+      click: (i) => { data.locked = i.checked; applySettings(); save(); send('ui:settings', data); } },
+    { label: 'Start with Windows', type: 'checkbox', checked: !!data.launchAtLogin,
+      click: (i) => { data.launchAtLogin = i.checked; applySettings(); save(); send('ui:settings', data); } },
+    { type: 'separator' },
+    { label: 'Hide Widget', click: () => win.hide() },
+    { label: 'Quit', click: () => app.quit() }
+  ];
+}
+function buildContextMenu() { return Menu.buildFromTemplate(menuTemplate()); }
+
+function rebuildTrayMenu() {
+  if (!tray) return;
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Show Widget', click: () => { win.show(); win.focus(); } },
+    { type: 'separator' },
+    ...menuTemplate()
+  ]));
+}
+
+function createWindow() {
+  const wa = screen.getPrimaryDisplay().workArea;
+  const w = Math.max(MIN_W, data.width || 380), h = Math.max(MIN_H, data.height || 470);
+  let { x, y } = data.position || {};
+  const onScreen = x != null && screen.getAllDisplays().some(d =>
+    x >= d.workArea.x - 50 && x < d.workArea.x + d.workArea.width - 50 &&
+    y >= d.workArea.y - 50 && y < d.workArea.y + d.workArea.height - 50);
+  if (!onScreen) { x = wa.x + wa.width - w - 24; y = wa.y + 24; }
+
+  win = new BrowserWindow({
+    x, y, width: w, height: h,
+    frame: false,
+    transparent: true,
+    resizable: false,          // resizing is done with the widget's own edge/corner handles
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    show: false,
+    backgroundColor: '#00000000',
+    icon: path.join(__dirname, 'assets', 'icon.png'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false
+    }
+  });
+
+  win.loadFile(path.join(__dirname, 'src', 'index.html'));
+  win.once('ready-to-show', () => { applySettings(); win.showInactive(); });
+
+  let t;
+  const remember = () => {
+    clearTimeout(t);
+    t = setTimeout(() => {
+      if (!win) return;
+      const b = win.getBounds();
+      data.position = { x: b.x, y: b.y };
+      if (!editing) { data.width = b.width; data.height = b.height; }
+      save();
+    }, 300);
+  };
+  win.on('move', remember);
+  win.on('resize', remember);
+  win.on('closed', () => { win = null; });
+}
+
+// the editor temporarily enlarges the window; don't persist that size
+let editing = false;
+ipcMain.on('ui:editing', (_e, v) => { editing = !!v; });
+
+function createTray() {
+  const img = nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png'));
+  tray = new Tray(img);
+  tray.setToolTip('Stock Widget');
+  tray.on('click', () => { if (!win) return; win.isVisible() ? win.hide() : (win.show(), win.focus()); });
+  rebuildTrayMenu();
+}
+
+// ---------- auto-update from GitHub ----------
+// Only this repository can update the widget. Files are checked against SHA-256
+// hashes in manifest.json before anything is replaced.
+const UPDATE_BASE = 'https://raw.githubusercontent.com/XXgamerman46XX/stock-widget/main/';
+const UPDATE_EVERY_MS = 10 * 60 * 1000;
+const ALLOWED_FILE = /^(main\.js|preload\.js|package\.json|src\/[A-Za-z0-9_.-]+\.(html|css|js)|assets\/[A-Za-z0-9_.-]+\.(png|ico))$/;
+const crypto = require('crypto');
+
+function localVersion() {
+  try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'manifest.json'), 'utf8')).version || 0; }
+  catch { return 0; }
+}
+
+let updating = false;
+async function checkForUpdates(manual) {
+  if (updating) return;
+  updating = true;
+  try {
+    const r = await fetch(UPDATE_BASE + 'manifest.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const manifest = await r.json();
+    const cur = localVersion();
+    if (!(manifest.version > cur)) { if (manual) send('ui:toast', `Up to date (v${cur})`); return; }
+    if (!Array.isArray(manifest.files) || !manifest.files.length) throw new Error('bad manifest');
+
+    // download + verify everything first
+    const staged = [];
+    for (const f of manifest.files) {
+      if (!ALLOWED_FILE.test(f.path) || !/^[a-f0-9]{64}$/.test(f.sha256)) throw new Error('rejected file ' + f.path);
+      const fr = await fetch(UPDATE_BASE + f.path + '?v=' + manifest.version, { cache: 'no-store' });
+      if (!fr.ok) throw new Error(`HTTP ${fr.status} for ${f.path}`);
+      const buf = Buffer.from(await fr.arrayBuffer());
+      const hash = crypto.createHash('sha256').update(buf).digest('hex');
+      if (hash !== f.sha256) throw new Error('hash mismatch for ' + f.path);
+      staged.push({ dest: path.join(__dirname, ...f.path.split('/')), buf });
+    }
+    // then swap files in; the file watcher below reloads/restarts the widget
+    for (const s of staged) {
+      fs.mkdirSync(path.dirname(s.dest), { recursive: true });
+      fs.writeFileSync(s.dest + '.new', s.buf);
+      fs.renameSync(s.dest + '.new', s.dest);
+    }
+    fs.writeFileSync(path.join(__dirname, 'manifest.json'), JSON.stringify(manifest, null, 2));
+    send('ui:toast', `Updated to v${manifest.version}`);
+  } catch (e) {
+    console.error('update check failed', e);
+    if (manual) send('ui:toast', 'Update check failed: ' + e.message);
+  } finally { updating = false; }
+}
+ipcMain.handle('app:version', () => localVersion());
+
+// ---------- live updates: reload when files in this folder change ----------
+function watchForUpdates() {
+  let t, restart = false;
+  const trigger = (needsRestart) => {
+    restart = restart || needsRestart;
+    clearTimeout(t);
+    t = setTimeout(() => {
+      if (restart) { app.relaunch(); app.exit(0); }
+      else if (win) win.webContents.reloadIgnoringCache();
+      restart = false;
+    }, 900);
+  };
+  try {
+    fs.watch(path.join(__dirname, 'src'), { recursive: true }, () => trigger(false));
+    fs.watch(__dirname, (_ev, file) => {
+      if (/^(main|preload)\.js$/.test(file || '')) trigger(true);
+    });
+  } catch (e) { console.error('watch failed', e); }
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => { if (win) { win.show(); win.focus(); } });
+  app.whenReady().then(() => {
+    if (process.platform === 'win32') app.setAppUserModelId('com.stockwidget.app');
+    data = load();
+    createWindow();
+    createTray();
+    watchForUpdates();
+    setTimeout(() => checkForUpdates(false), 15000);
+    setInterval(() => checkForUpdates(false), UPDATE_EVERY_MS);
+  });
+  app.on('window-all-closed', (e) => e.preventDefault && e.preventDefault());
+}

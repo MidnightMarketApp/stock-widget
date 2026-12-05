@@ -1,0 +1,37 @@
+{
+  "version": 2,
+  "files": [
+    {
+      "path": "assets/icon.png",
+      "sha256": "d003a631c9dce72ed1caa6a5f935b38ed6501cac6f537490543e69e1fa64f479"
+    },
+    {
+      "path": "assets/tray.png",
+      "sha256": "1b33442577ad4707bbffe021ac663fc32fa07798949c087df487db851fdc2c04"
+    },
+    {
+      "path": "main.js",
+      "sha256": "c9c8b1a80a4a298247bcdf895792f55b0cd6b78acd263f0cf214ae4fa1f73839"
+    },
+    {
+      "path": "package.json",
+      "sha256": "87afd4d4f727d01c509cdf4cc91e6787966ce76be3abe864826430e0b8acc338"
+    },
+    {
+      "path": "preload.js",
+      "sha256": "d58a6c1bb2343520e6bf02fcabc0998d3b5ef040b322d8b9161002b2de5a3378"
+    },
+    {
+      "path": "src/index.html",
+      "sha256": "fa2cf22d561c67850dcb6e2e122e30791279b394f029f42cc9bd79f35ad74879"
+    },
+    {
+      "path": "src/renderer.js",
+      "sha256": "e10059184de93e4c73d0502fbec9105967cc7411909be2920c966674bedfd0e6"
+    },
+    {
+      "path": "src/styles.css",
+      "sha256": "b1445338884f4567700f731d37beab3e9c96bc4b9c053c8867a698f92cec8197"
+    }
+  ]
+}
