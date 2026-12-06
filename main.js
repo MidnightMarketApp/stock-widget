@@ -7,6 +7,17 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const ACCOUNTS = ['individual', 'roth'];
 const MIN_W = 180, MIN_H = 180;
 
+// Display name. A per-PC override lives in resources/app-name.txt (outside app-live,
+// so auto-updates never touch it). Storage stays under the original app id.
+function readAppName() {
+  try {
+    const n = fs.readFileSync(path.join(process.resourcesPath, 'app-name.txt'), 'utf8').replace(/^\uFEFF/, '').trim();
+    if (n && n.length <= 40) return n;
+  } catch {}
+  return 'Stock Widget';
+}
+const APP_NAME = readAppName();
+
 const DEFAULTS = {
   accounts: { individual: [], roth: [] },   // each: [{ symbol, shares, cost }]
   activeAccount: 'individual',
@@ -171,7 +182,7 @@ ipcMain.handle('chart:fetch', (_e, symbol, range) => fetchChart(symbol, range));
 ipcMain.on('notify', (_e, { title, body }) => {
   try {
     if (!Notification.isSupported()) return;
-    const n = new Notification({ title, body, icon: path.join(__dirname, 'assets', 'icon.png') });
+    const n = new Notification({ title, subtitle: APP_NAME, body, icon: path.join(__dirname, 'assets', 'icon.png') });
     n.on('click', () => { if (win) { win.show(); win.focus(); } });
     n.show();
   } catch (e) { console.error('notify failed', e); }
@@ -289,7 +300,7 @@ function autoImportFile(full) {
   const parts = Object.keys(incoming).map(b => `${incoming[b].length} ${b === 'roth' ? 'Roth IRA' : 'Individual'}`);
   const summary = `Imported from Fidelity: ${parts.join(' · ')} positions`;
   send('ui:imported', { store: data, summary });
-  try { if (Notification.isSupported()) new Notification({ title: 'Stock Widget', body: summary + ` (${path.basename(full)})` }).show(); } catch {}
+  try { if (Notification.isSupported()) new Notification({ title: APP_NAME, body: summary + ` (${path.basename(full)})` }).show(); } catch {}
 }
 
 function watchDownloads() {
@@ -422,6 +433,7 @@ function createWindow() {
   });
 
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
+  win.webContents.on('did-finish-load', () => win.setTitle(APP_NAME));
   win.once('ready-to-show', () => { applySettings(); win.showInactive(); });
 
   let t;
@@ -447,7 +459,7 @@ ipcMain.on('ui:editing', (_e, v) => { editing = !!v; });
 function createTray() {
   const img = nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png'));
   tray = new Tray(img);
-  tray.setToolTip('Stock Widget');
+  tray.setToolTip(APP_NAME);
   tray.on('click', () => { if (!win) return; win.isVisible() ? win.hide() : (win.show(), win.focus()); });
   rebuildTrayMenu();
 }
