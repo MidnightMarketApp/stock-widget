@@ -197,7 +197,8 @@ function extLine(q, sym) {
     </div>`;
 }
 
-function holdingRow(h, s) {
+const showValues = () => store.showValues !== false;   // on unless turned off in settings
+function holdingRow(h, s, acctTotal) {
   if (!s) {
     const err = errors[h.symbol];
     return `<div class="row ${err ? 'err' : ''}" data-sym="${esc(h.symbol)}">
@@ -206,8 +207,11 @@ function holdingRow(h, s) {
       <div class="right"><div class="price">${err ? esc(err) : '…'}</div></div></div>`;
   }
   const b = badgeFor(s), q = s.q;
+  const share = acctTotal ? (s.value / acctTotal * 100) : null;
+  const valLine = showValues()
+    ? `<div class="pos-val"><b>${fmtMoney(s.value)}</b> · ${+s.shares.toFixed(4)} sh${share != null ? ` · ${share.toFixed(1)}%` : ''}</div>` : '';
   return `<div class="row tap" data-sym="${esc(h.symbol)}">
-    <div class="left"><div class="sym">${esc(h.symbol)}${bell(h.symbol)}</div><div class="sub">${esc(q.name)}</div></div>
+    <div class="left"><div class="sym">${esc(h.symbol)}${bell(h.symbol)}</div><div class="sub">${esc(q.name)}</div>${valLine}</div>
     ${sparkSvg(q)}
     <div class="right">
       <div class="price" data-k="p:${esc(h.symbol)}">${fmtMoney(q.price, q.currency)}</div>
@@ -312,7 +316,7 @@ function render() {
       $('list').innerHTML = syms.map(watchRow).join('');
     } else {
       const rows = list.map(h => ({ h, s: positionStats(h) })).sort((a, b) => (b.s?.value ?? -1) - (a.s?.value ?? -1));
-      $('list').innerHTML = rows.map(({ h, s }) => holdingRow(h, s)).join('');
+      $('list').innerHTML = rows.map(({ h, s }) => holdingRow(h, s, ta.value)).join('');
     }
     document.querySelectorAll('#list [data-k]').forEach(el => {
       const [kind, sym] = el.dataset.k.split(':');
@@ -897,6 +901,7 @@ async function openEditor(tab) {
   $('setLock').checked = !!store.locked;
   $('setLogin').checked = !!store.launchAtLogin;
   $('setAuto').checked = store.autoImport !== false;
+  $('setValues').checked = showValues();
   markTheme(store.theme);
   renderAlertLists();
 }
@@ -960,7 +965,8 @@ async function closeEditor() {
     alwaysOnTop: $('setTop').checked,
     locked: $('setLock').checked,
     launchAtLogin: $('setLogin').checked,
-    autoImport: $('setAuto').checked
+    autoImport: $('setAuto').checked,
+    showValues: $('setValues').checked
   });
   const keep = new Set(allSymbols());
   for (const k of Object.keys(quotes)) if (!keep.has(k)) delete quotes[k];
