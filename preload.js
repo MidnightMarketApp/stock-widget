@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('widget', {
   fetchQuotes: (symbols) => ipcRenderer.invoke('quotes:fetch', symbols),
   importFidelity: () => ipcRenderer.invoke('import:fidelity'),
   fetchChart: (symbol, range) => ipcRenderer.invoke('chart:fetch', symbol, range),
+  setAlpaca: (id, secret) => ipcRenderer.invoke('alpaca:set', { id, secret }),
+  fetchOvernight: (symbols) => ipcRenderer.invoke('overnight:fetch', symbols),
   notify: (title, body) => ipcRenderer.send('notify', { title, body }),
   setBounds: (b) => ipcRenderer.send('win:setBounds', b),
   getBounds: () => ipcRenderer.invoke('win:getBounds'),

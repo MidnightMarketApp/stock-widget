@@ -46,7 +46,7 @@ const fmtArrowPct = (v) => (v == null || !isFinite(v)) ? '' : (v > 0 ? '▲ ' : 
 const fmtBig = (v) => (v == null || !isFinite(v)) ? '—' : v >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(1) + 'K' : String(v);
 const cls = (v) => (v == null || !isFinite(v) || Math.abs(v) < 1e-9) ? '' : (v > 0 ? 'up' : 'down');
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const extLabel = (s) => s === 'pre' ? 'Pre-Market' : 'After Hours';
+const extLabel = (s) => s === 'pre' ? 'Pre-Market' : s === 'overnight' ? 'Overnight' : 'After Hours';
 const livePrice = (q) => q.extPrice ?? q.price;
 
 // ---------- math ----------
@@ -92,7 +92,7 @@ function totals(list) {
     lifePct: anyLife && basis ? life / basis : null,
     extGain: anyExt ? ext : null,
     extPct: anyExt && extBase ? ext / extBase : null,
-    extSession: sessions.has('pre') ? 'pre' : 'post'
+    extSession: sessions.has('overnight') ? 'overnight' : sessions.has('pre') ? 'pre' : 'post'
   };
 }
 
@@ -282,7 +282,7 @@ function render() {
   $('status').className = 'status ' + (allFailed ? 'err' : qs.length ? sess : '');
   $('statusText').textContent = allFailed ? 'Offline'
     : !qs.length ? (allSymbols().length ? 'Loading…' : '')
-    : { open: 'Market Open', pre: 'Pre-Market', post: 'After Hours', closed: 'Market Closed' }[sess];
+    : { open: 'Market Open', pre: 'Pre-Market', post: 'After Hours', overnight: 'Overnight', closed: 'Market Closed' }[sess];
 
   // caption + view switch
   const view = currentView();
@@ -499,17 +499,21 @@ function clockSession() {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: 'numeric', hour12: false }).formatToParts(new Date());
   const get = (t) => (parts.find(x => x.type === t) || {}).value;
   const wd = get('weekday');
-  if (wd === 'Sat' || wd === 'Sun') return 'closed';
   const mins = (+get('hour') % 24) * 60 + +get('minute');
-  if (mins >= 240 && mins < 570) return 'pre';     // 4:00 - 9:30 AM
-  if (mins >= 570 && mins < 960) return 'open';    // 9:30 AM - 4:00 PM
-  if (mins >= 960 && mins < 1200) return 'post';   // 4:00 - 8:00 PM
-  return 'closed';
+  if (wd === 'Sat') return 'closed';
+  if (wd === 'Sun') return mins >= 1200 ? 'overnight' : 'closed';   // overnight opens Sunday 8 PM
+  if (mins < 240) return 'overnight';                               // 12 - 4 AM, Mon-Fri
+  if (mins < 570) return 'pre';                                     // 4:00 - 9:30 AM
+  if (mins < 960) return 'open';                                    // 9:30 AM - 4:00 PM
+  if (mins < 1200) return 'post';                                   // 4:00 - 8:00 PM
+  return wd === 'Fri' ? 'closed' : 'overnight';                     // 8 PM - midnight, Mon-Thu
 }
 function currentSession() {
   const qs = Object.values(quotes);
   for (const s of ['open', 'pre', 'post']) if (qs.some(q => q.session === s)) return s;
-  return clockSession();
+  const c = clockSession();
+  if (c === 'overnight' && !store.hasAlpaca) return 'closed';   // no overnight data source set up
+  return c;
 }
 
 function applyLayout() {
@@ -759,6 +763,7 @@ async function refresh() {
         else errors[r.symbol] = r.error;
       }
       if (okCount) lastUpdate = Date.now();
+      if (store.hasAlpaca && clockSession() === 'overnight') await applyOvernight(syms);
     }
   } catch (e) { console.error(e); }
   fetching = false;
@@ -768,6 +773,20 @@ async function refresh() {
   if (overlay === 'detail' && detailRange === '1d' && Date.now() - detailChartAt > 60000) loadDetailChart();
   const secs = currentSession() !== 'closed' ? (+store.refreshSeconds || 5) : CLOSED_SECS;
   timer = setTimeout(refresh, secs * 1000);
+}
+
+// ---------- overnight prices (Alpaca) ----------
+let overnightError = null;
+async function applyOvernight(syms) {
+  try {
+    const on = await api.fetchOvernight(syms);
+    overnightError = null;
+    for (const [sym, o] of Object.entries(on)) {
+      const q = quotes[sym];
+      if (!q || !o.price) continue;
+      q.extPrice = o.price; q.extSession = 'overnight'; q.extTime = o.time; q.session = 'overnight';
+    }
+  } catch (e) { overnightError = e.message || String(e); }
 }
 
 // ---------- tabs ----------
@@ -902,6 +921,11 @@ async function openEditor(tab) {
   $('setLogin').checked = !!store.launchAtLogin;
   $('setAuto').checked = store.autoImport !== false;
   $('setValues').checked = showValues();
+  $('alpId').value = store.alpacaKeyId || '';
+  $('alpSecret').value = '';
+  $('alpSecret').placeholder = store.hasAlpaca ? 'Secret Key (saved)' : 'Secret Key';
+  $('alpMsg').className = 'alp-msg' + (store.hasAlpaca ? ' ok' : '');
+  $('alpMsg').textContent = store.hasAlpaca ? (overnightError ? '⚠ ' + overnightError : 'Connected') : 'Not set up';
   markTheme(store.theme);
   renderAlertLists();
 }
@@ -1025,6 +1049,29 @@ $('importFid').onclick = async () => {
   msg.className = 'ed-msg ok';
   msg.textContent = `Imported ${parts.join(' and ')} positions from ${r.file}.` +
     (kept.length ? ` ${kept.map(k => ACCT_LABEL[k]).join(', ')} unchanged.` : '') + ' Press Done to save.';
+};
+
+$('alpSave').onclick = async () => {
+  const id = $('alpId').value.trim(), secret = $('alpSecret').value.trim();
+  const msg = $('alpMsg');
+  msg.className = 'alp-msg';
+  if (!id || (!secret && !store.hasAlpaca)) { msg.textContent = 'Paste both the Key ID and the Secret Key.'; return; }
+  msg.textContent = 'Testing…';
+  store = await api.setAlpaca(id, secret);
+  $('alpSecret').value = '';
+  $('alpSecret').placeholder = 'Secret Key (saved)';
+  try {
+    const r = await api.fetchOvernight(['SPY']);
+    msg.className = 'alp-msg ok';
+    msg.textContent = r.SPY ? `Connected ✓ SPY overnight ${fmtMoney(r.SPY.price)}` : 'Connected ✓ (overnight prices appear Sun 8 PM to Fri 4 AM ET)';
+  } catch (e) {
+    msg.textContent = '⚠ ' + (e.message || e);
+  }
+};
+$('alpRemove').onclick = async () => {
+  store = await api.setAlpaca('', '');
+  $('alpId').value = ''; $('alpSecret').value = ''; $('alpSecret').placeholder = 'Secret Key';
+  $('alpMsg').className = 'alp-msg'; $('alpMsg').textContent = 'Removed';
 };
 
 // ---------- events ----------

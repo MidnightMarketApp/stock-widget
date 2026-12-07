@@ -132,6 +132,14 @@
           <div class="set-h">Price alerts</div>
           <div id="edAlerts" class="ed-alerts"></div>
 
+          <div class="set-h">Overnight prices (Alpaca)</div>
+          <div class="alp">
+            <input id="alpId" placeholder="API Key ID" autocomplete="off" spellcheck="false">
+            <input id="alpSecret" type="password" placeholder="Secret Key" autocomplete="off" spellcheck="false">
+            <div class="alp-row"><button id="alpSave" class="pill-btn">Save &amp; Test</button><button id="alpRemove" class="link-btn sm">Remove</button><span id="alpMsg" class="alp-msg"></span></div>
+            <p class="alp-help">Shows live overnight prices (Sun 8 PM – Fri 4 AM ET) from the same overnight market Robinhood uses. Get free keys at alpaca.markets → API Keys. Your keys are stored securely on this device only.</p>
+          </div>
+
           <div class="set-h">Settings</div>
           <label class="set-row">Refresh every
             <select id="setRefresh">

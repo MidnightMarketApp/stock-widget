@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "files": [
     {
       "path": "assets/icon.png",
@@ -11,27 +11,27 @@
     },
     {
       "path": "main.js",
-      "sha256": "2ae11957dc778847009e4b9fe93cabce02d373699ed6e2c9e643316ec709ff67"
+      "sha256": "488030b293597c2b072e8d03c91f42f5a8dff12457ac175f3cefa63b87b11534"
     },
     {
       "path": "package.json",
-      "sha256": "060c578fbaa23d29bcc1d449a4e95f138c937b63c2b79c3db290034693e55a41"
+      "sha256": "d5bb189be9883fee9ffff66aec56d3fd1eb5ee3c9129ad16c6721f2d7b6c3737"
     },
     {
       "path": "preload.js",
-      "sha256": "f6a097793a44e8a17bab9be96580cf86b9d57ca5086ef51bb31fed0d7ce5af8f"
+      "sha256": "d83e7899e590cabdb4d491ff42fad74d2b77e234f1c77ca18c6260726367d091"
     },
     {
       "path": "src/index.html",
-      "sha256": "b98ef278f1b10f63f90b3cb55c321733b33638bb5634b58e435bb7397cc51010"
+      "sha256": "31de3ef40cdb8d9dfc03c8a3fe821b903ed9472eb7074149da4d0e5e9269fe85"
     },
     {
       "path": "src/renderer.js",
-      "sha256": "41ef49778163753eed03fe7cde815448dd9c3c5a1b23056e8337408e7b6b40d7"
+      "sha256": "2b7f2509a30cb704b0cc5f2734b4ff564881d7279f4d6c0fca0dc7212957482d"
     },
     {
       "path": "src/styles.css",
-      "sha256": "db6e6a9f6eb1f6ad8f203e08b844ecdfbe7023c13c763934ece22e2f96bf127f"
+      "sha256": "06f6ea667a918fbf672fd988874103db9ab36b11f93d3c70925016480cc25326"
     }
   ]
 }

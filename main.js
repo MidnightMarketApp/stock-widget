@@ -1,5 +1,5 @@
 // Stock Widget - main process
-const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, screen, dialog, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, screen, dialog, Notification, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -299,7 +299,7 @@ function autoImportFile(full) {
   save();
   const parts = Object.keys(incoming).map(b => `${incoming[b].length} ${b === 'roth' ? 'Roth IRA' : 'Individual'}`);
   const summary = `Imported from Fidelity: ${parts.join(' · ')} positions`;
-  send('ui:imported', { store: data, summary });
+  send('ui:imported', { store: publicData(), summary });
   try { if (Notification.isSupported()) new Notification({ title: APP_NAME, body: summary + ` (${path.basename(full)})` }).show(); } catch {}
 }
 
@@ -316,14 +316,65 @@ function watchDownloads() {
   } catch (e) { console.error('downloads watch failed', e); }
 }
 
+// ---------- overnight prices (Alpaca, Blue Ocean ATS feed) ----------
+// The secret key is encrypted with Windows' own protection (DPAPI via safeStorage)
+// and never sent to the widget's UI.
+function alpacaCreds() {
+  if (!data.alpacaKeyId || !data.alpacaSecretEnc) return null;
+  try {
+    const buf = Buffer.from(data.alpacaSecretEnc, 'base64');
+    const secret = data.alpacaSecretPlain ? buf.toString('utf8') : safeStorage.decryptString(buf);
+    return { id: data.alpacaKeyId, secret };
+  } catch { return null; }
+}
+ipcMain.handle('alpaca:set', (_e, { id, secret }) => {
+  id = String(id || '').trim(); secret = String(secret || '').trim();
+  if (!id) {
+    delete data.alpacaKeyId; delete data.alpacaSecretEnc; delete data.alpacaSecretPlain;
+  } else {
+    data.alpacaKeyId = id;
+    if (secret) {
+      const enc = safeStorage.isEncryptionAvailable();
+      data.alpacaSecretEnc = (enc ? safeStorage.encryptString(secret) : Buffer.from(secret, 'utf8')).toString('base64');
+      data.alpacaSecretPlain = !enc;
+    }
+  }
+  data.hasAlpaca = !!(data.alpacaKeyId && data.alpacaSecretEnc);
+  save();
+  return publicData();
+});
+async function fetchOvernight(symbols) {
+  const c = alpacaCreds();
+  if (!c) throw new Error('No Alpaca key saved');
+  const url = `https://data.alpaca.markets/v2/stocks/quotes/latest?symbols=${encodeURIComponent(symbols.join(','))}&feed=overnight`;
+  const r = await fetch(url, { headers: { 'APCA-API-KEY-ID': c.id, 'APCA-API-SECRET-KEY': c.secret, Accept: 'application/json' }, cache: 'no-store' });
+  if (r.status === 401 || r.status === 403) throw new Error('Alpaca didn\'t accept the key. Check the Key ID and Secret.');
+  if (r.status === 429) throw new Error('Alpaca rate limit, slowing down');
+  if (!r.ok) throw new Error('Alpaca error ' + r.status);
+  const j = await r.json();
+  const out = {};
+  for (const [sym, q] of Object.entries(j.quotes || {})) {
+    const bp = +q.bp, ap = +q.ap;
+    if (!(bp > 0 && ap > 0 && ap >= bp)) continue;
+    out[sym] = { price: +((bp + ap) / 2).toFixed(4), bid: bp, ask: ap, time: Date.parse(q.t) || Date.now() };
+  }
+  return out;
+}
+ipcMain.handle('overnight:fetch', (_e, symbols) => fetchOvernight(symbols));
+
 // ---------- store ----------
-ipcMain.handle('store:get', () => data);
+function publicData() {
+  const { alpacaSecretEnc, alpacaSecretPlain, ...pub } = data;
+  return pub;
+}
+ipcMain.handle('store:get', () => publicData());
 ipcMain.handle('store:set', (_e, patch) => {
-  data = { ...data, ...patch };
+  const { alpacaSecretEnc, alpacaSecretPlain, alpacaKeyId, hasAlpaca, ...safe } = patch || {};  // keys only via alpaca:set
+  data = { ...data, ...safe };
   applySettings();
   save();
   rebuildTrayMenu();
-  return data;
+  return publicData();
 });
 
 // ---------- window ----------
@@ -380,13 +431,13 @@ function menuTemplate() {
         label: `${l}  (${w} × ${h})`, click: () => send('ui:preset', { width: w, height: h })
       })) },
     { label: 'OLED Black Theme', type: 'checkbox', checked: data.theme === 'oled',
-      click: (i) => { data.theme = i.checked ? 'oled' : 'default'; save(); send('ui:settings', data); } },
+      click: (i) => { data.theme = i.checked ? 'oled' : 'default'; save(); send('ui:settings', publicData()); } },
     { label: 'Keep on Top', type: 'checkbox', checked: !!data.alwaysOnTop,
-      click: (i) => { data.alwaysOnTop = i.checked; applySettings(); save(); send('ui:settings', data); } },
+      click: (i) => { data.alwaysOnTop = i.checked; applySettings(); save(); send('ui:settings', publicData()); } },
     { label: 'Lock Position && Size', type: 'checkbox', checked: !!data.locked,
-      click: (i) => { data.locked = i.checked; applySettings(); save(); send('ui:settings', data); } },
+      click: (i) => { data.locked = i.checked; applySettings(); save(); send('ui:settings', publicData()); } },
     { label: 'Start with Windows', type: 'checkbox', checked: !!data.launchAtLogin,
-      click: (i) => { data.launchAtLogin = i.checked; applySettings(); save(); send('ui:settings', data); } },
+      click: (i) => { data.launchAtLogin = i.checked; applySettings(); save(); send('ui:settings', publicData()); } },
     { type: 'separator' },
     { label: 'Hide Widget', click: () => win.hide() },
     { label: 'Quit', click: () => app.quit() }
