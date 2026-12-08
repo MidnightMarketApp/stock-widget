@@ -113,41 +113,97 @@
       </div>
     </section>
 
-    <!-- BACK: editor -->
+    <!-- BACK: settings -->
     <section id="back" class="face back" hidden>
       <header class="hdr drag">
         <div class="hdr-row">
-          <span class="title">Edit Holdings</span>
+          <button id="setBack" class="back-btn no-drag" hidden>‹ Settings</button>
+          <span class="title" id="setTitle">Settings</span>
           <button id="doneBtn" class="pill-btn no-drag">Done</button>
         </div>
-        <div class="tabs ed-tabs no-drag" id="edTabs">
+        <div class="tabs ed-tabs no-drag" id="edTabs" hidden>
           <button data-acct="individual">Individual</button>
           <button data-acct="roth">Roth IRA</button>
           <button data-acct="watch">Watchlist</button>
         </div>
       </header>
 
-      <div class="editor no-drag">
-        <div class="ed-head" id="edHead"><span>Ticker</span><span>Shares</span><span>Avg cost / share</span><span></span></div>
-        <div id="edRows"></div>
-        <div class="ed-actions">
-          <button id="addRow" class="link-btn">+ Add stock</button>
-          <button id="importFid" class="link-btn" title="Fidelity.com → Positions → Download (CSV)">⤓ Import from Fidelity CSV</button>
+      <div class="editor no-drag" id="setScroll">
+        <div class="spage" data-page="home">
+          <div class="sgroup-h">Portfolio</div>
+          <div class="sgroup">
+            <button class="snav" data-go="holdings"><span class="sic" style="--c:#30d158"><svg viewBox="0 0 16 16"><path d="M2 12.5 6 8l3 2.5L14 4" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="st"><b>Holdings</b><small>Individual, Roth IRA and Watchlist</small></span><span class="sval" id="svHold"></span><span class="chev">›</span></button>
+            <button class="snav" data-go="alerts"><span class="sic" style="--c:#ff9f0a"><svg viewBox="0 0 16 16"><path d="M8 2.2a3.8 3.8 0 0 0-3.8 3.8v2.6L3 10.6h10l-1.2-2V6A3.8 3.8 0 0 0 8 2.2ZM6.4 12.2a1.6 1.6 0 0 0 3.2 0" fill="none" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg></span><span class="st"><b>Price Alerts</b><small>Get notified when a stock moves</small></span><span class="sval" id="svAlerts"></span><span class="chev">›</span></button>
+          </div>
+          <div class="sgroup-h">Look</div>
+          <div class="sgroup">
+            <button class="snav" data-go="appearance"><span class="sic" style="--c:#bf5af2"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="#fff" stroke-width="1.5"/><path d="M8 2.4a5.6 5.6 0 0 1 0 11.2Z" fill="#fff"/></svg></span><span class="st"><b>Appearance</b><small>Theme, chart, 52-week range and more</small></span><span class="sval" id="svLook"></span><span class="chev">›</span></button>
+          </div>
+          <div class="sgroup-h">Connections</div>
+          <div class="sgroup">
+            <button class="snav" data-go="discord"><span class="sic" style="--c:#5865f2"><svg viewBox="0 0 16 16"><path d="M3.5 4.5c1.4-.9 2.6-1.2 2.6-1.2l.4.8s1-.2 1.5-.2 1.5.2 1.5.2l.4-.8s1.2.3 2.6 1.2c1 2.3 1 4.6.6 6.8-1.1.9-2.4 1.3-2.4 1.3l-.7-1.1c-.6.2-1.3.3-2 .3s-1.4-.1-2-.3l-.7 1.1s-1.3-.4-2.4-1.3c-.4-2.2-.4-4.5.6-6.8Z" fill="#fff"/><circle cx="6.1" cy="8.2" r="1" fill="#5865f2"/><circle cx="9.9" cy="8.2" r="1" fill="#5865f2"/></svg></span><span class="st"><b>Discord</b><small>Link your widget for news on your stocks</small></span><span class="sval" id="svDisc"></span><span class="chev">›</span></button>
+            <button class="snav" data-go="overnight"><span class="sic" style="--c:#5e5ce6"><svg viewBox="0 0 16 16"><path d="M11.8 11.4A5.6 5.6 0 0 1 5.6 2.6a5.6 5.6 0 1 0 7.8 7.3 5.6 5.6 0 0 1-1.6 1.5Z" fill="#fff"/></svg></span><span class="st"><b>Overnight Prices</b><small>Live prices overnight with Alpaca</small></span><span class="sval" id="svNight"></span><span class="chev">›</span></button>
+          </div>
+          <div class="sgroup-h">App</div>
+          <div class="sgroup">
+            <button class="snav" data-go="general"><span class="sic" style="--c:#8e8e93"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2" fill="none" stroke="#fff" stroke-width="1.5"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></svg></span><span class="st"><b>General</b><small>Refresh speed, window, startup, updates</small></span><span class="sval" id="svGen"></span><span class="chev">›</span></button>
+          </div>
         </div>
-        <p id="edMsg" class="ed-msg"></p>
 
-        <div class="settings">
-          <div class="set-h">Price alerts</div>
+        <div class="spage" data-page="holdings" hidden>
+          <div class="ed-head" id="edHead"><span>Ticker</span><span>Shares</span><span>Avg cost / share</span><span></span></div>
+          <div id="edRows"></div>
+          <div class="ed-actions">
+            <button id="addRow" class="link-btn">+ Add stock</button>
+            <button id="importFid" class="link-btn" title="Fidelity.com → Positions → Download (CSV)">⤓ Import from Fidelity CSV</button>
+          </div>
+          <p id="edMsg" class="ed-msg"></p>
+          <p class="fine desk-only">Tip: download your positions from Fidelity.com (Positions → Download) and the widget picks the file up from your Downloads folder automatically. You can turn this off in General.</p>
+        </div>
+
+        <div class="spage" data-page="alerts" hidden>
+          <p class="spage-help">Tap any stock on the main screen to add an alert. Your alerts show up here.</p>
           <div id="edAlerts" class="ed-alerts"></div>
+        </div>
 
-          <div class="set-h">Discord</div>
+        <div class="spage" data-page="appearance" hidden>
+          <div class="sgroup-h">Theme</div>
+          <div class="theme-tiles seg" id="setTheme">
+            <button data-theme="default"><span class="tt-mini tt-default"><b>$34,598</b><i></i><i></i><i></i></span>Default</button>
+            <button data-theme="oled"><span class="tt-mini tt-oled"><b>$34,598</b><i></i><i></i><i></i></span>OLED Black</button>
+          </div>
+          <div class="sgroup-h">Live preview</div>
+          <div class="lprev" id="pvLive"></div>
+          <div class="sgroup-h">Main screen</div>
+          <div class="tcard" data-for="setPChart">
+            <div class="tcard-h"><div><b>Portfolio chart</b><small>Live 1H to 5Y chart of your total, under the view buttons</small></div><label class="switch"><input type="checkbox" id="setPChart"><i></i></label></div>
+            <div class="tprev" id="pvPChart"></div>
+          </div>
+          <div class="tcard" data-for="setSpark">
+            <div class="tcard-h"><div><b>Mini charts</b><small>Today’s little chart next to each stock</small></div><label class="switch"><input type="checkbox" id="setSpark"><i></i></label></div>
+            <div class="tprev" id="pvSpark"></div>
+          </div>
+          <div class="tcard" data-for="set52">
+            <div class="tcard-h"><div><b>52-week range</b><small>Where each price sits between its yearly low and high</small></div><label class="switch"><input type="checkbox" id="set52"><i></i></label></div>
+            <div class="tprev" id="pv52"></div>
+          </div>
+          <div class="tcard" data-for="setValues">
+            <div class="tcard-h"><div><b>How much you hold</b><small>Your value, shares and % of the account under each stock</small></div><label class="switch"><input type="checkbox" id="setValues"><i></i></label></div>
+            <div class="tprev" id="pvValues"></div>
+          </div>
+          <div class="tcard" data-for="setExt">
+            <div class="tcard-h"><div><b>After-hours line</b><small>After-hours, pre-market and overnight prices under each stock</small></div><label class="switch"><input type="checkbox" id="setExt"><i></i></label></div>
+            <div class="tprev" id="pvExt"></div>
+          </div>
+        </div>
+
+        <div class="spage" data-page="discord" hidden>
           <div class="alp">
             <div id="discState" class="alp-help"></div>
             <input id="discCode" placeholder="Paste your /link code from Discord" autocomplete="off" spellcheck="false">
             <div class="alp-row"><button id="discLink" class="pill-btn">Link</button><button id="discUnlink" class="link-btn sm">Unlink</button><span id="discMsg" class="alp-msg"></span></div>
             <p class="alp-help">Type /link in the Midnight Market Discord to get your code. Linking signs you up for news on the stocks you hold. Only the tickers are shared, never shares or dollar amounts.</p>
           </div>
-
           <div class="desk-only">
             <div class="set-h">Discord bot (runs on this PC)</div>
             <div class="alp">
@@ -160,37 +216,37 @@
               <div id="botStatus" class="alp-help"></div>
             </div>
           </div>
+        </div>
 
-          <div class="set-h">Overnight prices (Alpaca)</div>
+        <div class="spage" data-page="overnight" hidden>
           <div class="alp">
             <input id="alpId" placeholder="API Key ID" autocomplete="off" spellcheck="false">
             <input id="alpSecret" type="password" placeholder="Secret Key" autocomplete="off" spellcheck="false">
             <div class="alp-row"><button id="alpSave" class="pill-btn">Save &amp; Test</button><button id="alpRemove" class="link-btn sm">Remove</button><span id="alpMsg" class="alp-msg"></span></div>
             <p class="alp-help">Shows live overnight prices (Sun 8 PM – Fri 4 AM ET) from the same overnight market Robinhood uses. Get free keys at alpaca.markets → API Keys. Your keys are stored securely on this device only.</p>
           </div>
-
-          <div class="set-h">Settings</div>
-          <label class="set-row">Refresh every
-            <select id="setRefresh">
-              <option value="2">2 sec</option><option value="5">5 sec</option>
-              <option value="10">10 sec</option><option value="15">15 sec</option>
-              <option value="30">30 sec</option><option value="60">60 sec</option>
-            </select>
-          </label>
-          <div class="set-row">Theme
-            <div class="seg" id="setTheme">
-              <button data-theme="default">Default</button><button data-theme="oled">OLED Black</button>
-            </div>
-          </div>
-          <label class="set-row">Show how much I hold in each stock <input type="checkbox" id="setValues"></label>
-          <label class="set-row">Show 52-week range under each stock <input type="checkbox" id="set52"></label>
-          <label class="set-row">Show portfolio chart <input type="checkbox" id="setPChart"></label>
-          <label class="set-row desk-only">Auto-import Fidelity downloads <input type="checkbox" id="setAuto"></label>
-          <label class="set-row desk-only">Keep on top <input type="checkbox" id="setTop"></label>
-          <label class="set-row desk-only">Lock position &amp; size <input type="checkbox" id="setLock"></label>
-          <label class="set-row desk-only"><span id="setLoginLabel">Start with Windows</span> <input type="checkbox" id="setLogin"></label>
         </div>
-        <p class="fine desk-only">Auto-import: when you download your positions from Fidelity.com (Positions → Download), the widget picks the file up from your Downloads folder and updates your holdings automatically.<br><br>Resize by dragging any edge or corner (hold Shift to snap to 10 px), or click the widget and press Ctrl + arrow keys to resize 1 px at a time.</p>
+
+        <div class="spage" data-page="general" hidden>
+          <div class="sgroup">
+            <label class="set-row">Refresh prices every
+              <select id="setRefresh">
+                <option value="2">2 sec</option><option value="5">5 sec</option>
+                <option value="10">10 sec</option><option value="15">15 sec</option>
+                <option value="30">30 sec</option><option value="60">60 sec</option>
+              </select>
+            </label>
+            <label class="set-row desk-only">Auto-import Fidelity downloads <span class="switch"><input type="checkbox" id="setAuto"><i></i></span></label>
+            <label class="set-row desk-only">Keep on top <span class="switch"><input type="checkbox" id="setTop"><i></i></span></label>
+            <label class="set-row desk-only">Lock position &amp; size <span class="switch"><input type="checkbox" id="setLock"><i></i></span></label>
+            <label class="set-row desk-only"><span id="setLoginLabel">Start with Windows</span> <span class="switch"><input type="checkbox" id="setLogin"><i></i></span></label>
+          </div>
+          <div class="sgroup desk-only">
+            <div class="set-row">Version <span class="sval" id="appVer">…</span></div>
+            <button class="set-row link-row" id="chkUpd">Check for Updates</button>
+          </div>
+          <p class="fine desk-only">Resize by dragging any edge or corner (hold Shift to snap to 10 px), or click the widget and press Ctrl + arrow keys to resize 1 px at a time.</p>
+        </div>
       </div>
     </section>
 

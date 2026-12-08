@@ -98,6 +98,7 @@ function totals(list) {
 
 // ---------- sparkline ----------
 function sparkSvg(q) {
+  if (!showSpark()) return '<svg class="spark"></svg>';
   const pts = (q.spark || []).slice();
   if (pts.length < 2) return '<svg class="spark"></svg>';
   const base = q.prevClose ?? pts[0];
@@ -369,7 +370,7 @@ function badgeFor(s) {
 const bell = (sym) => activeAlerts(sym).length ? '<span class="bell" title="Price alert set">🔔</span>' : '';
 
 function extLine(q, sym) {
-  if (q.extPrice == null) return '';
+  if (q.extPrice == null || !showExt()) return '';
   const chg = q.extPrice - q.price, pct = q.price ? chg / q.price : null;
   return `<div class="ext">
       <span class="ext-lbl">${extLabel(q.extSession)}</span>
@@ -379,6 +380,8 @@ function extLine(q, sym) {
 }
 
 const showValues = () => store.showValues !== false;   // on unless turned off in settings
+const showSpark = () => store.showSpark !== false;     // today's mini chart in each row
+const showExt = () => store.showExt !== false;         // after-hours / pre-market / overnight line under each row
 const show52 = () => store.show52 !== false;   // 52-week line under each stock's value (on unless turned off in settings)
 
 // where today's price sits between the 52-week low and high
@@ -609,7 +612,7 @@ function renderNight(list) {
   const have = rows.filter(r => r.on);
   if (!have.length) {
     let why;
-    if (!store.hasAlpaca) why = 'To see overnight moves, add your free Alpaca keys in <b>Edit Holdings → Overnight prices</b>.';
+    if (!store.hasAlpaca) why = 'To see overnight moves, add your free Alpaca keys in <b>Settings → Overnight Prices</b>.';
     else if (clockSession() !== 'overnight') {
       const m = untilOvernight();
       why = `Overnight trading runs Sunday 8 PM to Friday 4 AM ET.${m ? ` Next session opens in <b>${m >= 1440 ? Math.floor(m / 1440) + 'd ' : ''}${Math.floor(m % 1440 / 60)}h ${m % 60}m</b>.` : ''}`;
@@ -1176,7 +1179,7 @@ document.querySelectorAll('#edTabs button').forEach(b => b.onclick = () => {
   stashRows(); $('edMsg').textContent = ''; showEdAccount(b.dataset.acct);
 });
 
-async function openEditor(tab) {
+async function openEditor(tab, page) {
   drafts = {
     individual: (store.accounts.individual || []).map(h => ({ ...h })),
     roth: (store.accounts.roth || []).map(h => ({ ...h })),
@@ -1184,6 +1187,7 @@ async function openEditor(tab) {
   };
   await enterOverlay('edit', 380, 640);
   showEdAccount(tab || store.activeAccount);
+  showSetPage(page || (tab || !allSymbols().length ? 'holdings' : 'home'));
   $('edMsg').textContent = ''; $('edMsg').className = 'ed-msg';
   $('setRefresh').value = String(store.refreshSeconds);
   $('setTop').checked = !!store.alwaysOnTop;
@@ -1194,6 +1198,10 @@ async function openEditor(tab) {
   $('setValues').checked = showValues();
   $('set52').checked = show52();
   $('setPChart').checked = showPChart();
+  $('setSpark').checked = showSpark();
+  $('setExt').checked = showExt();
+  if (api.version) api.version().then(v => { $('appVer').textContent = 'v' + v; }).catch(() => {});
+  updateSetSummary();
   $('alpId').value = store.alpacaKeyId || '';
   $('alpSecret').value = '';
   $('alpSecret').placeholder = store.hasAlpaca ? 'Secret Key (saved)' : 'Secret Key';
@@ -1242,6 +1250,7 @@ async function closeEditor() {
     });
     $('edMsg').className = 'ed-msg';
     $('edMsg').textContent = v.problems.find(Boolean) || 'Fix the highlighted fields.';
+    showSetPage('holdings');
     return;
   }
   stashRows();
@@ -1249,7 +1258,7 @@ async function closeEditor() {
   for (const tab of Object.keys(TAB_LABEL)) {
     const r = validate(drafts[tab], tab === 'watch');
     if (r.problems.length) {
-      showEdAccount(tab);
+      showEdAccount(tab); showSetPage('holdings');
       $('edMsg').className = 'ed-msg';
       $('edMsg').textContent = `Check the ${TAB_LABEL[tab]} list: ` + (r.problems.find(Boolean) || 'some fields are invalid.');
       return;
@@ -1268,7 +1277,9 @@ async function closeEditor() {
     autoImport: $('setAuto').checked,
     showValues: $('setValues').checked,
     show52: $('set52').checked,
-    showPChart: $('setPChart').checked
+    showPChart: $('setPChart').checked,
+    showSpark: $('setSpark').checked,
+    showExt: $('setExt').checked
   });
   const keep = new Set(allSymbols());
   for (const k of Object.keys(quotes)) if (!keep.has(k)) delete quotes[k];
@@ -1278,12 +1289,85 @@ async function closeEditor() {
   refresh();
 }
 
+// ---------- settings pages ----------
+const SET_TITLES = { home: 'Settings', holdings: 'Holdings', alerts: 'Price Alerts', appearance: 'Appearance', discord: 'Discord', overnight: 'Overnight Prices', general: 'General' };
+let setPage = 'home';
+function showSetPage(page) {
+  if (!SET_TITLES[page]) page = 'home';
+  setPage = page;
+  document.querySelectorAll('#back .spage').forEach(p => { p.hidden = p.dataset.page !== page; });
+  $('setTitle').textContent = SET_TITLES[page];
+  $('setBack').hidden = page === 'home';
+  $('edTabs').hidden = page !== 'holdings';
+  $('setScroll').scrollTop = 0;
+  if (page === 'home') updateSetSummary();
+  if (page === 'appearance') renderLookPreviews();
+}
+document.querySelectorAll('#back .snav').forEach(b => b.onclick = () => showSetPage(b.dataset.go));
+$('setBack').onclick = () => { if (setPage === 'holdings') stashRows(); showSetPage('home'); };
+function updateSetSummary() {
+  if (setPage === 'holdings') stashRows();
+  const n = drafts ? (drafts.individual.filter(h => h.symbol).length + drafts.roth.filter(h => h.symbol).length) : allHoldings().length;
+  const on = (store.alerts || []).filter(a => a.active).length;
+  const theme = document.querySelector('#setTheme button.on')?.dataset.theme || store.theme;
+  $('svHold').textContent = n ? `${n} stock${n === 1 ? '' : 's'}` : 'Add stocks';
+  $('svAlerts').textContent = on ? `${on} on` : 'None';
+  $('svLook').textContent = theme === 'oled' ? 'OLED Black' : 'Default';
+  $('svDisc').textContent = store.discordLinked ? 'Linked' : 'Not linked';
+  $('svNight').textContent = store.hasAlpaca ? 'On' : 'Off';
+  $('svGen').textContent = `Every ${$('setRefresh').value || store.refreshSeconds}s`;
+}
+if ($('chkUpd')) $('chkUpd').onclick = () => { if (api.checkUpdates) { api.checkUpdates(); toast('Checking for updates…'); } };
+
+// live previews on the Appearance page (sample stock, your current switches)
+const PV_Q = (() => {
+  const c = 174.9, p = 178.4, spark = Array.from({ length: 60 }, (_, i) => c + (p - c) * (i / 59) + Math.sin(i / 4) * 1.1);
+  return { symbol: 'NVDA', name: 'NVIDIA Corp.', price: p, prevClose: c, extPrice: 179.12, extSession: 'post', extTime: Date.now(),
+    currency: 'USD', spark, session: 'open', marketOpen: true, time: Date.now(), wkLow: 98.4, wkHigh: 212.2, dayHigh: 179, dayLow: 174, volume: 2e8 };
+})();
+function lookDraft() {
+  return { showPChart: $('setPChart').checked, showSpark: $('setSpark').checked, show52: $('set52').checked,
+    showValues: $('setValues').checked, showExt: $('setExt').checked };
+}
+function withPreview(patch, fn) {
+  const oldStore = store, had = Object.prototype.hasOwnProperty.call(quotes, PV_Q.symbol), oldQ = quotes[PV_Q.symbol];
+  store = { ...store, ...patch }; quotes[PV_Q.symbol] = PV_Q;
+  try { return fn(); } finally { store = oldStore; if (had) quotes[PV_Q.symbol] = oldQ; else delete quotes[PV_Q.symbol]; }
+}
+function pvRow(patch) {
+  const h = { symbol: PV_Q.symbol, shares: 12, cost: 120 };
+  return withPreview(patch, () => holdingRow(h, positionStats(h), 6900));
+}
+function pvChartSeries() {
+  const base = 34335, out = [];
+  for (let i = 0; i < 90; i++) out.push({ t: Date.now() - (90 - i) * 60e3, v: base + i * 2.9 + Math.sin(i / 5) * 38 + Math.sin(i / 1.7) * 9 });
+  return { pts: out, base };
+}
+function renderLookPreviews() {
+  const d = lookDraft();
+  // live preview: the main screen pieces with every switch as it is right now
+  const chart = d.showPChart ? '<div class="pv-chart"></div>' : '';
+  $('pvLive').innerHTML = `<div class="pv-bar"><b>Individual</b> · 5 holdings</div>${chart}<div class="pv-rows">${pvRow(d)}</div>`;
+  if (d.showPChart) { const { pts, base } = pvChartSeries(); rhChart($('pvLive').querySelector('.pv-chart'), { pts, base, color: RH_UP, height: 56, even: true, fmtT: t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) }); }
+  // each card shows just its own piece, always in the "on" look; cards that are off are dimmed
+  const { pts, base } = pvChartSeries();
+  rhChart($('pvPChart'), { pts, base, color: RH_UP, height: 50, even: true, fmtT: t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) });
+  $('pvSpark').innerHTML = `<div class="pv-piece">${withPreview({ showSpark: true }, () => sparkSvg(PV_Q))}</div>`;
+  $('pv52').innerHTML = `<div class="pv-piece pv-left">${withPreview({ show52: true }, () => range52Line(PV_Q))}</div>`;
+  $('pvValues').innerHTML = `<div class="pv-piece pv-left"><div class="sym">NVDA</div><div class="sub">NVIDIA Corp.</div><div class="pos-val"><b>$2,140.80</b> · 12 sh · 31.0%</div></div>`;
+  $('pvExt').innerHTML = `<div class="pv-piece pv-ext">${withPreview({ showExt: true }, () => extLine(PV_Q, PV_Q.symbol))}</div>`;
+  document.querySelectorAll('#back .tcard').forEach(c => c.classList.toggle('off', !$(c.dataset.for).checked));
+}
+['setPChart', 'setSpark', 'set52', 'setValues', 'setExt'].forEach(id => $(id).addEventListener('change', renderLookPreviews));
+$('setRefresh').addEventListener('change', updateSetSummary);
+
 function markTheme(theme) {
   document.querySelectorAll('#setTheme button').forEach(b => b.classList.toggle('on', b.dataset.theme === (theme || 'default')));
 }
 document.querySelectorAll('#setTheme button').forEach(b => b.onclick = () => {
   markTheme(b.dataset.theme);
   $('widget').classList.toggle('theme-oled', b.dataset.theme === 'oled');
+  if (setPage === 'appearance') renderLookPreviews();
 });
 
 function mergeHoldings(a, b) {
@@ -1423,7 +1507,7 @@ $('alpRemove').onclick = async () => {
 // ---------- events ----------
 $('menuBtn').onclick = () => api.openMenu();
 document.addEventListener('contextmenu', (e) => { if (!overlay) { e.preventDefault(); api.openMenu(); } });
-$('emptyAdd').onclick = () => openEditor(isWatchTab() ? 'watch' : undefined);
+$('emptyAdd').onclick = () => openEditor(isWatchTab() ? 'watch' : store.activeAccount, 'holdings');
 $('addRow').onclick = () => { const r = edRow({}, edAcct === 'watch'); $('edRows').appendChild(r); r.querySelector('input').focus(); };
 $('doneBtn').onclick = closeEditor;
 document.addEventListener('keydown', (e) => { if (editing && e.key === 'Enter' && e.target.id !== 'aVal') closeEditor(); });
@@ -1440,7 +1524,7 @@ $('listWrap').addEventListener('click', (e) => {
 });
 $('modeLbl').onclick = cycleMode;
 
-api.on('ui:edit', () => { if (!overlay) openEditor(); });
+api.on('ui:edit', (p) => { if (!overlay) openEditor(undefined, typeof p === 'string' ? p : undefined); });
 api.on('ui:refresh', refresh);
 api.on('ui:account', switchAccount);
 api.on('ui:preset', (b) => { api.setBounds({ ...b, keepOnScreen: true }); showSize(b.width, b.height); });

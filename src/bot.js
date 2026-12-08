@@ -259,7 +259,7 @@ function createBot(opts) {
           const token = crypto.randomBytes(12).toString('hex');
           st.links[uid] = token; opts.save();
           const code = 'MM1-' + Buffer.from(JSON.stringify({ w: st.syncWebhook, u: uid, t: token })).toString('base64url');
-          return reply(i, { content: '**Link your Midnight Market widget**\nIn the widget, open Edit Holdings → Discord, paste this code and press Link:\n```' + code + '```\nOnly your tickers are shared, never shares or dollar amounts. Keep this code private. `/unlink` turns it off.' });
+          return reply(i, { content: '**Link your Midnight Market widget**\nIn the widget, open Settings → Discord, paste this code and press Link:\n```' + code + '```\nOnly your tickers are shared, never shares or dollar amounts. Keep this code private. `/unlink` turns it off.' });
         }
         if (name === 'unlink') {
           delete st.links[uid];
@@ -305,7 +305,7 @@ function createBot(opts) {
   const LATEST = REPO + '/releases/latest';   // the Windows release is marked latest
   const MAC = REPO + '/releases';
   const LOADER = 'https://raw.githubusercontent.com/MidnightMarketApp/stock-widget/main/mobile/Midnight%20Market%20(loader).js';
-  const GUIDES_V = 2;   // bump to rewrite the guides in Discord
+  const GUIDES_V = 3;   // bump to rewrite the guides in Discord
   const GUIDES = [
     { name: 'windows', topic: 'Download and install Midnight Market on Windows.', embeds: [{
       title: '🪟  Midnight Market for Windows', url: LATEST, color: COLORS.blue,
@@ -314,7 +314,7 @@ function createBot(opts) {
         { name: '1. Download', value: `Open the **[latest release](${LATEST})** and download **Midnight-Market-Windows** (.zip).` },
         { name: '2. Unzip', value: 'Right-click the zip → **Extract All**, and put the folder somewhere permanent, like Documents.' },
         { name: '3. Open', value: 'Double-click **Midnight Market.exe**. If Windows shows "Windows protected your PC", click **More info** → **Run anyway** (first time only).' },
-        { name: '4. Add your stocks', value: 'Edit Holdings opens the first time. Type your tickers and shares, or import your Fidelity positions CSV.' },
+        { name: '4. Add your stocks', value: 'Settings opens to Holdings the first time. Type your tickers and shares, or import your Fidelity positions CSV.' },
         { name: 'Updates', value: 'Automatic. New versions install themselves within about 10 minutes.' }
       ], footer: { text: 'Questions? Ask in #help' } }] },
     { name: 'mac', topic: 'Download and install Midnight Market on Mac.', embeds: [{

@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('widget', {
   getBounds: () => ipcRenderer.invoke('win:getBounds'),
   setEditing: (v) => ipcRenderer.send('ui:editing', v),
   openMenu: () => ipcRenderer.send('win:menu'),
+  version: () => ipcRenderer.invoke('app:version'),
+  checkUpdates: () => ipcRenderer.send('app:checkUpdates'),
   hide: () => ipcRenderer.send('win:hide'),
   quit: () => ipcRenderer.send('app:quit'),
   on: (channel, fn) => {

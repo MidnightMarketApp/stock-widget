@@ -536,7 +536,8 @@ const PRESETS = { Small: [200, 200], Medium: [380, 300], Large: [380, 470], Tall
 
 function menuTemplate() {
   return [
-    { label: 'Edit Holdings…', click: () => { win.show(); send('ui:edit'); } },
+    { label: 'Settings…', click: () => { win.show(); send('ui:edit'); } },
+    { label: 'Edit Holdings…', click: () => { win.show(); send('ui:edit', 'holdings'); } },
     { label: 'Refresh Now', click: () => send('ui:refresh') },
     { label: `Check for Updates (v${localVersion()})`, click: () => checkForUpdates(true) },
     { type: 'separator' },
@@ -725,6 +726,7 @@ async function checkForUpdates(manual) {
   } finally { updating = false; }
 }
 ipcMain.handle('app:version', () => localVersion());
+ipcMain.on('app:checkUpdates', () => checkForUpdates(true));
 
 // ---------- live updates: reload when files in this folder change ----------
 function watchForUpdates() {
