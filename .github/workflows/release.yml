@@ -111,17 +111,31 @@ jobs:
         run: |
           set -e
           URL="https://github.com/${{ github.repository }}/releases"
-          NEW=$(cat release-tools/whatsnew.txt)
-          jq -n --arg repo "${{ github.repository }}" --arg v "$V" --arg url "$URL" --arg new "$NEW" --arg dl "https://github.com/${{ github.repository }}/releases" '{
-            username: "Midnight Market",
-            avatar_url: ("https://raw.githubusercontent.com/" + $repo + "/main/assets/bot-avatar.png"),
-            embeds: [{
-              title: ("Midnight Market v" + $v + " is out"),
-              url: $url,
-              color: 3199320,
-              description: ("**What is new**\n" + $new + "\n\nAlready installed? It updates itself within 10 minutes. Or right-click the widget and choose Check for Updates."),
-              fields: [{ name: "Download", value: ("[Windows and Mac downloads](" + $dl + ")") }],
-              footer: { text: "Midnight Market · live portfolio widget" }
-            }]
-          }' > /tmp/discord.json
+          RAW="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}"
+          # "What's new" lines become bullets; preview images in release-tools/announce/ become a gallery
+          NEW=$(sed -e 's/^- */• /' release-tools/whatsnew.txt)
+          IMGS=$(ls release-tools/announce/*.png 2>/dev/null | sort | head -4 | sed "s#^#$RAW/#" | jq -R . | jq -s .)
+          [ -z "$IMGS" ] && IMGS='[]'
+          jq -n --arg repo "${{ github.repository }}" --arg v "$V" --arg url "$URL" --arg new "$NEW" --argjson imgs "$IMGS" '
+            ("https://raw.githubusercontent.com/" + $repo + "/main/assets/bot-avatar.png") as $icon |
+            {
+              username: "Midnight Market",
+              avatar_url: $icon,
+              embeds: ([{
+                author: { name: "Midnight Market update", icon_url: $icon },
+                title: ("Midnight Market " + $v + " is out ✨"),
+                url: $url,
+                color: 12553471,
+                thumbnail: { url: $icon },
+                description: ("**What’s new**\n" + $new),
+                fields: [
+                  { name: "⬇️ Download", value: ("[Windows](" + $url + ") · [Mac](" + $url + ") · iPhone: <#1579736972233150567>"), inline: false },
+                  { name: "🔄 Already installed?", value: "It updates itself within 10 minutes, or right-click the widget and choose **Check for Updates**.", inline: false }
+                ],
+                footer: { text: "Midnight Market · live portfolio widget", icon_url: $icon },
+                timestamp: (now | todate)
+              } + (if ($imgs | length) > 0 then { image: { url: $imgs[0] } } else {} end)]
+              + [ $imgs[1:][] | { url: $url, image: { url: . } } ])
+            }' > /tmp/discord.json
+          cat /tmp/discord.json
           curl -fsS -H "Content-Type: application/json" -d @/tmp/discord.json "$DISCORD_WEBHOOK" && echo "Posted to Discord"
