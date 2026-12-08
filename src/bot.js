@@ -5,7 +5,7 @@ const crypto = require('crypto');
 
 const API = 'https://discord.com/api/v10';
 const INTENTS = 1 | 2 | 512 | 32768;   // GUILDS, GUILD_MEMBERS, GUILD_MESSAGES, MESSAGE_CONTENT
-const UA = 'MidnightMarket/1.0 (XXgamerman46XX@users.noreply.github.com)';
+const UA = 'Midnight Market Widget XXgamerman46XX@users.noreply.github.com';   // SEC asks for a name and contact email
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const TICKER = /^[A-Z][A-Z0-9.\-]{0,9}$/;
 const COLORS = { green: 0x30d158, red: 0xff453a, purple: 0xbf8cff, blue: 0x0a84ff, gold: 0xffd60a, grey: 0x8e8e93 };
@@ -45,6 +45,8 @@ function createBot(opts) {
     }
     throw new Error('Discord rate limit');
   }
+
+  const http = (url, init) => (opts.httpFetch || fetch)(url, init);
 
   // ---------- subscriptions ----------
   const followed = () => {
@@ -350,7 +352,7 @@ function createBot(opts) {
   let cikMap = null, cikAt = 0;
   async function loadCiks() {
     if (cikMap && Date.now() - cikAt < 864e5) return cikMap;
-    const r = await fetch('https://www.sec.gov/files/company_tickers.json', { headers: { 'User-Agent': UA } });
+    const r = await http('https://www.sec.gov/files/company_tickers.json', { headers: { 'User-Agent': UA, 'Accept-Encoding': 'gzip, deflate' } });
     if (!r.ok) throw new Error('SEC ' + r.status);
     const j = await r.json();
     cikMap = {}; for (const v of Object.values(j)) cikMap[v.ticker.toUpperCase()] = String(v.cik_str).padStart(10, '0');
@@ -365,7 +367,7 @@ function createBot(opts) {
       const map = await loadCiks();
       for (const t of followed()) {
         const cik = map[t]; if (!cik) continue;
-        const r = await fetch(`https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${cik}&type=&dateb=&owner=include&count=10&output=atom`, { headers: { 'User-Agent': UA } });
+        const r = await http(`https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${cik}&type=&dateb=&owner=include&count=10&output=atom`, { headers: { 'User-Agent': UA, 'Accept-Encoding': 'gzip, deflate' } });
         if (!r.ok) { await sleep(400); continue; }
         const xml = await r.text();
         const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(m => {
@@ -492,10 +494,11 @@ function createBot(opts) {
     if (stopped) return;
     try {
       const f = [...followed()];
+      let blocked = 0;
       if (f.length) {
         for (const sub of SUBS) {
-          const r = await fetch(`https://www.reddit.com/r/${sub}/hot.json?limit=50&raw_json=1`, { headers: { 'User-Agent': 'windows:midnight-market:1.0 (portfolio widget)' } });
-          if (!r.ok) { status.sources.reddit = 'limited (' + r.status + ')'; await sleep(2000); continue; }
+          const r = await http(`https://www.reddit.com/r/${sub}/hot.json?limit=50&raw_json=1`, { headers: { 'User-Agent': 'windows:midnight-market:1.0 (portfolio widget)' } });
+          if (!r.ok) { blocked++; await sleep(2000); continue; }
           const posts = (((await r.json()).data || {}).children || []).map(c => c.data).filter(p => p && !p.stickied && p.score >= MIN_UPVOTES);
           for (const p of posts) {
             if (st.redditSeen.includes(p.id)) continue;
@@ -511,11 +514,36 @@ function createBot(opts) {
           }
           await sleep(2500);
         }
-        if (!/limited/.test(status.sources.reddit || '')) status.sources.reddit = 'live';
+        status.sources.reddit = blocked === SUBS.length ? 'blocked by Reddit, using ApeWisdom trends' : 'live';
+        await pollTrending(f);
       }
     } catch (e) { status.sources.reddit = 'error: ' + e.message; log('reddit', e.message); }
     setStatus({});
     if (!stopped) setTimeout(pollReddit, 120000);
+  }
+
+  // Reddit trends via ApeWisdom (free, counts ticker mentions across Reddit): post when a followed stock suddenly gets talked about
+  st.trendSeen = st.trendSeen || {};   // TICKER -> 'YYYY-MM-DD'
+  let trendAt = 0;
+  async function pollTrending(f) {
+    if (Date.now() - trendAt < 10 * 60 * 1000) return; trendAt = Date.now();
+    try {
+      const r = await http('https://apewisdom.io/api/v1.0/filter/all-stocks/page/1', { headers: { 'User-Agent': 'Mozilla/5.0 MidnightMarket' } });
+      if (!r.ok) { status.sources.trends = 'error ' + r.status; return; }
+      const rows = ((await r.json()).results || []);
+      const today = new Date().toISOString().slice(0, 10);
+      for (const x of rows) {
+        const t = String(x.ticker || '').toUpperCase();
+        if (!f.includes(t) || st.trendSeen[t] === today) continue;
+        const now = +x.mentions || 0, before = +x.mentions_24h_ago || 0;
+        if (now < 40 || now < before * 2.5) continue;   // only real spikes
+        st.trendSeen[t] = today; opts.save();
+        await post([t], { title: `🔥 $${t} is trending on Reddit`, url: `https://apewisdom.io/stocks/${t}/`,
+          description: `${now} mentions in the last 24 hours, up from ${before} the day before. Now #${x.rank} most talked-about stock.`,
+          color: 0xff4500, author: { name: '👽 Reddit buzz' }, timestamp: new Date().toISOString() });
+      }
+      status.sources.trends = 'live';
+    } catch (e) { status.sources.trends = 'error: ' + e.message; }
   }
 
   // ---------- source 5: X (pay-per-use; only followed tickers from chosen accounts, daily cap) ----------

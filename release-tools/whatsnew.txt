@@ -1,3 +1,4 @@
 - The Discord bot now posts the latest headline for each stock as soon as it starts watching it, so #stock-news is never empty
 - New market open and close recaps in #stock-news showing every followed stock's price and move for the day
 - Big move alerts when a followed stock is up or down 5%, 10% or more during the day
+- SEC filing alerts work again, and when Reddit blocks the bot it falls back to Reddit trend alerts when a followed stock suddenly gets talked about
