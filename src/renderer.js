@@ -1,4 +1,4 @@
-// Stock Widget - renderer (shared by the Windows app and the iPhone app)
+// Midnight Market - renderer (shared by the Windows app and the iPhone app)
 const api = window.widget;
 const $ = (id) => document.getElementById(id);
 

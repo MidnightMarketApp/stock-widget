@@ -1,5 +1,5 @@
-// Stock Widget for iPhone
-// Paste this whole script into a new script in the Scriptable app and name it "Stock Widget".
+// Midnight Market for iPhone
+// Paste this whole script into a new script in the Scriptable app and name it "Midnight Market".
 // Each time it runs it downloads the latest version from GitHub, so it updates itself.
 const SRC = "https://raw.githubusercontent.com/XXgamerman46XX/stock-widget/main/mobile/stock-widget.js";
 const dir = module.filename.substring(0, module.filename.lastIndexOf("/"));
@@ -11,7 +11,7 @@ try {
   const code = await req.loadString();
   if (req.response.statusCode === 200 && code.includes("STOCK_WIDGET_MAIN")) fm.writeString(file, code);
 } catch (e) { /* offline: use the copy saved last time */ }
-if (!fm.fileExists(file)) throw new Error("Couldn't download Stock Widget. Check your internet connection and run it again.");
+if (!fm.fileExists(file)) throw new Error("Couldn't download Midnight Market. Check your internet connection and run it again.");
 if (fm.isFileStoredIniCloud(file) && !fm.isFileDownloaded(file)) await fm.downloadFileFromiCloud(file);
 const main = importModule("stock-widget-core");
 await main();

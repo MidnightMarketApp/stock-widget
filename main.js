@@ -1,4 +1,4 @@
-// Stock Widget - main process
+// Midnight Market - main process
 const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, screen, dialog, Notification, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -14,7 +14,7 @@ function readAppName() {
     const n = fs.readFileSync(path.join(process.resourcesPath, 'app-name.txt'), 'utf8').replace(/^\uFEFF/, '').trim();
     if (n && n.length <= 40) return n;
   } catch {}
-  return 'Stock Widget';
+  return 'Midnight Market';
 }
 const APP_NAME = readAppName();
 

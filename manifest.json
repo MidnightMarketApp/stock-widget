@@ -1,5 +1,5 @@
 {
-  "version": 9,
+  "version": 10,
   "files": [
     {
       "path": "assets/icon.png",
@@ -11,11 +11,11 @@
     },
     {
       "path": "main.js",
-      "sha256": "488030b293597c2b072e8d03c91f42f5a8dff12457ac175f3cefa63b87b11534"
+      "sha256": "8d82dd62a8497a60236a0eab490236fcfda5960670f955573a38ce400e714a28"
     },
     {
       "path": "package.json",
-      "sha256": "f19b7f819aee0841df8a48cb55c70a8464fd6f6009b4dcbc3ba0b9e376d7fbc7"
+      "sha256": "7b95d08c4139a9a872be6ab5ffc9c806db460006df796a7c11a917177930800a"
     },
     {
       "path": "preload.js",
@@ -23,11 +23,11 @@
     },
     {
       "path": "src/index.html",
-      "sha256": "37a6b3e07267bf6dbcb4a9027c2674003a8cb286ccb4df1959b6d26c67b14e79"
+      "sha256": "1baf2394e724a11276109175da007800926f53242f0d6eedc9b6231a522f9fb8"
     },
     {
       "path": "src/renderer.js",
-      "sha256": "c89a4a309b58e2e5e7b7eb34c052060c910eaec7e64195918de01858be088e53"
+      "sha256": "4855a3d626eb5b2645c8624e50b10fa9ab557f2585a9f9ee471f1ff4c81a9d4f"
     },
     {
       "path": "src/styles.css",
