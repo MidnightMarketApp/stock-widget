@@ -521,7 +521,9 @@ ipcMain.on('app:quit', () => app.quit());
 
 function applySettings() {
   if (!win) return;
-  win.setAlwaysOnTop(!!data.alwaysOnTop, 'floating');
+  if (data.alwaysOnTop) win.setAlwaysOnTop(true, 'floating');
+  else win.setAlwaysOnTop(false);   // normal window: other apps cover it, like a widget on the desktop
+  if (process.platform === 'darwin') win.setVisibleOnAllWorkspaces(!!data.alwaysOnTop);   // Mac: only follow you to every desktop when Keep on Top is on
   win.setMovable(!data.locked);
   const loginOpts = { openAtLogin: !!data.launchAtLogin };
   if (!app.isPackaged) { loginOpts.path = process.execPath; loginOpts.args = [app.getAppPath()]; }
@@ -766,7 +768,6 @@ if (!gotLock()) {
     if (process.platform === 'darwin' && app.dock) app.dock.hide();   // Mac: lives in the menu bar like a widget, no Dock icon
     data = load();
     createWindow();
-    if (process.platform === 'darwin' && win) win.setVisibleOnAllWorkspaces(true);
     createTray();
     watchForUpdates();
     watchDownloads();
