@@ -110,8 +110,9 @@ jobs:
           set -e
           URL="https://github.com/${{ github.repository }}/releases"
           NEW=$(cat release-tools/whatsnew.txt)
-          jq -n --arg v "$V" --arg url "$URL" --arg new "$NEW" --arg dl "https://github.com/${{ github.repository }}/releases" '{
+          jq -n --arg repo "${{ github.repository }}" --arg v "$V" --arg url "$URL" --arg new "$NEW" --arg dl "https://github.com/${{ github.repository }}/releases" '{
             username: "Midnight Market",
+            avatar_url: ("https://raw.githubusercontent.com/" + $repo + "/main/assets/bot-avatar.png"),
             embeds: [{
               title: ("Midnight Market v" + $v + " is out"),
               url: $url,
