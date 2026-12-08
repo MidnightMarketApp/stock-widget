@@ -117,9 +117,54 @@ function sparkSvg(q) {
 
 // ---------- big interactive chart (detail + history) ----------
 let chartSeq = 0;
-function drawChart(el, { pts, color, base, refs = [], height = 170, fmtT, fmtV = fmtMoney }) {
+// ---------- chart zoom (mouse wheel / trackpad pinch to zoom, sideways scroll or shift+wheel to pan, double-click to reset) ----------
+// Zoom is kept per chart and survives live refreshes; when you're looking at the latest part it stays pinned to the newest data.
+function zoomPts(el, pts, args, fn) {
+  el._zFn = fn; el._zArgs = args;
+  if (args.zoomKey !== el._zKey) { el._zKey = args.zoomKey; el._z = null; }
+  if (!el._zBound) {
+    el._zBound = true;
+    el.addEventListener('wheel', (e) => {
+      const z = el._z || { a: 0, b: 1 }, r = el.getBoundingClientRect(), f = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      const n = (el._zN || 2) - 1, minW = Math.min(1, 8 / Math.max(1, n));
+      let { a, b } = z, w = b - a;
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {          // pan
+        if (w >= 1) return;
+        const d = ((e.shiftKey ? e.deltaY : e.deltaX) / r.width) * w;
+        a += d; b += d; if (a < 0) { b -= a; a = 0; } if (b > 1) { a -= b - 1; b = 1; }
+      } else {                                                               // zoom around the cursor
+        if (!el._z && e.deltaY > 0 && !e.ctrlKey) return;                    // not zoomed: scrolling down still scrolls the page
+        const nw = Math.min(1, Math.max(minW, w * Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0025))));
+        const at = a + f * w; a = at - f * nw; b = a + nw;
+        if (a < 0) { b -= a; a = 0; } if (b > 1) { a -= b - 1; b = 1; }
+        if (b > 0.995) { a = Math.max(0, 1 - nw); b = 1; }
+      }
+      e.preventDefault();
+      el._z = b - a >= 0.999 ? null : { a, b };
+      el._zFn(el, el._zArgs);
+    }, { passive: false });
+    el.addEventListener('dblclick', () => { if (el._z) { el._z = null; el._zFn(el, el._zArgs); } });
+  }
+  el._zN = pts.length;
+  const z = el._z; if (!z || pts.length < 10) return null;
+  const n = pts.length - 1, i0 = Math.max(0, Math.floor(z.a * n)), i1 = Math.min(n, Math.ceil(z.b * n));
+  return { pts: pts.slice(i0, i1 + 1), frac: z.b - z.a };
+}
+function zoomPill(el) {
+  if (!el._z) return;
+  const b = document.createElement('button');
+  b.className = 'zoom-pill'; b.title = 'Back to the full chart (or double-click the chart)';
+  b.textContent = `${(1 / (el._z.b - el._z.a)).toFixed(1)}× · Reset`;
+  b.onclick = (e) => { e.stopPropagation(); el._z = null; el._zFn(el, el._zArgs); };
+  b.onpointerdown = (e) => e.stopPropagation();
+  el.appendChild(b);
+}
+
+function drawChart(el, args) {
+  let { pts, color, base, refs = [], height = 170, fmtT, fmtV = fmtMoney } = args;
   el.innerHTML = '';
   if (!pts || pts.length < 2) { el.innerHTML = '<div class="chart-empty">No chart data</div>'; return; }
+  const zm = zoomPts(el, pts, args, drawChart); if (zm) { pts = zm.pts; base = null; }
   const W = Math.max(200, el.clientWidth || 340), H = height, padT = 8, padB = 8;
   const vals = pts.map(p => p.v);
   let min = Math.min(...vals), max = Math.max(...vals);
@@ -167,6 +212,7 @@ function drawChart(el, { pts, color, base, refs = [], height = 170, fmtT, fmtV =
   svg.addEventListener('pointerdown', (e) => show(e.clientX));
   svg.addEventListener('pointerleave', hide);
   svg.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') setTimeout(hide, 1500); });
+  zoomPill(el);
 }
 
 // ---------- Robinhood-style line chart (used by the portfolio chart) ----------
@@ -178,7 +224,9 @@ function etToday(h, m) {
   const d = new Date(ny); d.setHours(h, m, 0, 0);
   return d.getTime() + off;
 }
-function rhChart(el, { pts, base, color, height = 80, tEnd, regular, even, minSpan = 0, fmtT, onScrub }) {
+function rhChart(el, args) {
+  let { pts, base, color, height = 80, tEnd, regular, even, minSpan = 0, fmtT, onScrub } = args;
+  if (!args.noZoom) { const zm = zoomPts(el, pts, args, rhChart); if (zm) { pts = zm.pts; base = null; tEnd = null; minSpan *= Math.sqrt(zm.frac); } }
   const W = Math.max(200, el.clientWidth || 340), H = height, padT = 14, padB = 6, n = pts.length;
   const vals = pts.map(p => p.v);
   let min = Math.min(...vals, base ?? Infinity), max = Math.max(...vals, base ?? -Infinity);
@@ -230,6 +278,7 @@ function rhChart(el, { pts, base, color, height = 80, tEnd, regular, even, minSp
   svg.addEventListener('pointerleave', hide);
   svg.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') hide(); });
   svg.addEventListener('pointercancel', hide);
+  if (!args.noZoom) zoomPill(el);
 }
 
 // ---------- live portfolio chart (both accounts) under the view bar ----------
@@ -366,7 +415,7 @@ async function renderPChart() {
     const open = etToday(9, 30), close = etToday(16, 0), lastT = pts[pts.length - 1].t;
     const tEnd = range === '1d' && lastT >= pts[0].t ? (lastT < close ? close : etToday(20, 0)) : null;   // 1H already spans exactly 60 minutes
     const minSpan = first * ({ '1h': 0.003, '1d': 0.008, '1w': 0.02, '1m': 0.04, '3m': 0.06, '1y': 0.12, '5y': 0.25 })[range];
-    rhChart($('pcPlot'), { pts, base: range === '1d' ? first : null, color, height: 80, fmtT, onScrub: setLabel, minSpan, even: !!PC_LONG[range],
+    rhChart($('pcPlot'), { zoomKey: range, pts, base: range === '1d' ? first : null, color, height: 80, fmtT, onScrub: setLabel, minSpan, even: !!PC_LONG[range],
       tEnd: tEnd && tEnd > lastT && tEnd - lastT < 18 * 3600e3 ? tEnd : null, regular: range === '1d' ? [open, close] : null });
   } catch (e) { $('pcChg').textContent = 'Chart unavailable'; }
   finally { pcBusy = false; }
@@ -1021,7 +1070,7 @@ async function loadDetailChart() {
     for (const a of activeAlerts(sym)) if (a.type !== 'move') refs.push({ v: a.value, label: '🔔 ' + fmtMoney(a.value), color: '#bf8cff' });
     const intraday = range === '1d' || range === '5d';
     drawChart(el, {
-      pts, base, refs, color: up ? '#30d158' : '#ff453a', height: 180,
+      zoomKey: sym + range, pts, base, refs, color: up ? '#30d158' : '#ff453a', height: 180,
       fmtT: (t) => intraday
         ? new Date(t).toLocaleString('en-US', { weekday: range === '5d' ? 'short' : undefined, hour: 'numeric', minute: '2-digit' })
         : new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
@@ -1378,10 +1427,10 @@ function renderLookPreviews() {
   // live preview: the main screen pieces with every switch as it is right now
   const chart = d.showPChart ? '<div class="pv-chart"></div>' : '';
   $('pvLive').innerHTML = `<div class="pv-bar"><b>Individual</b> · 5 holdings</div>${chart}<div class="pv-rows">${pvRow(d)}</div>`;
-  if (d.showPChart) { const { pts, base } = pvChartSeries(); rhChart($('pvLive').querySelector('.pv-chart'), { pts, base, color: RH_UP, height: 56, even: true, fmtT: t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) }); }
+  if (d.showPChart) { const { pts, base } = pvChartSeries(); rhChart($('pvLive').querySelector('.pv-chart'), { noZoom: true, pts, base, color: RH_UP, height: 56, even: true, fmtT: t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) }); }
   // each card shows just its own piece, always in the "on" look; cards that are off are dimmed
   const { pts, base } = pvChartSeries();
-  rhChart($('pvPChart'), { pts, base, color: RH_UP, height: 50, even: true, fmtT: t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) });
+  rhChart($('pvPChart'), { noZoom: true, pts, base, color: RH_UP, height: 50, even: true, fmtT: t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) });
   $('pvSpark').innerHTML = `<div class="pv-piece">${withPreview({ showSpark: true }, () => sparkSvg(PV_Q))}</div>`;
   $('pv52').innerHTML = `<div class="pv-piece pv-left">${withPreview({ show52: true }, () => range52Line(PV_Q))}</div>`;
   $('pvValues').innerHTML = `<div class="pv-piece pv-left"><div class="sym">NVDA</div><div class="sub">NVIDIA Corp.</div><div class="pos-val"><b>$2,140.80</b> · 12 sh · 31.0%</div></div>`;

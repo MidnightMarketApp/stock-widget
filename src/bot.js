@@ -420,7 +420,7 @@ function createBot(opts) {
     const next = { ok: 'approved', no: 'declined', pub: 'publish', skip: 'skip' }[action];
     if (!next) return;
     r.status = next; r.decidedAt = Date.now(); opts.save(); saveRequests();
-    const note = { approved: '✅ Approved. Claude builds approved requests every hour and sends you screenshots before anything goes out to everyone.\n⚡ **Want it now?** Open the Claude app and say "build my approved feature requests".',
+    const note = { approved: '✅ Approved. To build it, open the Claude app and say "build my approved feature requests". You get screenshots before anything goes out to everyone.',
       declined: '🚫 Declined.', publish: '🚀 Approved to ship. Claude will publish it to everyone on its next check (within the hour), or right away if you reply "publish" in Claude.',
       skip: '🗂 Held back. Nothing was published.' }[next];
     await api('POST', `/interactions/${i.id}/${i.token}/callback`, { type: 7, data: { content: note, embeds: [reqCard(r)], components: [] } });

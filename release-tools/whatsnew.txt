@@ -1,2 +1,2 @@
-- New Software Update row in Settings: see which version you have and check for a newer one with one tap
-- Missed an update? Every announcement is now saved in the new update-history channel on the Discord
+- Zoom into the portfolio and stock charts: scroll or pinch to zoom, scroll sideways to move around, double-click or tap Reset to go back
+- Zooming keeps following live prices when you're looking at the newest part

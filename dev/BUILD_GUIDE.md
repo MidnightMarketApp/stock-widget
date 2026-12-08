@@ -38,7 +38,7 @@ or is too vague to build, do not build it: set its build status to `failed` with
    (rebase if needed), run `BUMP=minor bash dev/release.sh` for a new feature (or plain `bash dev/release.sh` for a small fix), add its line to `release-tools/whatsnew.txt` (replace the old lines),
    commit "Midnight Market vN: <change>", push.
    Before pushing, replace the images in `release-tools/announce/` (1.png, 2.png...) with 1600x900 preview cards of the new
-   feature (logo, "NEW IN x.y.z", a short headline and a screenshot from dev/screenshot.py). The Discord announcement shows them. Set the build to `shipped` with the new version. The bot tells the requester.
+   feature: `python3 dev/announce_card.py release-tools/announce/1.png 1.2.0 "Headline|line 2" "Sub|lines" shot.png`, or just use ./ship.sh. The Discord announcement shows them. Set the build to `shipped` with the new version. The bot tells the requester.
 3. Build: for each `approved` request with no build entry (at most 2 per run, oldest first):
    - Set its build to `building` right away.
    - `git checkout -b request-<id> origin/main`, make the change. Keep the look consistent (all-black, Apple-widget style)
