@@ -1604,10 +1604,24 @@ $('importFid').onclick = async () => {
 };
 
 // ---------- buy/sell history import ----------
+const monthYear = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+// stocks where the imported buys add up to more than you own now (holdings out of date, or sells/transfers missing)
+function missingHistory() {
+  const out = [];
+  for (const a of ['individual', 'roth']) {
+    const cur = {}; for (const h of store.accounts[a] || []) cur[h.symbol] = (cur[h.symbol] || 0) + (+h.shares || 0);
+    const net = {}; for (const t of tradesFor(a)) net[t.sym] = (net[t.sym] || 0) + (+t.qty || 0);
+    for (const sym in net) if ((cur[sym] || 0) - net[sym] < -0.01) out.push(sym);
+  }
+  return [...new Set(out)];
+}
 function updateTradeStat() {
   const t = store.trades || [];
-  $('trStat').textContent = t.length ? `${t.length} buys and sells since ${new Date(t[0].d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}` : 'Not imported';
+  $('trStat').textContent = t.length ? `${t.length} buys and sells · ${monthYear(t[0].d)} to ${monthYear(t[t.length - 1].d)}` : 'Not imported';
   $('clearAct').hidden = !t.length;
+  const miss = t.length ? missingHistory() : [];
+  $('trWarn').hidden = !miss.length;
+  if (miss.length) $('trWarn').textContent = `⚠ Your history shows more shares bought than you own now for ${miss.slice(0, 4).join(', ')}${miss.length > 4 ? ' and more' : ''}. Re-import your positions (above) so they're up to date, or import the history that has the missing sells.`;
 }
 const afterTrades = () => { updateTradeStat(); histKey = ''; pcHover = false; renderPChart(); if (currentView() === 'hist') render(); };
 $('importAct').onclick = async () => {
@@ -1615,7 +1629,7 @@ $('importAct').onclick = async () => {
   const r = await api.importActivity(edAcct !== 'watch' ? edAcct : store.activeAccount);
   if (!r || r.canceled) return;
   if (r.error) { msg.textContent = r.error; return; }
-  store = r.store; msg.className = 'ed-msg ok'; msg.textContent = r.summary + '. Your charts now use them.';
+  store = r.store; msg.className = 'ed-msg ok'; msg.textContent = r.summary + '. Your charts now use it.';
   afterTrades();
 };
 $('clearAct').onclick = async () => {

@@ -279,8 +279,10 @@ function parseFidelityActivity(text) {
     const act = String(r[iAct] || '').trim();
     if (/money market|core position/i.test(act + ' ' + (iDesc >= 0 ? r[iDesc] : '')) || /^[A-Z]{3}XX$/.test(sym)) continue;   // cash sweep (SPAXX etc.)
     if (/split/i.test(act)) continue;                                          // chart prices are already split-adjusted
-    const qty = num(r[iQty]);
+    let qty = num(r[iQty]);
     if (!qty) continue;                                                        // dividends, fees, interest
+    if (/\bsold\b|\bsell\b|redemption/i.test(act)) qty = -Math.abs(qty);   // some exports list sells as positive
+    else if (/\bbought\b|\bbuy\b|reinvest/i.test(act)) qty = Math.abs(qty);
     out.push({ d: `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`, sym, qty: +qty.toFixed(6), price: iPrice >= 0 ? num(r[iPrice]) : null,
       acct: [iAcct >= 0 ? r[iAcct] : '', iNum >= 0 ? r[iNum] : ''].join(' ').trim(), act: act.slice(0, 60) });
   }
@@ -303,18 +305,26 @@ function applyTrades(list, fallback) {
 }
 ipcMain.handle('import:activity', async (_e, fallback) => {
   const r = await dialog.showOpenDialog(win, {
-    title: 'Choose your Fidelity activity history CSV',
+    title: 'Choose your Fidelity history CSV files (you can pick several)',
     defaultPath: app.getPath('downloads'),
     filters: [{ name: 'CSV', extensions: ['csv'] }],
-    properties: ['openFile']
+    properties: ['openFile', 'multiSelections']
   });
-  if (r.canceled || !r.filePaths[0]) return { canceled: true };
-  try {
-    const list = parseFidelityActivity(fs.readFileSync(r.filePaths[0], 'utf8'));
-    if (!list.length) return { error: 'No buys or sells found in that file.' };
-    const summary = applyTrades(list, ACCOUNTS.includes(fallback) ? fallback : 'individual');
-    return { summary, store: publicData() };
-  } catch (e) { return { error: e.message }; }
+  if (r.canceled || !r.filePaths.length) return { canceled: true };
+  // each file only replaces its own dates, so several 90-day downloads stack into one long history
+  let files = 0, trades = 0; const bad = [];
+  for (const f of r.filePaths) {
+    try {
+      const list = parseFidelityActivity(fs.readFileSync(f, 'utf8'));
+      if (!list.length) { bad.push(path.basename(f)); continue; }
+      applyTrades(list, ACCOUNTS.includes(fallback) ? fallback : 'individual');
+      files++; trades += list.length;
+    } catch { bad.push(path.basename(f)); }
+  }
+  if (!files) return { error: bad.length > 1 ? 'None of those files had Fidelity buys or sells in them.' : 'That file doesn\'t look like Fidelity history (Activity & Orders → History → Download).' };
+  const all = data.trades || [];
+  const since = all.length ? new Date(all[0].d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+  return { summary: `Imported ${trades} buys and sells from ${files} file${files > 1 ? 's' : ''}. History now goes back to ${since}` + (bad.length ? ` (skipped ${bad.join(', ')})` : ''), store: publicData() };
 });
 ipcMain.handle('trades:clear', () => { data.trades = []; save(); return publicData(); });
 

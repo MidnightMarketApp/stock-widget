@@ -516,3 +516,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .tb-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12.5px; }
 .tb-head .muted { font-size: 11px; }
 .link-btn.danger { color: var(--red); }
+.tb-steps { margin: 0 0 8px; padding-left: 18px; }
+.tb-steps li { margin: 2px 0; }
+.tb-warn { font-size: 11px; color: #ffd60a; margin: 0 0 8px; line-height: 1.4; }

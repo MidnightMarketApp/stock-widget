@@ -1,2 +1,2 @@
-- Import your Fidelity buy and sell history (Settings → Holdings, or just download it) so history charts use the shares you actually held each day
-- Gains on history charts now leave out money you added or took out
+- Import several Fidelity history files at once to go back up to 5 years (Fidelity gives 90 days per download)
+- Fixed sells sometimes counting as buys, and added a warning when your history doesn't match your positions
