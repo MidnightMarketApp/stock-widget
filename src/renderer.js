@@ -443,7 +443,9 @@ function sharesOverTime(scope, current) {
 // For each point: mkt = dollars gained from the market since the start, ret = % return since the start,
 // line = the value with deposits taken out, so the chart doesn't jump up every time you buy.
 function flowAdjust(scope, pts) {
-  const tr = tradesFor(scope).filter(x => x.price != null).map(x => ({ t: Date.parse(x.d + 'T09:30:00-05:00'), amt: x.qty * x.price })).sort((a, b) => a.t - b.t);
+  // reinvested dividends aren't new money (Fidelity counts them as part of your return); Fidelity's Amount includes fees
+  const tr = tradesFor(scope).filter(x => !/reinvest/i.test(x.act || '') && (x.amt != null || x.price != null))
+    .map(x => ({ t: Date.parse(x.d + 'T09:30:00-05:00'), amt: x.amt != null ? -x.amt : x.qty * x.price })).sort((a, b) => a.t - b.t);
   const n = pts.length, mkt = new Array(n), ret = new Array(n), line = new Array(n);
   let k = 0; while (k < tr.length && tr[k].t <= pts[0].t) k++;
   let flows = 0, g = 1, base = null, hasFlow = false;
@@ -519,14 +521,18 @@ async function renderPChart() {
     const idx = new Map(pts.map((p, i) => [p.t, i]));
     const at = (p) => idx.get(p.t) ?? pts.length - 1;
     const gainAt = (i) => adj ? [A.mkt[i], A.ret[i]] : [pts[i].v - first, first ? (pts[i].v - first) / first : 0];
-    const chg = gainAt(pts.length - 1)[0];
+    const chg = gainAt(pts.length - 1)[adj ? 1 : 0];   // with imported history the line color follows the % return, like Fidelity
     const color = chg >= 0 ? RH_UP : RH_DOWN;
     const label = (i) => { const [c, pc] = gainAt(i);
+      // with imported history: just the % return, like Fidelity's Returns chart (no $ next to it that could point the other way)
+      if (adj) return `<span class="muted">Return</span> <span style="color:${pc >= 0 ? RH_UP : RH_DOWN}">${fmtPct(pc)}</span>`;
       return `<span class="muted">Total</span> <span style="color:${c >= 0 ? RH_UP : RH_DOWN}">${fmtSigned(c)} (${fmtPct(pc)})</span>`; };
     const setLabel = (p) => { $('pcChg').innerHTML = p ? `<b class="pc-v">${fmtMoney(pts[at(p)].v)}</b> ` + label(at(p)) : label(pts.length - 1); };
     const setRange = (a, b) => { const i = at(a), j = at(b);
       const c = adj ? A.mkt[j] - A.mkt[i] : pts[j].v - pts[i].v, pc = adj ? (1 + A.ret[j]) / (1 + A.ret[i]) - 1 : (pts[i].v ? c / pts[i].v : 0);
-      $('pcChg').innerHTML = `<b class="pc-v">${fmtMoney(pts[i].v)} → ${fmtMoney(pts[j].v)}</b> <span style="color:${c >= 0 ? RH_UP : RH_DOWN}">${fmtSigned(c)} (${fmtPct(pc)})</span>`; };
+      $('pcChg').innerHTML = `<b class="pc-v">${fmtMoney(pts[i].v)} → ${fmtMoney(pts[j].v)}</b> ` + (adj
+        ? `<span class="muted">Return</span> <span style="color:${pc >= 0 ? RH_UP : RH_DOWN}">${fmtPct(pc)}</span>`
+        : `<span style="color:${c >= 0 ? RH_UP : RH_DOWN}">${fmtSigned(c)} (${fmtPct(pc)})</span>`); };
     setLabel(null);
     $('pcChg').title = `Both accounts combined, ${PC_LBL[range]}` + (adj ? '. Returns leave out money you added or took out, like Fidelity.' : '');
     $('pchart').style.setProperty('--rh', color);
@@ -927,9 +933,9 @@ async function renderHist(force) {
         <div class="seg sm" id="hScope"><button data-s="total">Total</button><button data-s="acct">${esc(ACCT_LABEL[store.activeAccount] || 'Account')}</button></div>
         <div class="rseg sm" id="hRange"><button data-r="1mo">1M</button><button data-r="3mo">3M</button><button data-r="1y">1Y</button><button data-r="5y">5Y</button></div>
       </div>
-      <div class="hist-chg">${esc(scopeName)}: <b class="${cls(chg)}">${fmtSigned(chg)} (${fmtPct(chgPct)})</b> over ${{ '1mo': '1 month', '3mo': '3 months', '1y': '1 year', '5y': '5 years' }[range]}</div>
+      <div class="hist-chg">${esc(scopeName)}: ${tradesFor(scope).length ? `return <b class="${cls(chgPct)}">${fmtPct(chgPct)}</b>` : `<b class="${cls(chg)}">${fmtSigned(chg)} (${fmtPct(chgPct)})</b>`} over ${{ '1mo': '1 month', '3mo': '3 months', '1y': '1 year', '5y': '5 years' }[range]}</div>
       <div class="hist-chart d-chart"></div>
-      <p class="alloc-note">${firstRec ? `Recorded daily since ${new Date(firstRec + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}. ` : ''}${tradesFor(scope).length ? `Uses your imported Fidelity buys and sells (${tradesFor(scope).length}). The gain leaves out money you added or took out.` : (!firstRec || firstRec > cutoff ? 'Earlier values are estimated from your current shares. Import your Fidelity history in Settings → Holdings for exact values.' : '')}</p>`;
+      <p class="alloc-note">${firstRec ? `Recorded daily since ${new Date(firstRec + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}. ` : ''}${tradesFor(scope).length ? `Uses your imported Fidelity buys and sells (${tradesFor(scope).length}). Return leaves out money you added or took out, like Fidelity's Returns chart.` : (!firstRec || firstRec > cutoff ? 'Earlier values are estimated from your current shares. Import your Fidelity history in Settings → Holdings for exact values.' : '')}</p>`;
     el.querySelectorAll('#hScope button').forEach(b => {
       b.classList.toggle('on', (b.dataset.s === 'total') === (scope === 'total'));
       b.onclick = async () => { store = await api.setStore({ histScope: b.dataset.s }); renderHist(true); };
@@ -938,7 +944,7 @@ async function renderHist(force) {
       b.classList.toggle('on', b.dataset.r === range);
       b.onclick = async () => { store = await api.setStore({ histRange: b.dataset.r }); renderHist(true); };
     });
-    const up = chg == null || chg >= 0;
+    const up = chgPct == null || chgPct >= 0;
     drawChart(el.querySelector('.hist-chart'), {
       pts, color: up ? '#30d158' : '#ff453a', height: 150,
       fmtT: (t) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })

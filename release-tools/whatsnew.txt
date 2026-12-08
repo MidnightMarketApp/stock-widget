@@ -1,2 +1,2 @@
-- Portfolio returns now work like Fidelity's: money you add or take out isn't counted as a gain, and % is time-weighted
-- The chart no longer jumps up when you buy more
+- With imported history, the chart shows your value and % return like Fidelity's Returns chart
+- Reinvested dividends now count as gains, and trades use Fidelity's exact amounts (re-import your history once)

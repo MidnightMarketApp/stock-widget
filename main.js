@@ -268,7 +268,7 @@ function parseFidelityActivity(text) {
   const head = rows[hi].map(c => c.trim().toLowerCase());
   const col = (re) => head.findIndex(h => re.test(h));
   const iDate = col(/^run date$/), iAct = col(/^action$/), iSym = col(/^symbol$/), iQty = col(/^quantity$/),
-        iPrice = col(/^price( \(\$\))?$/), iAcct = col(/^account( name)?$/), iNum = col(/^account number$/), iDesc = col(/description/);
+        iPrice = col(/^price( \(\$\))?$/), iAcct = col(/^account( name)?$/), iNum = col(/^account number$/), iDesc = col(/description/), iAmt = col(/^amount( \(\$\))?$/);
   if (iQty < 0 || iSym < 0) throw new Error('No "Symbol" or "Quantity" column found.');
   const out = [];
   for (const r of rows.slice(hi + 1)) {
@@ -284,6 +284,7 @@ function parseFidelityActivity(text) {
     if (/\bsold\b|\bsell\b|redemption/i.test(act)) qty = -Math.abs(qty);   // some exports list sells as positive
     else if (/\bbought\b|\bbuy\b|reinvest/i.test(act)) qty = Math.abs(qty);
     out.push({ d: `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`, sym, qty: +qty.toFixed(6), price: iPrice >= 0 ? num(r[iPrice]) : null,
+      amt: iAmt >= 0 ? num(r[iAmt]) : null,      // cash in/out of the account for this trade, fees included (negative for buys)
       acct: [iAcct >= 0 ? r[iAcct] : '', iNum >= 0 ? r[iNum] : ''].join(' ').trim(), act: act.slice(0, 60) });
   }
   return out;
@@ -292,7 +293,7 @@ function parseFidelityActivity(text) {
 function applyTrades(list, fallback) {
   const single = !list.some(t => t.acct);
   const bucket = (a) => /roth/i.test(a) ? 'roth' : /individual|brokerage|joint/i.test(a) ? 'individual' : (single ? fallback : 'individual');
-  const add = list.map(t => ({ d: t.d, sym: t.sym, qty: t.qty, price: t.price, act: t.act, a: bucket(t.acct) }));
+  const add = list.map(t => ({ d: t.d, sym: t.sym, qty: t.qty, price: t.price, amt: t.amt, act: t.act, a: bucket(t.acct) }));
   if (!add.length) return null;
   const span = {};
   for (const t of add) { const x = span[t.a] || (span[t.a] = { lo: t.d, hi: t.d }); if (t.d < x.lo) x.lo = t.d; if (t.d > x.hi) x.hi = t.d; }
