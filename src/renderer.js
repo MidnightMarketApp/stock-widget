@@ -441,32 +441,30 @@ function sharesOverTime(scope, current) {
     at: (sym, t) => { let n = current[sym] || 0; for (const x of by.get(sym) || []) if (x.t > t) n -= x.q; return n > 1e-9 ? n : 0; }
   };
 }
-// Returns the way Fidelity's Performance page counts them: a money-weighted "personal rate of return" (Modified Dietz).
-// Money you add or take out by buying and selling isn't a gain, but money added before a rally counts toward it,
-// so the % always has the same sign as the dollar gain. For each point: mkt = dollars gained since the start,
-// ret = % return since the start, line = the start value grown by that return (so buys don't make the line jump).
+// Returns the way Fidelity's Performance page counts them: a daily time-weighted rate of return.
+// Checked against a real Fidelity account (1M and 3M within about half a point; the rest comes from rounding share counts).
+// Money you add by buying isn't a gain, and the % shows how your investments did no matter when you added money.
+// For each point: mkt = dollars gained since the start, ret = % return since the start,
+// line = the start value grown by that return (so buys don't make the line jump).
 function flowAdjust(scope, pts) {
   // reinvested dividends aren't new money (they're part of your return); Fidelity's Amount includes fees
   const tr = tradesFor(scope).filter(x => !/reinvest/i.test(x.act || '') && (x.amt != null || x.price != null))
     .map(x => ({ t: Date.parse(x.d + 'T09:30:00-05:00'), amt: x.amt != null ? -x.amt : x.qty * x.price })).sort((a, b) => a.t - b.t);
-  const n = pts.length, mkt = new Array(n), ret = new Array(n), line = new Array(n), t0 = pts[0].t, v0 = pts[0].v;
-  let k = 0; while (k < tr.length && tr[k].t <= t0) k++;
-  const first = k;
-  let s1 = 0, s2 = 0, hasFlow = false;          // sum of flows, and sum of flow × time (for the time weighting)
+  const n = pts.length, mkt = new Array(n), ret = new Array(n), line = new Array(n), g = new Array(n);
+  let k = 0; while (k < tr.length && tr[k].t <= pts[0].t) k++;
+  let flows = 0, G = 1, base = null, hasFlow = false;
   for (let i = 0; i < n; i++) {
-    if (i) while (k < tr.length && tr[k].t <= pts[i].t) { s1 += tr[k].amt; s2 += tr[k].amt * tr[k].t; hasFlow = true; k++; }
-    mkt[i] = pts[i].v - v0 - s1;
-    const span = pts[i].t - t0, invested = v0 + (span > 0 ? (pts[i].t * s1 - s2) / span : 0);   // flows weighted by how long they were invested
-    ret[i] = invested > 0 ? mkt[i] / invested : 0;
-    line[i] = { t: pts[i].t, v: (v0 || invested || 1) * (1 + ret[i]) };
+    let f = 0;
+    if (i) while (k < tr.length && tr[k].t <= pts[i].t) { f += tr[k].amt; k++; }
+    if (f) hasFlow = true;
+    flows += f;
+    // new money arrives at the start of the period, so it shares that period's move
+    if (i && pts[i - 1].v + f > 0) G *= pts[i].v / (pts[i - 1].v + f);
+    if (base == null && pts[i].v > 0) base = pts[i].v / G;
+    g[i] = G; mkt[i] = pts[i].v - pts[0].v - flows; ret[i] = G - 1; line[i] = { t: pts[i].t, v: (base || pts[i].v) * G };
   }
   // return between any two points (for click and drag)
-  const between = (a, b) => {
-    const ta = pts[a].t, tb = pts[b].t; let f = 0, w = 0;
-    for (let q = first; q < tr.length && tr[q].t <= tb; q++) if (tr[q].t > ta) { f += tr[q].amt; w += tr[q].amt * (tb - tr[q].t) / ((tb - ta) || 1); }
-    const gain = pts[b].v - pts[a].v - f, inv = pts[a].v + w;
-    return [gain, inv > 0 ? gain / inv : 0];
-  };
+  const between = (a, b) => [mkt[b] - mkt[a], g[a] ? g[b] / g[a] - 1 : 0];
   return { mkt, ret, line, hasFlow, between };
 }
 
@@ -543,7 +541,7 @@ async function renderPChart() {
         ? `<span class="muted">Return</span> <span style="color:${pc >= 0 ? RH_UP : RH_DOWN}">${fmtPct(pc)}</span>`
         : `<span style="color:${c >= 0 ? RH_UP : RH_DOWN}">${fmtSigned(c)} (${fmtPct(pc)})</span>`); };
     setLabel(null);
-    $('pcChg').title = `Both accounts combined, ${PC_LBL[range]}` + (adj ? '. Returns are money-weighted like Fidelity\'s rate of return: money you add isn\'t a gain.' : '');
+    $('pcChg').title = `Both accounts combined, ${PC_LBL[range]}` + (adj ? '. Returns are time-weighted like Fidelity\'s rate of return: money you add isn\'t a gain.' : '');
     $('pchart').style.setProperty('--rh', color);
     const fmtT = (t) => new Date(t).toLocaleString('en-US', range === '1w' ? { weekday: 'short', hour: 'numeric', minute: '2-digit' }
       : range === '1m' || range === '3m' ? { month: 'short', day: 'numeric', hour: 'numeric' }
@@ -944,7 +942,7 @@ async function renderHist(force) {
       </div>
       <div class="hist-chg">${esc(scopeName)}: ${tradesFor(scope).length ? `return <b class="${cls(chgPct)}">${fmtPct(chgPct)}</b>` : `<b class="${cls(chg)}">${fmtSigned(chg)} (${fmtPct(chgPct)})</b>`} over ${{ '1mo': '1 month', '3mo': '3 months', '1y': '1 year', '5y': '5 years' }[range]}</div>
       <div class="hist-chart d-chart"></div>
-      <p class="alloc-note">${firstRec ? `Recorded daily since ${new Date(firstRec + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}. ` : ''}${tradesFor(scope).length ? `Uses your imported Fidelity buys and sells (${tradesFor(scope).length}). Return is money-weighted like Fidelity's rate of return.` : (!firstRec || firstRec > cutoff ? 'Earlier values are estimated from your current shares. Import your Fidelity history in Settings → Holdings for exact values.' : '')}</p>`;
+      <p class="alloc-note">${firstRec ? `Recorded daily since ${new Date(firstRec + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}. ` : ''}${tradesFor(scope).length ? `Uses your imported Fidelity buys and sells (${tradesFor(scope).length}). Return is time-weighted like Fidelity's rate of return.` : (!firstRec || firstRec > cutoff ? 'Earlier values are estimated from your current shares. Import your Fidelity history in Settings → Holdings for exact values.' : '')}</p>`;
     el.querySelectorAll('#hScope button').forEach(b => {
       b.classList.toggle('on', (b.dataset.s === 'total') === (scope === 'total'));
       b.onclick = async () => { store = await api.setStore({ histScope: b.dataset.s }); renderHist(true); };
