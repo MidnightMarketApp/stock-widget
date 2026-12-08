@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Screenshot the Midnight Market widget UI without Electron, using sample holdings and prices.
-Usage: python3 dev/screenshot.py OUT_DIR [--steps steps.json]
+Usage: python3 dev/screenshot.py OUT_DIR [--steps steps.json] [--time 2026-12-08T13:30:00-05:00]
 Default shots: list, allocation, history, overnight, OLED theme, Edit Holdings.
 steps.json (optional, for showing a new feature): [{"name": "my-feature", "click": ["#someButton"], "eval": "js code", "wait": 500, "width": 380, "height": 470}]
 Run from the repo root. Needs: pip install playwright (uses /usr/bin/google-chrome)."""
@@ -57,6 +57,9 @@ with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--allow-file-access-from-files'])
     page = b.new_page(device_scale_factor=2)
     page.add_init_script(MOCK)
+    if '--time' in sys.argv:   # pretend it's this moment, e.g. --time 2026-12-08T13:30:00-05:00 for a midday trading look
+        import datetime as _dt
+        page.clock.set_fixed_time(_dt.datetime.fromisoformat(sys.argv[sys.argv.index('--time') + 1]))
     page.on('pageerror', lambda e: print('PAGE ERROR:', e))
     shot(page, '1-list')
     for i, v in enumerate(['alloc', 'hist', 'night'], 2):

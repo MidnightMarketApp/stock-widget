@@ -168,6 +168,68 @@ function drawChart(el, { pts, color, base, refs = [], height = 170, fmtT, fmtV =
   svg.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') setTimeout(hide, 1500); });
 }
 
+// ---------- Robinhood-style line chart (used by the portfolio chart) ----------
+const RH_UP = '#00c805', RH_DOWN = '#ff5000';
+// ms for today's hh:mm in New York time
+function etToday(h, m) {
+  const now = new Date(), ny = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' }));
+  const off = now.getTime() - ny.getTime();
+  const d = new Date(ny); d.setHours(h, m, 0, 0);
+  return d.getTime() + off;
+}
+function rhChart(el, { pts, base, color, height = 80, tEnd, regular, fmtT, onScrub }) {
+  const W = Math.max(200, el.clientWidth || 340), H = height, padT = 14, padB = 6;
+  const vals = pts.map(p => p.v); let min = Math.min(...vals, base ?? Infinity), max = Math.max(...vals, base ?? -Infinity);
+  const span = (max - min) || Math.abs(max) * 0.002 || 1;
+  const t0 = pts[0].t, t1 = Math.max(tEnd || 0, pts[pts.length - 1].t), tspan = (t1 - t0) || 1;
+  const X = (t) => ((t - t0) / tspan) * (W - 6) + 1;
+  const Y = (v) => padT + (1 - (v - min) / span) * (H - padT - padB);
+  const isExt = (t) => regular && (t < regular[0] || t > regular[1]);
+  // split into runs so pre/after-hours parts can be drawn fainter
+  const runs = []; let cur = null;
+  pts.forEach((p, i) => {
+    const ext = isExt(p.t);
+    if (!cur || cur.ext !== ext) { if (cur) cur.d += ` L${X(p.t).toFixed(1)} ${Y(p.v).toFixed(1)}`; cur = { ext, d: `M${X(p.t).toFixed(1)} ${Y(p.v).toFixed(1)}` }; runs.push(cur); }
+    else cur.d += ` L${X(p.t).toFixed(1)} ${Y(p.v).toFixed(1)}`;
+  });
+  const last = pts[pts.length - 1], lx = X(last.t), ly = Y(last.v), cid = 'rc' + (++chartSeq);
+  el.innerHTML = `<svg class="rh-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
+    <defs><clipPath id="${cid}"><rect class="rh-clip" x="0" y="0" width="${W}" height="${H}"/></clipPath></defs>
+    ${base != null ? `<line x1="0" x2="${W}" y1="${Y(base).toFixed(1)}" y2="${Y(base).toFixed(1)}" stroke="rgba(255,255,255,.32)" stroke-width="1.2" stroke-dasharray="1 4" stroke-linecap="round"/>` : ''}
+    <g class="rh-dim" opacity="0">${runs.map(r => `<path d="${r.d}" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}</g>
+    <g clip-path="url(#${cid})">${runs.map(r => `<path d="${r.d}" fill="none" stroke="${color}" stroke-opacity="${r.ext ? .5 : 1}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}</g>
+    <g class="rh-live"><circle cx="${lx}" cy="${ly}" r="4" fill="${color}" class="rh-pulse"/><circle cx="${lx}" cy="${ly}" r="3.5" fill="${color}"/></g>
+    <line class="rh-x" x1="0" x2="0" y1="${padT - 2}" y2="${H}" stroke="rgba(255,255,255,.55)" stroke-width="1" visibility="hidden"/>
+    <circle class="rh-d" r="4.5" fill="${color}" stroke="#000" stroke-width="2" visibility="hidden"/>
+    <text class="rh-t" x="0" y="9" text-anchor="middle" visibility="hidden"></text>
+  </svg>`;
+  const svg = el.querySelector('svg'), xl = svg.querySelector('.rh-x'), dot = svg.querySelector('.rh-d'), tt = svg.querySelector('.rh-t'),
+    clip = svg.querySelector('.rh-clip'), dim = svg.querySelector('.rh-dim'), live = svg.querySelector('.rh-live');
+  const show = (clientX) => {
+    const r = svg.getBoundingClientRect(), x = ((clientX - r.left) / r.width) * W;
+    const t = t0 + ((x - 1) / (W - 6)) * tspan;
+    let lo = 0, hi = pts.length - 1;
+    if (t >= last.t) lo = hi; else while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (pts[mid].t < t) lo = mid; else hi = mid; }
+    const p = Math.abs(pts[lo].t - t) <= Math.abs(pts[hi].t - t) ? pts[lo] : pts[hi];
+    const px = X(p.t);
+    xl.setAttribute('x1', px); xl.setAttribute('x2', px); xl.setAttribute('visibility', 'visible');
+    dot.setAttribute('cx', px); dot.setAttribute('cy', Y(p.v)); dot.setAttribute('visibility', 'visible');
+    tt.textContent = fmtT(p.t); tt.setAttribute('x', Math.min(Math.max(px, 26), W - 26)); tt.setAttribute('visibility', 'visible');
+    clip.setAttribute('width', px); dim.setAttribute('opacity', '1'); live.setAttribute('visibility', 'hidden');
+    onScrub && onScrub(p);
+  };
+  const hide = () => {
+    [xl, dot, tt].forEach(e => e.setAttribute('visibility', 'hidden'));
+    clip.setAttribute('width', W); dim.setAttribute('opacity', '0'); live.setAttribute('visibility', 'visible');
+    onScrub && onScrub(null);
+  };
+  svg.addEventListener('pointermove', (e) => show(e.clientX));
+  svg.addEventListener('pointerdown', (e) => { try { svg.setPointerCapture(e.pointerId); } catch {} show(e.clientX); });
+  svg.addEventListener('pointerleave', hide);
+  svg.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') hide(); });
+  svg.addEventListener('pointercancel', hide);
+}
+
 // ---------- live portfolio chart (both accounts) under the view bar ----------
 const showPChart = () => store.showPChart !== false;
 const pcRange = () => ['1h', '1d', '1w'].includes(store.pcRange) ? store.pcRange : '1d';
@@ -216,7 +278,8 @@ async function portfolioSeries(range) {
 }
 async function renderPChart() {
   const box = $('pchart');
-  const on = showPChart() && allHoldings().length > 0;
+  // only on the main list of the Individual / Roth IRA tabs (not Allocation, History, Overnight or Watchlist)
+  const on = showPChart() && allHoldings().length > 0 && !isWatchTab() && currentView() === 'list';
   box.hidden = !on;
   if (!on || pcHover || pcBusy) return;
   pcBusy = true;
@@ -225,12 +288,21 @@ async function renderPChart() {
     document.querySelectorAll('#pcSeg button').forEach(b => b.classList.toggle('on', b.dataset.r === range));
     const pts = await portfolioSeries(range);
     if (!pts || pts.length < 2) { $('pcChg').textContent = 'Loading chart…'; return; }
-    const first = (range === '1d' && prevCloseTotal()) || pts[0].v, last = pts[pts.length - 1].v, chg = last - first, pct = first ? chg / first : 0;
-    $('pcChg').innerHTML = `<span class="muted">Total</span> <span class="${cls(chg)}">${fmtSigned(chg)} (${fmtPct(pct)})</span>`;
+    const first = (range === '1d' && prevCloseTotal()) || pts[0].v, last = pts[pts.length - 1].v, chg = last - first;
+    const color = chg >= 0 ? RH_UP : RH_DOWN;
+    const label = (v) => { const c = v - first, pc = first ? c / first : 0;
+      return `<span class="muted">Total</span> <span style="color:${c >= 0 ? RH_UP : RH_DOWN}">${fmtSigned(c)} (${fmtPct(pc)})</span>`; };
+    const setLabel = (p) => { $('pcChg').innerHTML = p ? `<b class="pc-v">${fmtMoney(p.v)}</b> ` + label(p.v) : label(last); };
+    setLabel(null);
     $('pcChg').title = `Both accounts combined, ${PC_LBL[range]}`;
+    $('pchart').style.setProperty('--rh', color);
     const fmtT = (t) => new Date(t).toLocaleString('en-US', range === '1w'
       ? { weekday: 'short', hour: 'numeric', minute: '2-digit' } : { hour: 'numeric', minute: '2-digit' });
-    drawChart($('pcPlot'), { pts, color: chg >= 0 ? 'var(--green)' : 'var(--red)', base: first, height: 74, fmtT });
+    // 1D spans the whole trading day like Robinhood (line stops partway until the close); extended hours drawn fainter
+    const open = etToday(9, 30), close = etToday(16, 0), lastT = pts[pts.length - 1].t;
+    const tEnd = range === '1d' && lastT >= pts[0].t ? (lastT < close ? close : etToday(20, 0)) : null;
+    rhChart($('pcPlot'), { pts, base: range === '1d' ? first : null, color, height: 80, fmtT, onScrub: setLabel,
+      tEnd: tEnd && tEnd > lastT && tEnd - lastT < 18 * 3600e3 ? tEnd : null, regular: range === '1d' ? [open, close] : null });
   } catch (e) { $('pcChg').textContent = 'Chart unavailable'; }
   finally { pcBusy = false; }
 }

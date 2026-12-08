@@ -416,6 +416,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .pc-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
 .pc-chg { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pc-chg .muted { font-weight: 600; }
-.pc-seg button { padding: 2px 9px; font-size: 10.5px; }
-.pc-plot { position: relative; height: 74px; }
-.pc-plot .chart-empty { height: 74px; display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--muted); }
+.pc-seg { background: none; padding: 0; gap: 2px; }
+.pc-seg button { padding: 3px 7px 4px; font-size: 11px; font-weight: 700; letter-spacing: .3px; border-radius: 0; background: none !important;
+  color: var(--muted); border-bottom: 2px solid transparent; }
+.pc-seg button.on { color: var(--rh, #00c805); border-bottom-color: var(--rh, #00c805); }
+.pc-v { color: var(--text); font-weight: 700; }
+.pc-plot { position: relative; height: 80px; touch-action: none; }
+.rh-svg { display: block; cursor: crosshair; overflow: visible; }
+.rh-t { font-size: 9.5px; font-weight: 600; fill: var(--muted); }
+.rh-pulse { transform-box: fill-box; transform-origin: center; animation: rhPulse 1.6s ease-out infinite; }
+@keyframes rhPulse { 0% { transform: scale(1); opacity: .55; } 100% { transform: scale(3.4); opacity: 0; } }
+.pc-plot .chart-empty { height: 80px; display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--muted); }

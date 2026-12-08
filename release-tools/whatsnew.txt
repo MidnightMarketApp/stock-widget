@@ -1,3 +1,4 @@
-- New live portfolio chart on the main screen, right under the view buttons: your total value for both accounts, with 1H, 1D and 1W
-- The chart updates live with every price refresh. Touch or hover it to see your portfolio value at any moment
-- Turn it off anytime in Settings, Show portfolio chart
+- The portfolio chart now has the Robinhood look: a clean line, dotted line at yesterday's close, and a live pulsing dot
+- 1D spans the whole trading day, with pre-market and after-hours drawn lighter
+- Drag across the chart to see your value at any moment; the rest of the line fades while you scrub
+- The chart now shows only on the main list, not on Allocation, History, Overnight or Watchlist
