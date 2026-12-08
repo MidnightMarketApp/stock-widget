@@ -984,6 +984,9 @@ async function openEditor(tab) {
   $('alpMsg').textContent = store.hasAlpaca ? (overnightError ? '⚠ ' + overnightError : 'Connected') : 'Not set up';
   markTheme(store.theme);
   renderAlertLists();
+  $('discCode').value = ''; $('discMsg').textContent = ''; $('botMsg').textContent = '';
+  renderDiscord();
+  renderBot();
 }
 
 function validate(list, watch) {
@@ -1124,6 +1127,66 @@ $('alpSave').onclick = async () => {
     msg.textContent = '⚠ ' + (e.message || e);
   }
 };
+// ---------- Discord: link this widget, and host the bot (desktop) ----------
+function renderDiscord() {
+  $('discState').innerHTML = store.discordLinked
+    ? '<span class="up">● Linked.</span> Your stock list is shared with the Midnight Market Discord.'
+    : 'Not linked.';
+  $('discUnlink').hidden = !store.discordLinked;
+}
+$('discLink').onclick = async () => {
+  const msg = $('discMsg'); msg.className = 'alp-msg'; msg.textContent = 'Linking…';
+  const r = await api.discordLink($('discCode').value.trim());
+  if (!r || !r.ok) { msg.textContent = '⚠ ' + ((r && r.error) || 'Couldn\'t link'); return; }
+  store = r.store; $('discCode').value = '';
+  msg.className = 'alp-msg ok'; msg.textContent = `Linked ✓ ${r.count} stocks shared`;
+  renderDiscord();
+};
+$('discUnlink').onclick = async () => {
+  store = await api.discordUnlink();
+  $('discMsg').className = 'alp-msg'; $('discMsg').textContent = 'Unlinked';
+  renderDiscord();
+};
+
+function botStatusHtml(st) {
+  if (!st) return '';
+  const label = { off: 'Off', 'needs token': 'Paste the bot token to start', starting: 'Starting…', joining: 'Connecting to your server…',
+    waiting: 'Online, but not in a server yet', online: 'Online', reconnecting: 'Reconnecting…', error: 'Problem', stopped: 'Stopped' }[st.state] || st.state;
+  const color = st.state === 'online' ? 'up' : st.state === 'error' ? 'down' : '';
+  let h = `<span class="${color}">● ${esc(label)}</span>` + (st.user ? ` as <b>${esc(st.user)}</b>` : '') + (st.guild ? ` in <b>${esc(st.guild)}</b>` : '');
+  if (st.error) h += `<br>⚠ ${esc(st.error)}`;
+  if (st.invite && st.state !== 'online') h += `<br>Add it to your server: <a href="${esc(st.invite)}" target="_blank">invite link</a>`;
+  const src = st.sources || {};
+  if (Object.keys(src).length) h += `<br>News: ${esc(src.news || '…')} · SEC: ${esc(src.sec || '…')} · X: ${esc(src.x || 'off')}`;
+  if (st.lastPost) h += `<br>Last post ${new Date(st.lastPost).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  return h;
+}
+async function renderBot() {
+  if (!api.botStatus) return;
+  $('botOn').checked = !!store.botEnabled;
+  $('botToken').placeholder = store.botHasToken ? 'Bot token (saved)' : 'Bot token';
+  $('xBearer').placeholder = store.botHasX ? 'X API bearer token (saved)' : 'X API bearer token (optional)';
+  $('xClear').hidden = !store.botHasX;
+  $('xAccounts').value = (store.xAccounts || []).join(', ');
+  $('xCap').value = store.xDailyCap || 200;
+  $('botStatus').innerHTML = botStatusHtml(await api.botStatus());
+}
+$('botSave').onclick = async () => {
+  const msg = $('botMsg'); msg.className = 'alp-msg'; msg.textContent = 'Starting…';
+  store = await api.setBot({
+    enabled: $('botOn').checked,
+    token: $('botToken').value.trim() || undefined,
+    xBearer: $('xBearer').value.trim() || undefined,
+    xAccounts: $('xAccounts').value.split(/[\s,]+/).filter(Boolean),
+    xDailyCap: +$('xCap').value || 200
+  });
+  $('botToken').value = ''; $('xBearer').value = '';
+  msg.className = 'alp-msg ok'; msg.textContent = store.botEnabled ? 'Saved' : 'Saved (bot off)';
+  renderBot();
+};
+$('xClear').onclick = async () => { store = await api.setBot({ enabled: store.botEnabled, clearX: true }); renderBot(); };
+api.on('ui:bot', (st) => { if (overlay === 'edit') $('botStatus').innerHTML = botStatusHtml(st); });
+
 $('alpRemove').onclick = async () => {
   store = await api.setAlpaca('', '');
   $('alpId').value = ''; $('alpSecret').value = ''; $('alpSecret').placeholder = 'Secret Key';

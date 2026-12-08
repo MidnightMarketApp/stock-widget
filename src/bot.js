@@ -1,0 +1,469 @@
+// Midnight Market Discord bot. Runs inside Midnight Market on the host PC (main process).
+// News sources: Alpaca/Benzinga news stream, SEC EDGAR filings, X recent search (optional, capped).
+const WSLite = require('./ws-lite');
+const crypto = require('crypto');
+
+const API = 'https://discord.com/api/v10';
+const INTENTS = 1 | 2 | 512 | 32768;   // GUILDS, GUILD_MEMBERS, GUILD_MESSAGES, MESSAGE_CONTENT
+const UA = 'MidnightMarket/1.0 (XXgamerman46XX@users.noreply.github.com)';
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const TICKER = /^[A-Z][A-Z0-9.\-]{0,9}$/;
+const COLORS = { green: 0x30d158, red: 0xff453a, purple: 0xbf8cff, blue: 0x0a84ff, gold: 0xffd60a, grey: 0x8e8e93 };
+
+function createBot(opts) {
+  // opts: { token, getAlpaca(): {id,secret}|null, xBearer, xAccounts:[], xDailyCap, getOwnTickers(): [],
+  //         state: persistent object, save(), log(), onStatus(status) }
+  const st = opts.state;
+  st.subs = st.subs || {};            // userId -> { manual: [], auto: [] }
+  st.links = st.links || {};          // userId -> token (for widget link codes)
+  st.secSeen = st.secSeen || {};      // cik -> [accession ids]
+  st.newsSeen = st.newsSeen || [];
+  st.x = st.x || { sinceId: null, day: null, count: 0 };
+  st.channels = st.channels || {};
+
+  let ws = null, hbTimer = null, seq = null, sessionId = null, resumeUrl = null, stopped = false;
+  let appId = null, botUser = null, guild = null, roles = new Map();   // name -> role
+  const status = { state: 'starting', user: null, guild: null, error: null, lastPost: null, sources: {} };
+  const setStatus = (p) => { Object.assign(status, p); opts.onStatus && opts.onStatus({ ...status }); };
+  const log = (...a) => opts.log && opts.log('[bot]', ...a);
+
+  // ---------- REST ----------
+  async function api(method, path, body, reason) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const r = await fetch(API + path, {
+        method,
+        headers: { Authorization: 'Bot ' + opts.token, 'Content-Type': 'application/json', 'User-Agent': 'DiscordBot (midnight-market, 1.0)',
+          ...(reason ? { 'X-Audit-Log-Reason': encodeURIComponent(reason) } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+      if (r.status === 429) { const j = await r.json().catch(() => ({})); await sleep(((j.retry_after || 1) * 1000) + 100); continue; }
+      if (r.status === 204) return null;
+      const text = await r.text();
+      let j = null; try { j = text ? JSON.parse(text) : null; } catch {}
+      if (!r.ok) { const e = new Error(`Discord ${method} ${path} → ${r.status} ${(j && j.message) || text.slice(0, 120)}`); e.status = r.status; throw e; }
+      return j;
+    }
+    throw new Error('Discord rate limit');
+  }
+
+  // ---------- subscriptions ----------
+  const followed = () => {
+    const s = new Set();
+    for (const u of Object.values(st.subs)) for (const t of [...(u.manual || []), ...(u.auto || [])]) s.add(t);
+    return s;
+  };
+  const userTickers = (uid) => { const u = st.subs[uid] || {}; return [...new Set([...(u.manual || []), ...(u.auto || [])])].sort(); };
+  const cleanList = (s) => [...new Set(String(s || '').toUpperCase().replace(/\$/g, '').split(/[\s,]+/).filter(t => TICKER.test(t)))];
+
+  async function ensureRole(name, extra = {}) {
+    if (roles.has(name)) return roles.get(name);
+    const r = await api('POST', `/guilds/${guild.id}/roles`, { name, mentionable: true, ...extra }, 'Midnight Market setup');
+    roles.set(name, r);
+    return r;
+  }
+  async function setUserTickers(uid, before, after) {
+    const add = after.filter(t => !before.includes(t)), remove = before.filter(t => !after.includes(t));
+    for (const t of add) { const r = await ensureRole('$' + t, { color: 0x5865f2 }); await api('PUT', `/guilds/${guild.id}/members/${uid}/roles/${r.id}`).catch(e => log(e.message)); }
+    for (const t of remove) { const r = roles.get('$' + t); if (r) await api('DELETE', `/guilds/${guild.id}/members/${uid}/roles/${r.id}`).catch(e => log(e.message)); }
+  }
+  async function follow(uid, tickers, kind = 'manual') {
+    const before = userTickers(uid);
+    const u = st.subs[uid] = st.subs[uid] || { manual: [], auto: [] };
+    if (kind === 'auto') u.auto = tickers.slice();
+    else u.manual = [...new Set([...(u.manual || []), ...tickers])];
+    const after = userTickers(uid);
+    opts.save();
+    await setUserTickers(uid, before, after);
+    return after;
+  }
+  async function unfollow(uid, tickers) {
+    const before = userTickers(uid);
+    const u = st.subs[uid] = st.subs[uid] || { manual: [], auto: [] };
+    u.manual = (u.manual || []).filter(t => !tickers.includes(t));
+    u.auto = (u.auto || []).filter(t => !tickers.includes(t));   // stays off until their widget sends it again
+    const after = userTickers(uid);
+    opts.save();
+    await setUserTickers(uid, before, after);
+    return after;
+  }
+  async function setManual(uid, tickers) {
+    const before = userTickers(uid);
+    const u = st.subs[uid] = st.subs[uid] || { manual: [], auto: [] };
+    u.manual = tickers.slice();
+    const after = userTickers(uid);
+    opts.save();
+    await setUserTickers(uid, before, after);
+    return after;
+  }
+  const mentionFor = (tickers) => {
+    const ids = tickers.map(t => roles.get('$' + t)).filter(Boolean).map(r => r.id);
+    return { content: ids.map(id => `<@&${id}>`).join(' '), allowed_mentions: { roles: ids } };
+  };
+
+  // ---------- setup (roles, channels) ----------
+  async function setup(g) {
+    guild = { id: g.id, name: g.name, owner: g.owner_id };
+    roles = new Map((g.roles || []).map(r => [r.name, r]));
+    const chans = await api('GET', `/guilds/${guild.id}/channels`);
+    const byName = (n, type = 0) => chans.find(c => c.name === n && c.type === type);
+
+    const owner = await ensureRole('Owner', { color: COLORS.gold, hoist: true, mentionable: false });
+    const friends = await ensureRole('Friends', { color: COLORS.blue, hoist: true, mentionable: false });
+    await api('PUT', `/guilds/${guild.id}/members/${guild.owner}/roles/${owner.id}`).catch(e => log(e.message));
+
+    const everyone = guild.id;   // @everyone role id equals the guild id
+    let cat = byName('📈 STOCK NEWS', 4);
+    if (!cat) cat = await api('POST', `/guilds/${guild.id}/channels`, { name: '📈 STOCK NEWS', type: 4 });
+    let news = byName('stock-news');
+    if (!news) news = await api('POST', `/guilds/${guild.id}/channels`, {
+      name: 'stock-news', type: 0, parent_id: cat.id,
+      topic: 'Live news, SEC filings and X posts for the stocks you follow. Use /stocks to pick yours.',
+      permission_overwrites: [
+        { id: everyone, type: 0, deny: String(2048n | 274877906944n) },                       // members read only
+        { id: botUser.id, type: 1, allow: String(1024n | 2048n | 16384n | 65536n | 131072n) }  // bot: view, send, embed, history, mention
+      ]
+    });
+    let cmds = byName('pick-your-stocks');
+    if (!cmds) {
+      cmds = await api('POST', `/guilds/${guild.id}/channels`, { name: 'pick-your-stocks', type: 0, parent_id: cat.id,
+        topic: 'Use /stocks to pick from a list, /follow NVDA AAPL to add, /mystocks to see yours, /link to auto-sign-up from your widget.' });
+      await api('POST', `/channels/${cmds.id}/messages`, { content:
+        '**Pick the stocks you want news for**\n' +
+        '• `/stocks` pick from a list\n• `/follow NVDA AAPL` add any tickers\n• `/unfollow TSLA` stop one\n• `/mystocks` see what you follow\n' +
+        '• `/news NVDA` latest headlines\n• `/link` sign up automatically for the stocks in your Midnight Market widget (shares only the tickers, never amounts)\n\n' +
+        'You\'ll get pinged in #stock-news when something breaks for your stocks.' });
+    }
+    let sync = byName('widget-sync');
+    if (!sync) sync = await api('POST', `/guilds/${guild.id}/channels`, { name: 'widget-sync', type: 0, parent_id: cat.id,
+      topic: 'Used by the bot to receive ticker lists from linked widgets. Hidden.',
+      permission_overwrites: [{ id: everyone, type: 0, deny: String(1024n) }, { id: botUser.id, type: 1, allow: String(1024n | 2048n | 8192n | 536870912n | 65536n) }] });
+    st.channels = { news: news.id, cmds: cmds.id, sync: sync.id, friends: friends.id };
+    // give Friends to everyone already here (except bots and the owner)
+    try {
+      const members = await api('GET', `/guilds/${guild.id}/members?limit=1000`);
+      for (const m of members) {
+        if (m.user.bot || m.user.id === guild.owner || (m.roles || []).includes(friends.id)) continue;
+        await api('PUT', `/guilds/${guild.id}/members/${m.user.id}/roles/${friends.id}`).catch(e => log(e.message));
+      }
+    } catch (e) { log('members', e.message); }
+    if (!st.syncWebhook) {
+      const wh = await api('POST', `/channels/${sync.id}/webhooks`, { name: 'Midnight Market widget sync' });
+      st.syncWebhook = `https://discord.com/api/webhooks/${wh.id}/${wh.token}`;
+    }
+    opts.save();
+
+    // slash commands for this server
+    const tick = { type: 3, name: 'tickers', description: 'One or more tickers, like NVDA AAPL', required: true };
+    await api('PUT', `/applications/${appId}/guilds/${guild.id}/commands`, [
+      { name: 'stocks', description: 'Pick the stocks you want news for from a list' },
+      { name: 'follow', description: 'Get news for these stocks', options: [tick] },
+      { name: 'unfollow', description: 'Stop getting news for these stocks', options: [tick] },
+      { name: 'mystocks', description: 'See the stocks you follow' },
+      { name: 'news', description: 'Latest headlines for a stock', options: [{ type: 3, name: 'ticker', description: 'Ticker, like NVDA', required: true }] },
+      { name: 'link', description: 'Auto-follow the stocks in your Midnight Market widget' },
+      { name: 'unlink', description: 'Stop auto-following from your widget' }
+    ]);
+    setStatus({ state: 'online', guild: guild.name, error: null });
+    log('ready in', guild.name);
+    syncOwner();
+  }
+
+  // the host's own widget: owner auto-follows their holdings, no link code needed
+  async function syncOwner() {
+    if (!guild) return;
+    try {
+      const t = cleanList((opts.getOwnTickers() || []).join(' '));
+      const cur = (st.subs[guild.owner] || {}).auto || [];
+      if (t.join() !== [...cur].sort().join()) await follow(guild.owner, t.sort(), 'auto');
+    } catch (e) { log('owner sync', e.message); }
+  }
+
+  // ---------- interactions ----------
+  const reply = (i, data, type = 4) => api('POST', `/interactions/${i.id}/${i.token}/callback`, { type, data: { flags: 64, ...data } });
+  const list = (t) => t.length ? t.map(x => '`' + x + '`').join(' ') : '_none yet_';
+
+  async function onInteraction(i) {
+    const uid = (i.member && i.member.user && i.member.user.id) || (i.user && i.user.id);
+    try {
+      if (i.type === 2) {
+        const name = i.data.name;
+        const opt = (n) => ((i.data.options || []).find(o => o.name === n) || {}).value;
+        if (name === 'follow') {
+          const t = cleanList(opt('tickers'));
+          if (!t.length) return reply(i, { content: 'Give me at least one ticker, like `/follow NVDA`.' });
+          const now = await follow(uid, t);
+          return reply(i, { content: `✅ Following ${list(t)}. You now follow: ${list(now)}` });
+        }
+        if (name === 'unfollow') {
+          const t = cleanList(opt('tickers'));
+          const now = await unfollow(uid, t);
+          return reply(i, { content: `Stopped ${list(t)}. You now follow: ${list(now)}` });
+        }
+        if (name === 'mystocks') {
+          const u = st.subs[uid] || {};
+          return reply(i, { content: `**You follow:** ${list(userTickers(uid))}` + ((u.auto || []).length ? `\nFrom your widget: ${list(u.auto)}` : '') });
+        }
+        if (name === 'stocks') {
+          const mine = userTickers(uid);
+          const pool = [...new Set([...mine, ...followed(), ...(opts.getOwnTickers() || [])])].filter(t => TICKER.test(t)).sort().slice(0, 25);
+          if (!pool.length) return reply(i, { content: 'No stocks in the list yet. Add any with `/follow NVDA AAPL`.' });
+          return reply(i, {
+            content: 'Pick the stocks you want news for (stocks from your linked widget stay on):',
+            components: [{ type: 1, components: [{ type: 3, custom_id: 'pick', min_values: 0, max_values: pool.length,
+              options: pool.map(t => ({ label: '$' + t, value: t, default: mine.includes(t) })) }] }]
+          });
+        }
+        if (name === 'news') {
+          const t = cleanList(opt('ticker'))[0];
+          const items = t ? await alpacaNews(t, 5) : [];
+          return reply(i, { content: items.length ? `**Latest on $${t}**\n` + items.map(n => `• [${n.headline}](${n.url})`).join('\n') : `No recent news found for ${t || 'that ticker'}.` });
+        }
+        if (name === 'link') {
+          const token = crypto.randomBytes(12).toString('hex');
+          st.links[uid] = token; opts.save();
+          const code = 'MM1-' + Buffer.from(JSON.stringify({ w: st.syncWebhook, u: uid, t: token })).toString('base64url');
+          return reply(i, { content: '**Link your Midnight Market widget**\nIn the widget, open Edit Holdings → Discord, paste this code and press Link:\n```' + code + '```\nOnly your tickers are shared, never shares or dollar amounts. Keep this code private. `/unlink` turns it off.' });
+        }
+        if (name === 'unlink') {
+          delete st.links[uid];
+          await follow(uid, [], 'auto');
+          return reply(i, { content: 'Unlinked. Your widget no longer signs you up automatically. Stocks you picked yourself are still followed.' });
+        }
+      }
+      if (i.type === 3 && i.data.custom_id === 'pick') {
+        const chosen = cleanList((i.data.values || []).join(' '));
+        const shown = ((i.message && i.message.components && i.message.components[0].components[0].options) || []).map(o => o.value);
+        const u = st.subs[uid] || { manual: [], auto: [] };
+        const manual = [...new Set([...(u.manual || []).filter(t => !shown.includes(t)), ...chosen])];
+        const now = await setManual(uid, manual);
+        return api('POST', `/interactions/${i.id}/${i.token}/callback`, { type: 7, data: { content: `✅ Saved. You follow: ${list(now)}`, components: [] } });
+      }
+    } catch (e) {
+      log('interaction', e.message);
+      try { await reply(i, { content: '⚠ Something went wrong: ' + e.message.slice(0, 180) }); } catch {}
+    }
+  }
+
+  // widget link codes post here: {"mm":1,"u":..,"t":..,"tickers":[..]}
+  async function onSyncMessage(m) {
+    if (m.channel_id !== st.channels.sync || !m.webhook_id) return;
+    try {
+      const j = JSON.parse(m.content || '{}');
+      if (j.mm === 1 && j.u && st.links[j.u] && st.links[j.u] === j.t) {
+        const t = cleanList((j.tickers || []).join(' ')).slice(0, 200).sort();
+        await follow(j.u, t, 'auto');
+        log('synced', t.length, 'tickers for', j.u);
+      }
+    } catch (e) { log('sync', e.message); }
+    api('DELETE', `/channels/${m.channel_id}/messages/${m.id}`).catch(() => {});
+  }
+
+  async function onMemberAdd(m) {
+    if (st.channels.friends && m.user && !m.user.bot) api('PUT', `/guilds/${m.guild_id}/members/${m.user.id}/roles/${st.channels.friends}`).catch(e => log(e.message));
+  }
+
+  // ---------- posting ----------
+  async function post(tickers, embed) {
+    if (!st.channels.news) return;
+    const m = mentionFor(tickers);
+    await api('POST', `/channels/${st.channels.news}/messages`, { ...m, embeds: [embed] });
+    status.lastPost = Date.now();
+    setStatus({});
+  }
+
+  // ---------- source 1: Alpaca / Benzinga real-time news ----------
+  let newsWs = null;
+  function startNews() {
+    const a = opts.getAlpaca();
+    if (!a || stopped) { status.sources.news = a ? 'stopped' : 'needs Alpaca keys'; return; }
+    newsWs = new WSLite('wss://stream.data.alpaca.markets/v1beta1/news');
+    newsWs.on('open', () => newsWs.send(JSON.stringify({ action: 'auth', key: a.id, secret: a.secret })));
+    newsWs.on('message', (txt) => {
+      let arr; try { arr = JSON.parse(txt); } catch { return; }
+      for (const msg of arr) {
+        if (msg.T === 'success' && msg.msg === 'authenticated') { newsWs.send(JSON.stringify({ action: 'subscribe', news: ['*'] })); status.sources.news = 'live'; setStatus({}); }
+        if (msg.T === 'error') { status.sources.news = 'error: ' + msg.msg; setStatus({}); }
+        if (msg.T === 'n') onNews(msg);
+      }
+    });
+    newsWs.on('close', () => { status.sources.news = 'reconnecting'; if (!stopped) setTimeout(startNews, 5000); });
+    newsWs.on('error', (e) => log('news ws', e.message));
+  }
+  function onNews(n) {
+    if (st.newsSeen.includes(n.id)) return;
+    st.newsSeen.push(n.id); if (st.newsSeen.length > 500) st.newsSeen.splice(0, 100);
+    const f = followed();
+    const hit = (n.symbols || []).filter(s => f.has(s));
+    if (!hit.length) return;
+    post(hit, {
+      title: String(n.headline || 'News').slice(0, 250), url: n.url || undefined,
+      description: String(n.summary || '').replace(/<[^>]+>/g, '').slice(0, 350) || undefined,
+      color: COLORS.blue, author: { name: '📰 ' + (n.source || 'Benzinga') },
+      fields: [{ name: 'Stocks', value: hit.map(t => '$' + t).join(' '), inline: true }],
+      timestamp: n.created_at || new Date().toISOString()
+    }).catch(e => log('post news', e.message));
+  }
+  async function alpacaNews(ticker, limit) {
+    const a = opts.getAlpaca(); if (!a) return [];
+    const r = await fetch(`https://data.alpaca.markets/v1beta1/news?symbols=${encodeURIComponent(ticker)}&limit=${limit}`,
+      { headers: { 'APCA-API-KEY-ID': a.id, 'APCA-API-SECRET-KEY': a.secret } });
+    if (!r.ok) return [];
+    return ((await r.json()).news || []);
+  }
+
+  // ---------- source 2: SEC EDGAR filings ----------
+  let cikMap = null, cikAt = 0;
+  async function loadCiks() {
+    if (cikMap && Date.now() - cikAt < 864e5) return cikMap;
+    const r = await fetch('https://www.sec.gov/files/company_tickers.json', { headers: { 'User-Agent': UA } });
+    if (!r.ok) throw new Error('SEC ' + r.status);
+    const j = await r.json();
+    cikMap = {}; for (const v of Object.values(j)) cikMap[v.ticker.toUpperCase()] = String(v.cik_str).padStart(10, '0');
+    cikAt = Date.now();
+    return cikMap;
+  }
+  const FORM_LABEL = { '8-K': 'Major company event', '10-Q': 'Quarterly report', '10-K': 'Annual report', '4': 'Insider buy/sell',
+    'S-1': 'IPO / share registration', 'SC 13D': 'Large stake (activist)', 'SC 13G': 'Large stake', '6-K': 'Foreign issuer report', 'DEF 14A': 'Proxy statement' };
+  async function pollSec() {
+    if (stopped) return;
+    try {
+      const map = await loadCiks();
+      for (const t of followed()) {
+        const cik = map[t]; if (!cik) continue;
+        const r = await fetch(`https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${cik}&type=&dateb=&owner=include&count=10&output=atom`, { headers: { 'User-Agent': UA } });
+        if (!r.ok) { await sleep(400); continue; }
+        const xml = await r.text();
+        const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(m => {
+          const e = m[1], g = (re) => (e.match(re) || [])[1];
+          return { id: g(/<id>([^<]+)<\/id>/), form: g(/<category[^>]*term="([^"]+)"/), title: g(/<title>([^<]+)<\/title>/), link: g(/<link[^>]*href="([^"]+)"/), updated: g(/<updated>([^<]+)<\/updated>/) };
+        }).filter(e => e.id);
+        const seen = st.secSeen[cik];
+        if (!seen) { st.secSeen[cik] = entries.map(e => e.id); opts.save(); await sleep(150); continue; }   // first look: just remember
+        for (const e of entries.reverse()) {
+          if (seen.includes(e.id)) continue;
+          seen.push(e.id); if (seen.length > 60) seen.splice(0, 20);
+          opts.save();
+          await post([t], { title: `$${t} filed a ${e.form}: ${FORM_LABEL[e.form] || 'SEC filing'}`, url: e.link,
+            description: (e.title || '').replace(/&amp;/g, '&').slice(0, 200), color: COLORS.gold, author: { name: '🏛 SEC filing' }, timestamp: e.updated });
+        }
+        await sleep(150);
+      }
+      status.sources.sec = 'live'; setStatus({});
+    } catch (e) { status.sources.sec = 'error: ' + e.message; log('sec', e.message); }
+    if (!stopped) setTimeout(pollSec, 60000);
+  }
+
+  // ---------- source 3: X (pay-per-use; only followed tickers from chosen accounts, daily cap) ----------
+  async function pollX() {
+    if (stopped) return;
+    const accounts = (opts.xAccounts || []).map(a => a.replace(/^@/, '').trim()).filter(a => /^\w{1,15}$/.test(a));
+    if (!opts.xBearer || !accounts.length) { status.sources.x = opts.xBearer ? 'no accounts set' : 'off'; setTimeout(pollX, 60000); return; }
+    const today = new Date().toISOString().slice(0, 10);
+    if (st.x.day !== today) { st.x.day = today; st.x.count = 0; }
+    const cap = +opts.xDailyCap || 200;
+    if (st.x.count >= cap) { status.sources.x = `paused (daily cap ${cap} reached)`; setTimeout(pollX, 60000); return; }
+    try {
+      const tickers = [...followed()];
+      if (tickers.length) {
+        const from = '(' + accounts.map(a => 'from:' + a).join(' OR ') + ')';
+        // split cashtags into queries that fit X's length limit
+        const groups = []; let cur = [];
+        for (const t of tickers) { const q = `${from} (${[...cur, t].map(x => '$' + x).join(' OR ')}) -is:retweet`; if (q.length > 480 && cur.length) { groups.push(cur); cur = [t]; } else cur.push(t); }
+        if (cur.length) groups.push(cur);
+        st.x.sinceIds = st.x.sinceIds || {};
+        for (const g of groups) {
+          const key = g.join(',');
+          const q = `${from} (${g.map(x => '$' + x).join(' OR ')}) -is:retweet`;
+          const since = st.x.sinceIds[key];
+          const params = new URLSearchParams({ query: q, max_results: since ? '25' : '10', 'tweet.fields': 'created_at,author_id', expansions: 'author_id', 'user.fields': 'username,name' });
+          if (since) params.set('since_id', since);
+          const r = await fetch('https://api.x.com/2/tweets/search/recent?' + params, { headers: { Authorization: 'Bearer ' + opts.xBearer } });
+          if (r.status === 401 || r.status === 403) throw new Error('X rejected the token');
+          if (r.status === 429) break;
+          const j = await r.json();
+          const posts = j.data || [];
+          st.x.count += posts.length;
+          if (posts.length) st.x.sinceIds[key] = posts[0].id;
+          opts.save();
+          if (!since) continue;   // first run: just set the starting point
+          const users = Object.fromEntries(((j.includes || {}).users || []).map(u => [u.id, u]));
+          st.x.seen = st.x.seen || [];
+          for (const p of posts.reverse()) {
+            if (st.x.seen.includes(p.id)) continue;
+            st.x.seen.push(p.id); if (st.x.seen.length > 300) st.x.seen.splice(0, 100);
+            const hit = g.filter(t => new RegExp('\\$' + t.replace('.', '\\.') + '\\b', 'i').test(p.text));
+            const u = users[p.author_id] || {};
+            await post(hit.length ? hit : g, { author: { name: `𝕏 ${u.name || ''} @${u.username || ''}` }, description: p.text.slice(0, 900),
+              url: `https://x.com/${u.username || 'i'}/status/${p.id}`, color: 0x111111, timestamp: p.created_at });
+          }
+        }
+      }
+      status.sources.x = `live (${st.x.count}/${cap} today)`;
+    } catch (e) { status.sources.x = 'error: ' + e.message; log('x', e.message); }
+    setStatus({});
+    if (!stopped) setTimeout(pollX, 60000);
+  }
+
+  // ---------- gateway ----------
+  function connect() {
+    if (stopped) return;
+    const url = (resumeUrl || 'wss://gateway.discord.gg') + '/?v=10&encoding=json';
+    ws = new WSLite(url);
+    ws.on('message', (txt) => {
+      let p; try { p = JSON.parse(txt); } catch { return; }
+      if (p.s != null) seq = p.s;
+      if (p.op === 10) {
+        clearInterval(hbTimer);
+        hbTimer = setInterval(() => ws.send(JSON.stringify({ op: 1, d: seq })), p.d.heartbeat_interval);
+        if (sessionId && resumeUrl) ws.send(JSON.stringify({ op: 6, d: { token: opts.token, session_id: sessionId, seq } }));
+        else ws.send(JSON.stringify({ op: 2, d: { token: opts.token, intents: INTENTS, properties: { os: 'windows', browser: 'midnight-market', device: 'midnight-market' } } }));
+      } else if (p.op === 7) { ws.close(4000); }
+      else if (p.op === 9) { sessionId = null; resumeUrl = null; setTimeout(() => ws.close(4000), 2000); }
+      else if (p.op === 0) dispatch(p.t, p.d);
+    });
+    ws.on('close', (code) => {
+      clearInterval(hbTimer);
+      if (stopped) return;
+      if ([4004, 4010, 4011, 4012, 4013, 4014].includes(code)) {
+        const why = { 4004: 'Bot token is wrong. Reset it in the Discord Developer Portal and paste the new one.', 4014: 'Turn on "Server Members Intent" and "Message Content Intent" for the bot in the Discord Developer Portal.' }[code] || ('Discord closed the connection (' + code + ')');
+        setStatus({ state: 'error', error: why });
+        return;
+      }
+      setStatus({ state: 'reconnecting' });
+      setTimeout(connect, 3000);
+    });
+    ws.on('error', (e) => log('gateway', e.message));
+  }
+
+  function dispatch(t, d) {
+    if (t === 'READY') {
+      sessionId = d.session_id; resumeUrl = d.resume_gateway_url; botUser = d.user; appId = d.application.id;
+      st.appId = appId; opts.save();
+      setStatus({ user: d.user.username, userId: appId, state: d.guilds.length ? 'joining' : 'waiting' });
+      if (!d.guilds.length) setStatus({ state: 'waiting', error: 'The bot isn\'t in a server yet. Use the invite link to add it to Midnight Market.' });
+    } else if (t === 'GUILD_CREATE') {
+      if (!guild) setup(d).catch(e => { setStatus({ state: 'error', error: 'Setup failed: ' + e.message + (e.status === 403 ? ' (give the bot the permissions in the invite link)' : '') }); log(e.message); });
+    } else if (t === 'INTERACTION_CREATE') onInteraction(d);
+    else if (t === 'MESSAGE_CREATE') onSyncMessage(d);
+    else if (t === 'GUILD_MEMBER_ADD') onMemberAdd(d);
+  }
+
+  connect();
+  startNews();
+  setTimeout(pollSec, 20000);
+  setTimeout(pollX, 30000);
+  const ownerTimer = setInterval(syncOwner, 10 * 60 * 1000);
+
+  return {
+    status: () => ({ ...status }),
+    syncOwner,
+    update(o) { Object.assign(opts, o); },
+    stop() {
+      stopped = true; clearInterval(hbTimer); clearInterval(ownerTimer);
+      try { ws && ws.close(1000); } catch {} try { newsWs && newsWs.close(1000); } catch {}
+      setStatus({ state: 'stopped' });
+    }
+  };
+}
+
+module.exports = { createBot };

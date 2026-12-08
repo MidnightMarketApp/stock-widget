@@ -134,6 +134,27 @@
           <div class="set-h">Price alerts</div>
           <div id="edAlerts" class="ed-alerts"></div>
 
+          <div class="set-h">Discord</div>
+          <div class="alp">
+            <div id="discState" class="alp-help"></div>
+            <input id="discCode" placeholder="Paste your /link code from Discord" autocomplete="off" spellcheck="false">
+            <div class="alp-row"><button id="discLink" class="pill-btn">Link</button><button id="discUnlink" class="link-btn sm">Unlink</button><span id="discMsg" class="alp-msg"></span></div>
+            <p class="alp-help">Type /link in the Midnight Market Discord to get your code. Linking signs you up for news on the stocks you hold. Only the tickers are shared, never shares or dollar amounts.</p>
+          </div>
+
+          <div class="desk-only">
+            <div class="set-h">Discord bot (runs on this PC)</div>
+            <div class="alp">
+              <label class="set-row">Run the Midnight Market bot <input type="checkbox" id="botOn"></label>
+              <input id="botToken" type="password" placeholder="Bot token" autocomplete="off" spellcheck="false">
+              <input id="xBearer" type="password" placeholder="X API bearer token (optional)" autocomplete="off" spellcheck="false">
+              <input id="xAccounts" placeholder="X accounts to watch, like DeItaone, unusual_whales" autocomplete="off" spellcheck="false">
+              <label class="set-row">Max X posts per day (spending cap) <input id="xCap" type="number" min="10" max="5000" step="10" class="num-in"></label>
+              <div class="alp-row"><button id="botSave" class="pill-btn">Save &amp; Start</button><button id="xClear" class="link-btn sm">Remove X token</button><span id="botMsg" class="alp-msg"></span></div>
+              <div id="botStatus" class="alp-help"></div>
+            </div>
+          </div>
+
           <div class="set-h">Overnight prices (Alpaca)</div>
           <div class="alp">
             <input id="alpId" placeholder="API Key ID" autocomplete="off" spellcheck="false">

@@ -32,6 +32,10 @@ Stock details
 - Your average cost shown on the chart
 - Day range, 52-week range, volume, and your position in each account
 
+Discord
+- Link your widget to the Midnight Market Discord and get pinged when news breaks for your stocks
+- Pick stocks with /stocks or /follow, see headlines with /news
+
 Alerts and importing
 - Price alerts with Windows and iPhone notifications
 - Import your positions from a Fidelity CSV file

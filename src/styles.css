@@ -381,3 +381,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .n-px { color: var(--text); font-weight: 600; }
 .night-row b { font-weight: 700; }
 .vseg button[data-view=night].on { color: var(--ext); }
+
+/* Discord settings */
+.num-in { width: 80px; background: rgba(255,255,255,.07); border: 1px solid transparent; border-radius: 6px; color: var(--text); padding: 3px 6px; font: inherit; font-size: 12px; }
+.theme-oled .num-in { background: #141414; }
+#botStatus a, #discState a { color: var(--accent); }
+.bot-src { display: block; }

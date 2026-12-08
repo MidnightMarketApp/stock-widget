@@ -1,3 +1,3 @@
-- New Midnight Market Discord server for updates, help, and sharing setups: https://discord.gg/zEyVkxM3y
-- Releases are now built and published automatically, and new versions are announced in Discord
-- No changes to how the app works; existing installs update automatically and keep all of your holdings and settings
+- Discord integration: link your widget to the Midnight Market Discord with /link to get pinged about news on the stocks you hold (only tickers are shared, never shares or dollar amounts)
+- New Discord settings in Edit Holdings: paste your link code, or unlink anytime
+- For the server host: the Midnight Market bot can run inside the app, posting live Benzinga news, SEC filings and X posts for everyone's stocks

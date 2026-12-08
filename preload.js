@@ -8,6 +8,10 @@ contextBridge.exposeInMainWorld('widget', {
   fetchChart: (symbol, range) => ipcRenderer.invoke('chart:fetch', symbol, range),
   setAlpaca: (id, secret) => ipcRenderer.invoke('alpaca:set', { id, secret }),
   fetchOvernight: (symbols) => ipcRenderer.invoke('overnight:fetch', symbols),
+  setBot: (o) => ipcRenderer.invoke('bot:set', o),
+  botStatus: () => ipcRenderer.invoke('bot:status'),
+  discordLink: (code) => ipcRenderer.invoke('discord:link', code),
+  discordUnlink: () => ipcRenderer.invoke('discord:unlink'),
   notify: (title, body) => ipcRenderer.send('notify', { title, body }),
   setBounds: (b) => ipcRenderer.send('win:setBounds', b),
   getBounds: () => ipcRenderer.invoke('win:getBounds'),
@@ -16,7 +20,7 @@ contextBridge.exposeInMainWorld('widget', {
   hide: () => ipcRenderer.send('win:hide'),
   quit: () => ipcRenderer.send('app:quit'),
   on: (channel, fn) => {
-    const allowed = ['ui:edit', 'ui:refresh', 'ui:preset', 'ui:settings', 'ui:account', 'ui:toast', 'ui:imported'];
+    const allowed = ['ui:edit', 'ui:refresh', 'ui:preset', 'ui:settings', 'ui:account', 'ui:toast', 'ui:imported', 'ui:bot'];
     if (allowed.includes(channel)) ipcRenderer.on(channel, (_e, payload) => fn(payload));
   }
 });

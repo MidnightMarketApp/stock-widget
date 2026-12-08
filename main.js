@@ -35,7 +35,11 @@ const DEFAULTS = {
   history: [],             // [{ d: 'YYYY-MM-DD', t, i, r }] daily portfolio values
   view: 'list',            // list | alloc | hist
   autoImport: true,        // pick up Fidelity positions CSVs from Downloads
-  lastAutoImport: null
+  lastAutoImport: null,
+  botEnabled: false,       // host the Midnight Market Discord bot on this PC
+  xAccounts: [],
+  xDailyCap: 200,
+  discordShare: true
 };
 
 let win = null;
@@ -362,15 +366,106 @@ async function fetchOvernight(symbols) {
 }
 ipcMain.handle('overnight:fetch', (_e, symbols) => fetchOvernight(symbols));
 
+// ---------- encrypted secrets (Windows DPAPI via safeStorage) ----------
+function encSecret(v) {
+  const enc = safeStorage.isEncryptionAvailable();
+  return (enc ? 'e:' : 'p:') + (enc ? safeStorage.encryptString(v) : Buffer.from(v, 'utf8')).toString('base64');
+}
+function decSecret(v) {
+  if (!v) return null;
+  try {
+    const buf = Buffer.from(v.slice(2), 'base64');
+    return v.startsWith('e:') ? safeStorage.decryptString(buf) : buf.toString('utf8');
+  } catch { return null; }
+}
+
+// ---------- Discord bot (only on the PC that hosts it) ----------
+let bot = null, botStatus = { state: 'off' };
+const BOT_PERMS = (268435456n | 16n | 536870912n | 1024n | 2048n | 16384n | 65536n | 131072n | 8192n | 274877906944n).toString();
+function ownTickers() { return [...new Set(Object.values(data.accounts || {}).flat().map(h => String(h.symbol).toUpperCase()))]; }
+function startBot() {
+  if (bot) { try { bot.stop(); } catch {} bot = null; }
+  const token = decSecret(data.botTokenEnc);
+  if (!data.botEnabled || !token) { botStatus = { state: data.botEnabled ? 'needs token' : 'off' }; send('ui:bot', botStatus); return; }
+  data.botState = data.botState || {};
+  try {
+    bot = require('./src/bot.js').createBot({
+      token,
+      getAlpaca: () => alpacaCreds(),
+      xBearer: decSecret(data.xBearerEnc),
+      xAccounts: data.xAccounts || [],
+      xDailyCap: data.xDailyCap || 200,
+      getOwnTickers: ownTickers,
+      state: data.botState,
+      save,
+      log: (...a) => console.log(...a),
+      onStatus: (st) => { botStatus = st; send('ui:bot', st); }
+    });
+  } catch (e) { botStatus = { state: 'error', error: e.message }; send('ui:bot', botStatus); }
+}
+ipcMain.handle('bot:set', (_e, o) => {
+  o = o || {};
+  data.botEnabled = !!o.enabled;
+  if (o.token) data.botTokenEnc = encSecret(String(o.token).trim());
+  if (o.xBearer) data.xBearerEnc = encSecret(String(o.xBearer).trim());
+  if (o.clearX) delete data.xBearerEnc;
+  if (Array.isArray(o.xAccounts)) data.xAccounts = o.xAccounts.map(a => String(a).replace(/^@/, '').trim()).filter(a => /^\w{1,15}$/.test(a)).slice(0, 25);
+  if (o.xDailyCap) data.xDailyCap = Math.max(10, Math.min(5000, Math.round(+o.xDailyCap)));
+  save();
+  startBot();
+  return publicData();
+});
+ipcMain.handle('bot:status', () => {
+  const st = bot ? bot.status() : botStatus;
+  const appId = data.botState && data.botState.appId;
+  return { ...st, invite: st.userId || appId ? `https://discord.com/oauth2/authorize?client_id=${st.userId || appId}&scope=bot%20applications.commands&permissions=${BOT_PERMS}` : null };
+});
+
+// ---------- link this widget to the Midnight Market Discord (tickers only) ----------
+let lastSync = { key: null, at: 0 };
+async function syncDiscord(force) {
+  const link = data.discordLink;
+  if (!link || data.discordShare === false) return { ok: false };
+  const tickers = ownTickers().sort();
+  const key = tickers.join(',');
+  if (!force && key === lastSync.key && Date.now() - lastSync.at < 6 * 3600e3) return { ok: true, skipped: true };
+  const r = await fetch(link.w, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'Midnight Market widget', content: JSON.stringify({ mm: 1, u: link.u, t: link.t, tickers }) }) });
+  if (!r.ok) throw new Error('Discord said ' + r.status + (r.status === 404 ? ' (the link expired; run /link again)' : ''));
+  lastSync = { key, at: Date.now() };
+  return { ok: true, count: tickers.length };
+}
+ipcMain.handle('discord:link', async (_e, code) => {
+  try {
+    const m = String(code || '').trim().match(/^MM1-([A-Za-z0-9_-]+)$/);
+    if (!m) throw new Error('That doesn\'t look like a link code. Type /link in the Midnight Market Discord to get one.');
+    const j = JSON.parse(Buffer.from(m[1], 'base64url').toString('utf8'));
+    if (!/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\/\d+\/[\w-]+$/.test(j.w || '') || !/^\d+$/.test(j.u || '') || !j.t) throw new Error('That link code is damaged. Copy it again from Discord.');
+    data.discordLink = { w: j.w, u: j.u, t: j.t };
+    data.discordShare = true;
+    save();
+    const res = await syncDiscord(true);
+    return { ok: true, count: res.count, store: publicData() };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle('discord:unlink', () => { delete data.discordLink; save(); return publicData(); });
+setInterval(() => { syncDiscord(false).catch(() => {}); }, 30 * 60 * 1000);
+
 // ---------- store ----------
 function publicData() {
-  const { alpacaSecretEnc, alpacaSecretPlain, ...pub } = data;
+  const { alpacaSecretEnc, alpacaSecretPlain, botTokenEnc, xBearerEnc, discordLink, botState, ...pub } = data;
+  pub.botHasToken = !!botTokenEnc;
+  pub.botHasX = !!xBearerEnc;
+  pub.discordLinked = !!discordLink;
   return pub;
 }
 ipcMain.handle('store:get', () => publicData());
 ipcMain.handle('store:set', (_e, patch) => {
-  const { alpacaSecretEnc, alpacaSecretPlain, alpacaKeyId, hasAlpaca, ...safe } = patch || {};  // keys only via alpaca:set
+  const { alpacaSecretEnc, alpacaSecretPlain, alpacaKeyId, hasAlpaca, botTokenEnc, xBearerEnc, discordLink, botState,
+          botEnabled, botHasToken, botHasX, discordLinked, ...safe } = patch || {};  // secrets only via their own handlers
+  const accountsChanged = safe.accounts && JSON.stringify(safe.accounts) !== JSON.stringify(data.accounts);
   data = { ...data, ...safe };
+  if (accountsChanged) { syncDiscord(false).catch(() => {}); if (bot) bot.syncOwner(); }
   applySettings();
   save();
   rebuildTrayMenu();
@@ -597,6 +692,8 @@ if (!app.requestSingleInstanceLock()) {
     createTray();
     watchForUpdates();
     watchDownloads();
+    setTimeout(startBot, 3000);
+    setTimeout(() => syncDiscord(false).catch(() => {}), 8000);
     setTimeout(() => checkForUpdates(false), 15000);
     setInterval(() => checkForUpdates(false), UPDATE_EVERY_MS);
   });
