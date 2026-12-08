@@ -1,6 +1,10 @@
 # Midnight Market
 
-A live stock portfolio widget for the Windows desktop and iPhone, with a clean all-black look.
+![Midnight Market](dev/social-preview.png)
+
+A live stock portfolio widget for Windows, Mac and iPhone, with a clean all-black look: live prices,
+after-hours and overnight prices, a Robinhood-style portfolio chart, 52-week ranges, price alerts,
+and a Discord bot that posts news for the stocks you follow.
 
 This repository is Midnight Market's update channel: installed copies check `manifest.json`
 every 10 minutes and install any newer version. Every file is verified against the SHA-256
@@ -8,10 +12,13 @@ hash in the manifest before it is installed, and the app only accepts updates fr
 
 Holdings and settings are stored only on each device and are never part of an update.
 
-## Download (Windows)
+## Download
 
-Get the latest zip from [Releases](https://github.com/XXgamerman46XX/stock-widget/releases/latest),
-unzip it, and run `Midnight Market.exe`.
+Get the latest version from [Releases](https://github.com/MidnightMarketApp/stock-widget/releases):
+
+- **Windows:** download the Windows zip, unzip it, and run `Midnight Market.exe`.
+- **Mac:** download the Apple Silicon (M1 or newer) or Intel zip, drag Midnight Market into Applications,
+  run `xattr -cr "/Applications/Midnight Market.app"` in Terminal, then open it.
 
 ## iPhone
 
