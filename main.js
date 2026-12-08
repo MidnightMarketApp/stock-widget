@@ -620,7 +620,8 @@ let editing = false;
 ipcMain.on('ui:editing', (_e, v) => { editing = !!v; });
 
 function createTray() {
-  const img = nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png'));
+  let img = nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png'));
+  if (process.platform === 'darwin' && !img.isEmpty()) img = img.resize({ width: 18, height: 18 });   // menu bar size
   tray = new Tray(img);
   tray.setToolTip(APP_NAME);
   tray.on('click', () => { if (!win) return; win.isVisible() ? win.hide() : (win.show(), win.focus()); });
@@ -702,10 +703,13 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => { if (win) { win.show(); win.focus(); } });
+  app.on('activate', () => { if (win) { win.show(); win.focus(); } });   // Mac: opening the app again shows the widget
   app.whenReady().then(() => {
     if (process.platform === 'win32') app.setAppUserModelId('com.stockwidget.app');
+    if (process.platform === 'darwin' && app.dock) app.dock.hide();   // Mac: lives in the menu bar like a widget, no Dock icon
     data = load();
     createWindow();
+    if (process.platform === 'darwin' && win) win.setVisibleOnAllWorkspaces(true);
     createTray();
     watchForUpdates();
     watchDownloads();

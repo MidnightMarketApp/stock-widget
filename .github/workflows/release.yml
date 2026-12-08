@@ -50,13 +50,36 @@ jobs:
           { sed "s/{VERSION}/$V/g" release-tools/features.md; printf "\nWhat's new in v%s\n" "$V"; cat release-tools/whatsnew.txt; } > /tmp/notes.md
           ls -l "$GITHUB_WORKSPACE/Midnight-Market-Windows-v$V.zip"
 
+      - name: Build the Mac zips (Apple silicon and Intel)
+        run: |
+          set -e
+          for ARCH in arm64 x64; do
+            npx --yes @electron/packager@20.3.1 /tmp/stub "Midnight Market" --platform=darwin --arch=$ARCH --electron-version=33.4.11 \
+              --icon=release-tools/icon.icns --app-bundle-id=com.midnightmarket.widget --out=/tmp/mac --overwrite
+            D="/tmp/mac/Midnight Market-darwin-$ARCH"
+            R="$D/Midnight Market.app/Contents/Resources"
+            rm -rf "$R/app.asar" "$R/app"
+            cp release-tools/boot-mac.asar "$R/app.asar"
+            mkdir -p "$R/app-live"
+            cp -r main.js preload.js package.json manifest.json src assets "$R/app-live/"
+            # menu-bar app: no Dock icon
+            /usr/bin/env python3 - "$D/Midnight Market.app/Contents/Info.plist" <<'PY'
+          import plistlib, sys
+          p = sys.argv[1]; d = plistlib.load(open(p, 'rb')); d['LSUIElement'] = True; plistlib.dump(d, open(p, 'wb'))
+          PY
+            cp release-tools/README-mac.txt "$D/README.txt"
+            NAME=$([ "$ARCH" = arm64 ] && echo "Apple-Silicon" || echo "Intel")
+            (cd "$D" && zip -qry -9 "$GITHUB_WORKSPACE/Midnight-Market-Mac-$NAME-v$V.zip" "Midnight Market.app" README.txt)
+            ls -l "$GITHUB_WORKSPACE/Midnight-Market-Mac-$NAME-v$V.zip"
+          done
+
       - name: Publish the release and remove older ones
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           if gh release view "v$V" >/dev/null 2>&1; then gh release delete "v$V" --yes --cleanup-tag; fi
-          gh release create "v$V" "Midnight-Market-Windows-v$V.zip" --title "Midnight Market v$V" --notes-file /tmp/notes.md --latest
+          gh release create "v$V" "Midnight-Market-Windows-v$V.zip" "Midnight-Market-Mac-Apple-Silicon-v$V.zip" "Midnight-Market-Mac-Intel-v$V.zip" --title "Midnight Market v$V" --notes-file /tmp/notes.md --latest
           for t in $(gh release list --limit 100 --json tagName -q '.[].tagName'); do
             if [ "$t" != "v$V" ]; then gh release delete "$t" --yes --cleanup-tag; fi
           done

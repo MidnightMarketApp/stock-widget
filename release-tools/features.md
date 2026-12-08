@@ -1,9 +1,17 @@
-Midnight Market is a live stock portfolio widget for your Windows desktop and iPhone, with a clean all-black look.
+Midnight Market is a live stock portfolio widget for Windows, Mac and iPhone, with a clean all-black look.
 
-How to install
+How to install on Windows
 1. Download Midnight-Market-Windows-v{VERSION}.zip below.
 2. Unzip it somewhere permanent, like your Documents folder.
 3. Run Midnight Market.exe. If Windows shows "Windows protected your PC", click More info, then Run anyway.
+
+How to install on Mac
+1. Download Midnight-Market-Mac-Apple-Silicon-v{VERSION}.zip (M1 or newer) or Midnight-Market-Mac-Intel-v{VERSION}.zip below. Apple menu, About This Mac shows which chip you have.
+2. Unzip it and drag Midnight Market into Applications.
+3. Open Terminal, run xattr -cr "/Applications/Midnight Market.app", then open the app.
+
+How to install on iPhone
+Install the free Scriptable app, then follow the steps in the #iphone channel on the Midnight Market Discord.
 
 After that, Midnight Market updates itself automatically.
 

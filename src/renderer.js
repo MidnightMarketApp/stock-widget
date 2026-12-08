@@ -975,6 +975,7 @@ async function openEditor(tab) {
   $('setTop').checked = !!store.alwaysOnTop;
   $('setLock').checked = !!store.locked;
   $('setLogin').checked = !!store.launchAtLogin;
+  if (/Mac/.test(navigator.platform) && $('setLoginLabel')) $('setLoginLabel').textContent = 'Open at login';
   $('setAuto').checked = store.autoImport !== false;
   $('setValues').checked = showValues();
   $('alpId').value = store.alpacaKeyId || '';

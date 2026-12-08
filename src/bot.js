@@ -155,7 +155,10 @@ function createBot(opts) {
     if (!sync) sync = await api('POST', `/guilds/${guild.id}/channels`, { name: 'widget-sync', type: 0, parent_id: cat.id,
       topic: 'Used by the bot to receive ticker lists from linked widgets. Hidden.',
       permission_overwrites: [{ id: everyone, type: 0, deny: String(1024n) }, { id: botUser.id, type: 1, allow: String(1024n | 2048n | 8192n | 536870912n | 65536n) }] });
-    st.channels = { news: news.id, cmds: cmds.id, sync: sync.id, friends: friends.id };
+    const ann = chans.find(c => /announcements/.test(c.name) && (c.type === 0 || c.type === 5));
+    st.channels = { news: news.id, cmds: cmds.id, sync: sync.id, friends: friends.id, ann: ann ? ann.id : null };
+    await setupDownloads(chans, everyone).catch(e => log('downloads', e.message));
+    cleanAnnouncements().catch(e => log('announcements', e.message));
     // give Friends to everyone already here (except bots and the owner)
     try {
       const members = await api('GET', `/guilds/${guild.id}/members?limit=1000`);
@@ -293,6 +296,87 @@ function createBot(opts) {
 
   async function onMemberAdd(m) {
     if (st.channels.friends && m.user && !m.user.bot) api('PUT', `/guilds/${m.guild_id}/members/${m.user.id}/roles/${st.channels.friends}`).catch(e => log(e.message));
+  }
+
+  // ---------- download channels: one per device, each with one tidy install guide ----------
+  const REPO = 'https://github.com/XXgamerman46XX/stock-widget';
+  const LATEST = REPO + '/releases/latest';
+  const LOADER = 'https://raw.githubusercontent.com/XXgamerman46XX/stock-widget/main/mobile/Midnight%20Market%20(loader).js';
+  const GUIDES_V = 1;   // bump to rewrite the guides in Discord
+  const GUIDES = [
+    { name: 'windows', topic: 'Download and install Midnight Market on Windows.', embeds: [{
+      title: '🪟  Midnight Market for Windows', url: LATEST, color: COLORS.blue,
+      description: 'A live portfolio widget that sits on your desktop.',
+      fields: [
+        { name: '1. Download', value: `Open the **[latest release](${LATEST})** and download **Midnight-Market-Windows** (.zip).` },
+        { name: '2. Unzip', value: 'Right-click the zip → **Extract All**, and put the folder somewhere permanent, like Documents.' },
+        { name: '3. Open', value: 'Double-click **Midnight Market.exe**. If Windows shows "Windows protected your PC", click **More info** → **Run anyway** (first time only).' },
+        { name: '4. Add your stocks', value: 'Edit Holdings opens the first time. Type your tickers and shares, or import your Fidelity positions CSV.' },
+        { name: 'Updates', value: 'Automatic. New versions install themselves within about 10 minutes.' }
+      ], footer: { text: 'Questions? Ask in #help' } }] },
+    { name: 'mac', topic: 'Download and install Midnight Market on Mac.', embeds: [{
+      title: '🍎  Midnight Market for Mac', url: LATEST, color: COLORS.purple,
+      description: 'A live portfolio widget for your desktop, with a menu bar icon.',
+      fields: [
+        { name: '1. Pick your download', value: `Apple menu → **About This Mac**.\n• Chip says **Apple M1, M2, M3, M4…** → download **Mac-Apple-Silicon**\n• Says **Intel** → download **Mac-Intel**\nBoth are on the **[latest release](${LATEST})** page.` },
+        { name: '2. Install', value: 'Double-click the zip, then drag **Midnight Market** into your **Applications** folder.' },
+        { name: '3. Allow it to open', value: 'The app isn\'t from the App Store, so open **Terminal** (Cmd + Space, type Terminal), paste this and press Return:\n```xattr -cr "/Applications/Midnight Market.app"```' },
+        { name: '4. Open', value: 'Open **Midnight Market** from Applications. The widget appears at the top right, with a chart icon in the menu bar.' },
+        { name: 'Says "damaged" or won\'t open?', value: 'Paste this in Terminal, then open it again:\n```codesign --force --deep -s - "/Applications/Midnight Market.app"```' },
+        { name: 'Updates', value: 'Automatic. New versions install themselves within about 10 minutes.' }
+      ], footer: { text: 'Questions? Ask in #help' } }] },
+    { name: 'iphone', topic: 'Set up Midnight Market on iPhone, with Home Screen and Lock Screen widgets.', embeds: [{
+      title: '📱  Midnight Market for iPhone', url: LOADER, color: COLORS.green,
+      description: 'Runs in the free **Scriptable** app, with Home Screen and Lock Screen widgets.',
+      fields: [
+        { name: '1. Get Scriptable', value: 'Install **Scriptable** (free) from the App Store.' },
+        { name: '2. Copy the script', value: `Open **[this script](${LOADER})** on your iPhone, press and hold the text → **Select All** → **Copy**.` },
+        { name: '3. Add it to Scriptable', value: 'Open Scriptable, tap **+**, paste, then tap the title at the top and name it **Midnight Market**. Tap **Done**.' },
+        { name: '4. Run it', value: 'Tap **Midnight Market** in Scriptable and add your stocks (or import your Fidelity CSV).' },
+        { name: '5. Home Screen widget', value: 'Press and hold your Home Screen → **Edit** → **Add Widget** → **Scriptable** → pick a size → **Add Widget**. Tap the new widget → **Script** → **Midnight Market**.' },
+        { name: '6. Lock Screen widget (optional)', value: 'Press and hold your Lock Screen → **Customize** → **Lock Screen** → tap the widget area → **Scriptable** → pick one. Tap it → **Script** → **Midnight Market**.' },
+        { name: 'Updates', value: 'Automatic. The script downloads the newest version every time it runs.' }
+      ], footer: { text: 'Questions? Ask in #help' } }] }
+  ];
+  async function setupDownloads(chans, everyone) {
+    st.guides = st.guides || {};
+    let cat = chans.find(c => c.name === '📥 DOWNLOADS' && c.type === 4);
+    if (!cat) cat = await api('POST', `/guilds/${guild.id}/channels`, { name: '📥 DOWNLOADS', type: 4, position: 1 });
+    for (const g of GUIDES) {
+      let ch = chans.find(c => c.name === g.name && c.type === 0 && c.parent_id === cat.id);
+      if (!ch) ch = await api('POST', `/guilds/${guild.id}/channels`, { name: g.name, type: 0, parent_id: cat.id, topic: g.topic,
+        permission_overwrites: [
+          { id: everyone, type: 0, deny: String(2048n | 274877906944n | 64n) },                       // read only, no reactions
+          { id: botUser.id, type: 1, allow: String(1024n | 2048n | 16384n | 65536n | 8192n) }
+        ] });
+      const saved = st.guides[g.name];
+      if (saved && saved.ch === ch.id && saved.v === GUIDES_V) continue;
+      if (saved && saved.ch === ch.id && saved.msg) {
+        try { await api('PATCH', `/channels/${ch.id}/messages/${saved.msg}`, { content: '', embeds: g.embeds }); st.guides[g.name].v = GUIDES_V; opts.save(); continue; } catch {}
+      }
+      const m = await api('POST', `/channels/${ch.id}/messages`, { embeds: g.embeds });
+      await api('PUT', `/channels/${ch.id}/pins/${m.id}`).catch(() => {});
+      st.guides[g.name] = { ch: ch.id, msg: m.id, v: GUIDES_V }; opts.save();
+    }
+  }
+
+  // ---------- #announcements: keep only the newest update post ----------
+  const updateVersion = (m) => {
+    const t = m && m.webhook_id && m.embeds && m.embeds[0] && m.embeds[0].title || '';
+    const x = t.match(/^Midnight Market v(\d+) is out/); return x ? +x[1] : null;
+  };
+  async function cleanAnnouncements() {
+    if (!st.channels.ann) return;
+    const msgs = await api('GET', `/channels/${st.channels.ann}/messages?limit=50`);
+    const ups = msgs.filter(m => updateVersion(m) != null);
+    if (ups.length < 2) return;
+    const newest = Math.max(...ups.map(updateVersion));
+    let keptOne = false;
+    for (const m of ups.sort((a, b) => updateVersion(b) - updateVersion(a) || (b.id > a.id ? 1 : -1))) {
+      if (updateVersion(m) === newest && !keptOne) { keptOne = true; continue; }
+      await api('DELETE', `/channels/${st.channels.ann}/messages/${m.id}`, undefined, 'Older update announcement').catch(e => log('delete', e.message));
+      await sleep(400);
+    }
   }
 
   // ---------- posting ----------
@@ -446,14 +530,16 @@ function createBot(opts) {
   }
   const FORM_LABEL = { '8-K': 'Major company event', '10-Q': 'Quarterly report', '10-K': 'Annual report', '4': 'Insider buy/sell',
     'S-1': 'IPO / share registration', 'SC 13D': 'Large stake (activist)', 'SC 13G': 'Large stake', '6-K': 'Foreign issuer report', 'DEF 14A': 'Proxy statement' };
+  const SEC_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 MidnightMarket/1.0 XXgamerman46XX@users.noreply.github.com';
+  let secErr = null;
   async function pollSec() {
     if (stopped) return;
+    secErr = null;
     try {
-      const map = await loadCiks();
       for (const t of followed()) {
-        const cik = map[t]; if (!cik) continue;
-        const r = await http(`https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${cik}&type=&dateb=&owner=include&count=10&output=atom`, { headers: { 'User-Agent': UA, 'Accept-Encoding': 'gzip, deflate' } });
-        if (!r.ok) { await sleep(400); continue; }
+        const cik = t;   // EDGAR accepts the ticker in place of the CIK number
+        const r = await http(`https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${cik}&type=&dateb=&owner=include&count=10&output=atom`, { headers: { 'User-Agent': SEC_UA, 'Accept': 'application/atom+xml,text/xml,*/*' } });
+        if (!r.ok) { secErr = r.status; await sleep(400); continue; }
         const xml = await r.text();
         const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(m => {
           const e = m[1], g = (re) => (e.match(re) || [])[1];
@@ -470,7 +556,7 @@ function createBot(opts) {
         }
         await sleep(150);
       }
-      status.sources.sec = 'live'; setStatus({});
+      status.sources.sec = secErr ? 'blocked (' + secErr + ')' : 'live'; setStatus({});
     } catch (e) { status.sources.sec = 'error: ' + e.message; log('sec', e.message); }
     if (!stopped) setTimeout(pollSec, 60000);
   }
@@ -719,7 +805,7 @@ function createBot(opts) {
     } else if (t === 'GUILD_CREATE') {
       if (!guild) setup(d).catch(e => { setStatus({ state: 'error', error: 'Setup failed: ' + e.message + (e.status === 403 ? ' (give the bot the permissions in the invite link)' : '') }); log(e.message); });
     } else if (t === 'INTERACTION_CREATE') onInteraction(d);
-    else if (t === 'MESSAGE_CREATE') onSyncMessage(d);
+    else if (t === 'MESSAGE_CREATE') { if (st.channels.ann && d.channel_id === st.channels.ann && updateVersion(d) != null) setTimeout(() => cleanAnnouncements().catch(e => log('announcements', e.message)), 3000); else onSyncMessage(d); }
     else if (t === 'GUILD_MEMBER_ADD') onMemberAdd(d);
   }
 
@@ -735,7 +821,7 @@ function createBot(opts) {
 
   return {
     status: () => ({ ...status }),
-    _test: { queue, flush, about, storyEmbed },
+    _test: { queue, flush, about, storyEmbed, setupDownloads, cleanAnnouncements, setGuild: (g, u) => { guild = g; botUser = u; } },
     syncOwner,
     update(o) { Object.assign(opts, o); },
     stop() {
