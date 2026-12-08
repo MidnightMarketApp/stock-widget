@@ -410,3 +410,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background: linear-gradient(90deg, rgba(255,69,58,.75), rgba(255,214,10,.6) 50%, rgba(48,209,88,.85)); }
 .r52-line i { position: absolute; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px rgba(0,0,0,.65); }
 #dStats div:nth-child(3):last-child { grid-column: 1 / -1; }
+
+/* live portfolio chart under the view bar */
+.pchart { padding: 8px 16px 6px; border-bottom: 1px solid var(--line); }
+.pc-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+.pc-chg { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-chg .muted { font-weight: 600; }
+.pc-seg button { padding: 2px 9px; font-size: 10.5px; }
+.pc-plot { position: relative; height: 74px; }
+.pc-plot .chart-empty { height: 74px; display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--muted); }

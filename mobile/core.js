@@ -125,14 +125,14 @@ async function fetchQuotes(symbols) {
 }
 
 // ---------- charts ----------
-const CHART_RANGES = { '1d': '5m', '5d': '15m', '1mo': '1d', '3mo': '1d', '6mo': '1d', '1y': '1d', '5y': '1wk' };
+const CHART_RANGES = { live: '1m', '1d': '5m', '5d': '15m', '1mo': '1d', '3mo': '1d', '6mo': '1d', '1y': '1d', '5y': '1wk' };
 async function fetchChart(symbol, range) {
   const interval = CHART_RANGES[range];
   if (!interval) throw new Error('bad range');
   let lastErr;
   for (const host of ['query1.finance.yahoo.com', 'query2.finance.yahoo.com']) {
     try {
-      const req = new Request(`https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=${interval}&includePrePost=false&_=${Date.now()}`);
+      const req = new Request(`https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range === 'live' ? '1d' : range}&interval=${interval}&includePrePost=${range === 'live'}&_=${Date.now()}`);
       req.headers = { 'User-Agent': UA, Accept: 'application/json' };
       req.timeoutInterval = 15;
       const j = await req.loadJSON();

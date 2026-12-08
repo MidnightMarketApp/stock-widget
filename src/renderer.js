@@ -168,6 +168,79 @@ function drawChart(el, { pts, color, base, refs = [], height = 170, fmtT, fmtV =
   svg.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') setTimeout(hide, 1500); });
 }
 
+// ---------- live portfolio chart (both accounts) under the view bar ----------
+const showPChart = () => store.showPChart !== false;
+const pcRange = () => ['1h', '1d', '1w'].includes(store.pcRange) ? store.pcRange : '1d';
+let pcHover = false, pcBusy = false, pcSeqKey = '';
+const PC_LBL = { '1h': 'past hour', '1d': 'today', '1w': 'past week' };
+// yesterday's close for both accounts together (so 1D matches the Today number at the top)
+function prevCloseTotal() {
+  let v = 0;
+  for (const h of mergeHoldings(store.accounts.individual || [], store.accounts.roth || [])) {
+    const q = quotes[h.symbol]; if (!q || (q.prevClose ?? q.price) == null) return null;
+    v += h.shares * (q.prevClose ?? q.price);
+  }
+  return v || null;
+}
+async function portfolioSeries(range) {
+  const hold = mergeHoldings(store.accounts.individual || [], store.accounts.roth || []).filter(h => h.shares > 0);
+  if (!hold.length) return null;
+  const src = range === '1w' ? '5d' : 'live';
+  const charts = await Promise.all(hold.map(h => getChart(h.symbol, src, range === '1w' ? 10 * 60e3 : 55e3).catch(() => null)));
+  const times = new Set(), step = range === '1w' ? 15 * 60e3 : 60e3;   // line every stock up on the same minute
+  const lines = hold.map((h, k) => {
+    const pts = ((charts[k] && charts[k].points) || []).map(p => ({ t: Math.round(p.t / step) * step, v: p.v }));
+    pts.forEach(p => times.add(p.t));
+    const q = quotes[h.symbol];
+    return { sh: h.shares, pts, i: 0, last: pts.length ? pts[0].v : (q && (q.prevClose ?? q.price)) };
+  });
+  if (!times.size) return null;
+  const out = [];
+  for (const t of [...times].sort((a, b) => a - b)) {
+    let v = 0;
+    for (const L of lines) {
+      while (L.i < L.pts.length && L.pts[L.i].t <= t) { L.last = L.pts[L.i].v; L.i++; }
+      v += L.sh * (L.last || 0);
+    }
+    out.push({ t, v });
+  }
+  // live point: the latest prices right now (after-hours / overnight price when there is one)
+  const now = hold.reduce((sum, h) => { const q = quotes[h.symbol]; const px = q ? (q.extPrice ?? q.price) : null; return sum + h.shares * (px ?? 0); }, 0);
+  if (now > 0 && hold.every(h => quotes[h.symbol] && quotes[h.symbol].price != null)) out.push({ t: Math.max(Date.now(), out[out.length - 1].t + 1), v: now });
+  if (range === '1h') {
+    const end = out[out.length - 1].t, cut = end - 3600e3;   // last hour of trading (works after the bell too)
+    const w = out.filter(p => p.t >= cut);
+    return w.length >= 2 ? w : out.slice(-2);
+  }
+  return out;
+}
+async function renderPChart() {
+  const box = $('pchart');
+  const on = showPChart() && allHoldings().length > 0;
+  box.hidden = !on;
+  if (!on || pcHover || pcBusy) return;
+  pcBusy = true;
+  try {
+    const range = pcRange();
+    document.querySelectorAll('#pcSeg button').forEach(b => b.classList.toggle('on', b.dataset.r === range));
+    const pts = await portfolioSeries(range);
+    if (!pts || pts.length < 2) { $('pcChg').textContent = 'Loading chart…'; return; }
+    const first = (range === '1d' && prevCloseTotal()) || pts[0].v, last = pts[pts.length - 1].v, chg = last - first, pct = first ? chg / first : 0;
+    $('pcChg').innerHTML = `<span class="muted">Total</span> <span class="${cls(chg)}">${fmtSigned(chg)} (${fmtPct(pct)})</span>`;
+    $('pcChg').title = `Both accounts combined, ${PC_LBL[range]}`;
+    const fmtT = (t) => new Date(t).toLocaleString('en-US', range === '1w'
+      ? { weekday: 'short', hour: 'numeric', minute: '2-digit' } : { hour: 'numeric', minute: '2-digit' });
+    drawChart($('pcPlot'), { pts, color: chg >= 0 ? 'var(--green)' : 'var(--red)', base: first, height: 74, fmtT });
+  } catch (e) { $('pcChg').textContent = 'Chart unavailable'; }
+  finally { pcBusy = false; }
+}
+document.querySelectorAll('#pcSeg button').forEach(b => b.onclick = async () => {
+  store = await api.setStore({ pcRange: b.dataset.r });
+  pcHover = false; renderPChart();
+});
+$('pcPlot').addEventListener('pointerenter', () => { pcHover = true; });
+$('pcPlot').addEventListener('pointerleave', () => { pcHover = false; });
+
 async function getChart(sym, range, maxAgeMs) {
   const k = sym + '|' + range, c = chartCache[k];
   if (c && Date.now() - c.at < maxAgeMs) return c.data;
@@ -289,6 +362,7 @@ function flash(el, key, val) {
 function currentView() { return isWatchTab() ? 'list' : (store.view || 'list'); }
 
 function render() {
+  renderPChart();
   const acct = store.activeAccount;
   const list = holdings();
   const everything = allHoldings();
@@ -1010,6 +1084,7 @@ async function openEditor(tab) {
   $('setAuto').checked = store.autoImport !== false;
   $('setValues').checked = showValues();
   $('set52').checked = show52();
+  $('setPChart').checked = showPChart();
   $('alpId').value = store.alpacaKeyId || '';
   $('alpSecret').value = '';
   $('alpSecret').placeholder = store.hasAlpaca ? 'Secret Key (saved)' : 'Secret Key';
@@ -1083,7 +1158,8 @@ async function closeEditor() {
     launchAtLogin: $('setLogin').checked,
     autoImport: $('setAuto').checked,
     showValues: $('setValues').checked,
-    show52: $('set52').checked
+    show52: $('set52').checked,
+    showPChart: $('setPChart').checked
   });
   const keep = new Set(allSymbols());
   for (const k of Object.keys(quotes)) if (!keep.has(k)) delete quotes[k];

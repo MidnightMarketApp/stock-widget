@@ -1,6 +1,7 @@
 Features
 
 Live prices
+- Live portfolio chart (1H, 1D, 1W) for both accounts combined, right on the main screen
 - Prices update as often as every 2 seconds during market hours
 - Pre-market and after-hours prices
 - Overnight prices from the same overnight market Robinhood uses (requires free Alpaca keys)

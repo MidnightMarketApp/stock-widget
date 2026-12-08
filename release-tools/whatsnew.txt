@@ -1,3 +1,3 @@
-- Mac: the widget now sits on your desktop like a normal window instead of staying over everything. Turn on Keep on Top if you want it floating
-- After an update, Midnight Market reopens itself on the new version automatically
-- 52-week range line under each stock, showing where today's price sits between the year's low and high
+- New live portfolio chart on the main screen, right under the view buttons: your total value for both accounts, with 1H, 1D and 1W
+- The chart updates live with every price refresh. Touch or hover it to see your portfolio value at any moment
+- Turn it off anytime in Settings, Show portfolio chart

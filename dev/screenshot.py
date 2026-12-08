@@ -31,7 +31,12 @@ MOCK = r"""
     getStore: async () => JSON.parse(JSON.stringify(store)),
     setStore: async (patch) => { store = { ...store, ...patch }; return JSON.parse(JSON.stringify(store)); },
     fetchQuotes: async (syms) => syms.map(s => ({ symbol:s, ok:true, data:quote(s) })),
-    fetchChart: async (s) => { const q = quote(s); return { points: q.spark.map((v,i)=>({ t: day + i*300e3, v })), prevClose:q.prevClose }; },
+    fetchChart: async (s, range) => { const q = quote(s); const [p, c] = px[s] || [100, 99];
+      const n = range === 'live' ? 390 : range === '5d' ? 130 : 78, step = range === 'live' ? 60e3 : range === '5d' ? 900e3 * 3 : 300e3;
+      const seed = s.charCodeAt(0) + s.length;
+      const pts = Array.from({ length: n }, (_, i) => ({ t: Date.now() - (n - i) * step,
+        v: c + (p - c) * (i / (n - 1)) + Math.sin(i / (7 + seed % 5) + seed) * p * 0.006 + Math.sin(i / 2.3 + seed) * p * 0.0015 }));
+      return { points: pts, prevClose: q.prevClose }; },
     importFidelity: async () => null, setAlpaca: async () => ({}), fetchOvernight: async () => [], setBot: async () => store,
     botStatus: async () => ({ state:'off' }), discordLink: async () => ({ ok:false }), discordUnlink: async () => store,
     notify(){}, setBounds(){}, getBounds: async () => ({ x:0, y:0, width:store.width, height:store.height }), setEditing(){}, openMenu(){}, hide(){}, quit(){},
