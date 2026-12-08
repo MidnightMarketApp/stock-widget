@@ -50,11 +50,31 @@ const extLabel = (s) => s === 'pre' ? 'Pre-Market' : s === 'overnight' ? 'Overni
 const livePrice = (q) => q.extPrice ?? q.price;
 
 // ---------- math ----------
+// Average cost per share worked out from imported buy/sell history (the same average-cost method Fidelity shows),
+// used when a holding's cost box is empty. Only used when the history adds up to the shares you hold.
+let histCostCache = { src: null, map: null };
+function historyCost(sym, shares) {
+  if (histCostCache.src !== store.trades) {
+    const map = {};   // 'acct|SYM' -> { sh, cost }
+    for (const t of [...(store.trades || [])].sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0)) {
+      const k = t.a + '|' + t.sym, p = map[k] || (map[k] = { sh: 0, cost: 0 }), q = +t.qty || 0;
+      if (q > 0) { if (!/reinvest/i.test(t.act || '')) p.cost += t.amt != null ? -t.amt : q * (+t.price || 0); p.sh += q; }   // like Fidelity, reinvested dividends add shares but not cost
+      else if (q < 0 && p.sh > 0) { const f = Math.min(1, -q / p.sh); p.cost -= p.cost * f; p.sh += q; }
+    }
+    histCostCache = { src: store.trades, map };
+  }
+  for (const [k, p] of Object.entries(histCostCache.map)) {
+    if (!k.endsWith('|' + sym) || !(p.sh > 0)) continue;
+    if (Math.abs(p.sh - shares) <= Math.max(0.001, shares * 0.005)) return p.cost / p.sh;
+  }
+  return null;
+}
+const costOf = (h) => h.cost != null && h.cost !== '' ? +h.cost : historyCost(h.symbol, +h.shares || 0);
 function positionStats(h) {
   const q = quotes[h.symbol];
   if (!q || q.price == null) return null;
   const shares = +h.shares || 0;
-  const cost = h.cost != null && h.cost !== '' ? +h.cost : null;
+  const cost = costOf(h);
   const prev = q.prevClose ?? q.price;
   const hasExt = q.extPrice != null;
   return {
@@ -1173,7 +1193,7 @@ function updateDetail() {
   let html = '<div class="d-sec-h">Your Position</div>';
   for (const p of all) {
     if (!p.s) continue;
-    html += block(ACCT_LABEL[p.acct], p.s.shares, p.s.value, p.h.cost != null && p.h.cost !== '' ? +p.h.cost : null, p.s.dayGain, p.s.lifeGain, p.s.lifePct);
+    html += block(ACCT_LABEL[p.acct], p.s.shares, p.s.value, costOf(p.h), p.s.dayGain, p.s.lifeGain, p.s.lifePct);
   }
   if (all.length > 1 && all.every(p => p.s)) {
     const t = totals(all.map(p => p.h));
@@ -1185,9 +1205,9 @@ function updateDetail() {
 }
 
 function avgCostFor(sym) {
-  const pos = positionsFor(sym).filter(p => p.h.cost != null && p.h.cost !== '');
+  const pos = positionsFor(sym).filter(p => costOf(p.h) != null);
   const sh = pos.reduce((a, p) => a + (+p.h.shares || 0), 0);
-  return sh ? pos.reduce((a, p) => a + (+p.h.shares || 0) * +p.h.cost, 0) / sh : null;
+  return sh ? pos.reduce((a, p) => a + (+p.h.shares || 0) * costOf(p.h), 0) / sh : null;
 }
 
 async function loadDetailChart() {
@@ -1208,9 +1228,9 @@ async function loadDetailChart() {
     const up = pts.length ? pts[pts.length - 1].v >= first : true;
     // one cost line per account (Roth and Individual keep their own cost)
     const refs = [];
-    const costs = positionsFor(sym).filter(p => p.h.cost != null && p.h.cost !== '' && +p.h.shares > 0);
+    const costs = positionsFor(sym).filter(p => costOf(p.h) != null && +p.h.shares > 0);
     const COST_COLOR = { individual: '#ffd60a', roth: '#64d2ff' };
-    for (const p of costs) refs.push({ v: +p.h.cost, label: (costs.length > 1 ? ACCT_LABEL[p.acct] + ' cost ' : 'Your cost ') + fmtMoney(+p.h.cost), color: COST_COLOR[p.acct] || '#ffd60a' });
+    for (const p of costs) refs.push({ v: costOf(p.h), label: (costs.length > 1 ? ACCT_LABEL[p.acct] + ' cost ' : 'Your cost ') + fmtMoney(costOf(p.h)), color: COST_COLOR[p.acct] || '#ffd60a' });
     for (const a of activeAlerts(sym)) if (a.type !== 'move') refs.push({ v: a.value, label: '🔔 ' + fmtMoney(a.value), color: '#bf8cff' });
     const intraday = range === '1d' || range === '5d';
     drawChart(el, {
@@ -1367,7 +1387,7 @@ function edRow(h = {}, watch = false) {
        <button class="del" title="Remove">✕</button>`
     : `<input class="sym-in" placeholder="AAPL" maxlength="12" value="${esc(h.symbol || '')}">
        <input class="sh-in" placeholder="10" inputmode="decimal" value="${h.shares ?? ''}">
-       <input class="cost-in" placeholder="150.00 (optional)" inputmode="decimal" value="${h.cost ?? ''}">
+       <input class="cost-in" placeholder="${(() => { const c = h.symbol && h.shares ? historyCost(h.symbol, +h.shares) : null; return c != null ? c.toFixed(2) + ' (from history)' : '150.00 (optional)'; })()}" inputmode="decimal" value="${h.cost ?? ''}">
        <button class="del" title="Remove">✕</button>`;
   div.querySelector('.del').onclick = () => div.remove();
   return div;

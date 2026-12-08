@@ -1,2 +1,1 @@
-- Importing history from a different Fidelity account now replaces the old history instead of mixing them (re-import once after updating)
-- History charts start at your first buy instead of a flat line
+- Empty average-cost boxes now fill in from your imported Fidelity history (matches Fidelity's average cost). Type a cost any time to override it
