@@ -1,7 +1,7 @@
 // Midnight Market for iPhone
 // Paste this whole script into a new script in the Scriptable app and name it "Midnight Market".
 // Each time it runs it downloads the latest version from GitHub, so it updates itself.
-const SRC = "https://raw.githubusercontent.com/XXgamerman46XX/stock-widget/main/mobile/stock-widget.js";
+const SRC = "https://raw.githubusercontent.com/MidnightMarketApp/stock-widget/main/mobile/stock-widget.js";
 const dir = module.filename.substring(0, module.filename.lastIndexOf("/"));
 const fm = module.filename.includes("/Mobile Documents/") ? FileManager.iCloud() : FileManager.local();
 const file = fm.joinPath(dir, "stock-widget-core.js");

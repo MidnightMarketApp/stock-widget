@@ -47,7 +47,9 @@ jobs:
           mv "$D" "/tmp/out/Midnight Market"
           test -f "/tmp/out/Midnight Market/Midnight Market.exe"
           (cd /tmp/out && zip -qr -9 "$GITHUB_WORKSPACE/Midnight-Market-Windows-v$V.zip" "Midnight Market")
-          { sed "s/{VERSION}/$V/g" release-tools/features.md; printf "\nWhat's new in v%s\n" "$V"; cat release-tools/whatsnew.txt; } > /tmp/notes.md
+          for P in windows mac; do
+            { sed "s/{VERSION}/$V/g" release-tools/install-$P.md; sed "s/{VERSION}/$V/g" release-tools/features.md; printf "\nWhat's new in v%s\n" "$V"; cat release-tools/whatsnew.txt; } > /tmp/notes-$P.md
+          done
           ls -l "$GITHUB_WORKSPACE/Midnight-Market-Windows-v$V.zip"
 
       - name: Build the Mac zips (Apple silicon and Intel)
@@ -78,10 +80,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          if gh release view "v$V" >/dev/null 2>&1; then gh release delete "v$V" --yes --cleanup-tag; fi
-          gh release create "v$V" "Midnight-Market-Windows-v$V.zip" "Midnight-Market-Mac-Apple-Silicon-v$V.zip" "Midnight-Market-Mac-Intel-v$V.zip" --title "Midnight Market v$V" --notes-file /tmp/notes.md --latest
+          # Two releases, published together: one for Mac, one for Windows (Windows created last so it sits on top)
+          for T in "mac-v$V" "windows-v$V" "v$V"; do
+            if gh release view "$T" >/dev/null 2>&1; then gh release delete "$T" --yes --cleanup-tag; fi
+          done
+          gh release create "mac-v$V" "Midnight-Market-Mac-Apple-Silicon-v$V.zip" "Midnight-Market-Mac-Intel-v$V.zip" \
+            --title "Midnight Market for Mac v$V" --notes-file /tmp/notes-mac.md
+          sleep 3
+          gh release create "windows-v$V" "Midnight-Market-Windows-v$V.zip" \
+            --title "Midnight Market for Windows v$V" --notes-file /tmp/notes-windows.md --latest
+          # remove every older release and its tag
           for t in $(gh release list --limit 100 --json tagName -q '.[].tagName'); do
-            if [ "$t" != "v$V" ]; then gh release delete "$t" --yes --cleanup-tag; fi
+            if [ "$t" != "windows-v$V" ] && [ "$t" != "mac-v$V" ]; then gh release delete "$t" --yes --cleanup-tag; fi
           done
 
       - name: Decide whether to announce
@@ -98,16 +108,16 @@ jobs:
         if: env.DISCORD_WEBHOOK != '' && env.ANNOUNCE == 'yes'
         run: |
           set -e
-          URL="https://github.com/${{ github.repository }}/releases/tag/v$V"
+          URL="https://github.com/${{ github.repository }}/releases"
           NEW=$(cat release-tools/whatsnew.txt)
-          jq -n --arg v "$V" --arg url "$URL" --arg new "$NEW" --arg dl "https://github.com/${{ github.repository }}/releases/latest" '{
+          jq -n --arg v "$V" --arg url "$URL" --arg new "$NEW" --arg dl "https://github.com/${{ github.repository }}/releases" '{
             username: "Midnight Market",
             embeds: [{
               title: ("Midnight Market v" + $v + " is out"),
               url: $url,
               color: 3199320,
               description: ("**What is new**\n" + $new + "\n\nAlready installed? It updates itself within 10 minutes. Or right-click the widget and choose Check for Updates."),
-              fields: [{ name: "Download", value: ("[Get the latest version](" + $dl + ")") }],
+              fields: [{ name: "Download", value: ("[Windows and Mac downloads](" + $dl + ")") }],
               footer: { text: "Midnight Market · live portfolio widget" }
             }]
           }' > /tmp/discord.json

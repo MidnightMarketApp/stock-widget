@@ -1,5 +1,2 @@
-- Midnight Market is now on Mac! Download the Apple Silicon or Intel version from the release page. It lives in your menu bar and updates itself like the Windows version
-- New download channels in the Discord with step-by-step guides for Windows, Mac and iPhone
-- A cleaner #stock-news feed: tidy news updates every 20 minutes, only stories actually about your stocks, and overnight news saved for one morning summary
-- Market open and close recaps and big move alerts for the stocks you follow
-- #announcements now keeps only the newest update post
+- Midnight Market now has its own GitHub home: github.com/MidnightMarketApp/stock-widget. Updates keep working automatically
+- Separate downloads for Windows and Mac, each with its own install steps

@@ -5,7 +5,7 @@ const crypto = require('crypto');
 
 const API = 'https://discord.com/api/v10';
 const INTENTS = 1 | 2 | 512 | 32768;   // GUILDS, GUILD_MEMBERS, GUILD_MESSAGES, MESSAGE_CONTENT
-const UA = 'Midnight Market Widget XXgamerman46XX@users.noreply.github.com';   // SEC asks for a name and contact email
+const UA = 'Midnight Market Widget MidnightMarketApp@users.noreply.github.com';   // SEC asks for a name and contact email
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const TICKER = /^[A-Z][A-Z0-9.\-]{0,9}$/;
 const COLORS = { green: 0x30d158, red: 0xff453a, purple: 0xbf8cff, blue: 0x0a84ff, gold: 0xffd60a, grey: 0x8e8e93 };
@@ -299,10 +299,11 @@ function createBot(opts) {
   }
 
   // ---------- download channels: one per device, each with one tidy install guide ----------
-  const REPO = 'https://github.com/XXgamerman46XX/stock-widget';
-  const LATEST = REPO + '/releases/latest';
-  const LOADER = 'https://raw.githubusercontent.com/XXgamerman46XX/stock-widget/main/mobile/Midnight%20Market%20(loader).js';
-  const GUIDES_V = 1;   // bump to rewrite the guides in Discord
+  const REPO = 'https://github.com/MidnightMarketApp/stock-widget';
+  const LATEST = REPO + '/releases/latest';   // the Windows release is marked latest
+  const MAC = REPO + '/releases';
+  const LOADER = 'https://raw.githubusercontent.com/MidnightMarketApp/stock-widget/main/mobile/Midnight%20Market%20(loader).js';
+  const GUIDES_V = 2;   // bump to rewrite the guides in Discord
   const GUIDES = [
     { name: 'windows', topic: 'Download and install Midnight Market on Windows.', embeds: [{
       title: '🪟  Midnight Market for Windows', url: LATEST, color: COLORS.blue,
@@ -315,10 +316,10 @@ function createBot(opts) {
         { name: 'Updates', value: 'Automatic. New versions install themselves within about 10 minutes.' }
       ], footer: { text: 'Questions? Ask in #help' } }] },
     { name: 'mac', topic: 'Download and install Midnight Market on Mac.', embeds: [{
-      title: '🍎  Midnight Market for Mac', url: LATEST, color: COLORS.purple,
+      title: '🍎  Midnight Market for Mac', url: MAC, color: COLORS.purple,
       description: 'A live portfolio widget for your desktop, with a menu bar icon.',
       fields: [
-        { name: '1. Pick your download', value: `Apple menu → **About This Mac**.\n• Chip says **Apple M1, M2, M3, M4…** → download **Mac-Apple-Silicon**\n• Says **Intel** → download **Mac-Intel**\nBoth are on the **[latest release](${LATEST})** page.` },
+        { name: '1. Pick your download', value: `Apple menu → **About This Mac**.\n• Chip says **Apple M1, M2, M3, M4…** → download **Mac-Apple-Silicon**\n• Says **Intel** → download **Mac-Intel**\nBoth are on the **[Mac release](${MAC})** (the one titled Midnight Market for Mac).` },
         { name: '2. Install', value: 'Double-click the zip, then drag **Midnight Market** into your **Applications** folder.' },
         { name: '3. Allow it to open', value: 'The app isn\'t from the App Store, so open **Terminal** (Cmd + Space, type Terminal), paste this and press Return:\n```xattr -cr "/Applications/Midnight Market.app"```' },
         { name: '4. Open', value: 'Open **Midnight Market** from Applications. The widget appears at the top right, with a chart icon in the menu bar.' },
@@ -530,7 +531,7 @@ function createBot(opts) {
   }
   const FORM_LABEL = { '8-K': 'Major company event', '10-Q': 'Quarterly report', '10-K': 'Annual report', '4': 'Insider buy/sell',
     'S-1': 'IPO / share registration', 'SC 13D': 'Large stake (activist)', 'SC 13G': 'Large stake', '6-K': 'Foreign issuer report', 'DEF 14A': 'Proxy statement' };
-  const SEC_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 MidnightMarket/1.0 XXgamerman46XX@users.noreply.github.com';
+  const SEC_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 MidnightMarket/1.0 MidnightMarketApp@users.noreply.github.com';
   let secErr = null;
   async function pollSec() {
     if (stopped) return;

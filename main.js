@@ -631,7 +631,10 @@ function createTray() {
 // ---------- auto-update from GitHub ----------
 // Only this repository can update the widget. Files are checked against SHA-256
 // hashes in manifest.json before anything is replaced.
-const UPDATE_BASE = 'https://raw.githubusercontent.com/XXgamerman46XX/stock-widget/main/';
+// The GitHub account was renamed; try the new address first and keep the old one as a fallback.
+const UPDATE_BASES = ['https://raw.githubusercontent.com/MidnightMarketApp/stock-widget/main/',
+                      'https://raw.githubusercontent.com/XXgamerman46XX/stock-widget/main/'];
+let UPDATE_BASE = UPDATE_BASES[0];
 const UPDATE_EVERY_MS = 10 * 60 * 1000;
 const ALLOWED_FILE = /^(main\.js|preload\.js|package\.json|src\/[A-Za-z0-9_.-]+\.(html|css|js)|assets\/[A-Za-z0-9_.-]+\.(png|ico))$/;
 const crypto = require('crypto');
@@ -646,8 +649,12 @@ async function checkForUpdates(manual) {
   if (updating) return;
   updating = true;
   try {
-    const r = await fetch(UPDATE_BASE + 'manifest.json?t=' + Date.now(), { cache: 'no-store' });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
+    let r = null;
+    for (const base of UPDATE_BASES) {
+      try { r = await fetch(base + 'manifest.json?t=' + Date.now(), { cache: 'no-store' }); } catch { r = null; }
+      if (r && r.ok) { UPDATE_BASE = base; break; }
+    }
+    if (!r || !r.ok) throw new Error('HTTP ' + (r ? r.status : 'offline'));
     const manifest = await r.json();
     const cur = localVersion();
     if (!(manifest.version > cur)) { if (manual) send('ui:toast', `Up to date (v${cur})`); return; }
