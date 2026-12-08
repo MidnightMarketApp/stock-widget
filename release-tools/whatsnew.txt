@@ -1,2 +1,2 @@
-- Zoom into the portfolio and stock charts: scroll or pinch to zoom, scroll sideways to move around, double-click or tap Reset to go back
-- Zooming keeps following live prices when you're looking at the newest part
+- Tidier Discord stock news: hourly headline roundups, new #market-moves and #reddit-buzz channels, posts clear after a day
+- Release notes now list every chart range and chart zoom

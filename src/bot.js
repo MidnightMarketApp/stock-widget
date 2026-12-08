@@ -103,6 +103,7 @@ function createBot(opts) {
   };
 
   // ---------- setup (roles, channels) ----------
+  const NEWS_TOPIC = 'Headlines for the stocks you follow, rounded up once an hour. Price moves are in #market-moves, Reddit in #reddit-buzz. Posts clear after a day. Use /stocks to pick yours.';
   async function setup(g) {
     guild = { id: g.id, name: g.name, owner: g.owner_id };
     roles = new Map((g.roles || []).map(r => [r.name, r]));
@@ -135,12 +136,21 @@ function createBot(opts) {
     let news = byName('stock-news');
     if (!news) news = await api('POST', `/guilds/${guild.id}/channels`, {
       name: 'stock-news', type: 0, parent_id: cat.id,
-      topic: 'Live news, SEC filings and X posts for the stocks you follow. Use /stocks to pick yours.',
+      topic: NEWS_TOPIC,
       permission_overwrites: [
         { id: everyone, type: 0, deny: String(2048n | 274877906944n) },                       // members read only
         { id: botUser.id, type: 1, allow: String(1024n | 2048n | 16384n | 65536n | 131072n) }  // bot: view, send, embed, history, mention
       ]
     });
+    if (news.topic !== NEWS_TOPIC) api('PATCH', `/channels/${news.id}`, { topic: NEWS_TOPIC }).catch(e => log('topic', e.message));
+    // separate read-only feeds so #stock-news stays just headlines
+    const feed = async (name, topic) => byName(name) || api('POST', `/guilds/${guild.id}/channels`, { name, type: 0, parent_id: cat.id, topic,
+      permission_overwrites: [
+        { id: everyone, type: 0, deny: String(2048n | 274877906944n) },
+        { id: botUser.id, type: 1, allow: String(1024n | 2048n | 16384n | 65536n | 131072n) }
+      ] });
+    const moves = await feed('market-moves', 'Market open and close recaps, plus alerts when a followed stock moves 5% or more. Posts clear after a day.').catch(e => { log('moves', e.message); return null; });
+    const buzz = await feed('reddit-buzz', 'Followed stocks that are trending on Reddit, rounded up once an hour. Posts clear after a day.').catch(e => { log('buzz', e.message); return null; });
     let cmds = byName('pick-your-stocks');
     if (!cmds) {
       cmds = await api('POST', `/guilds/${guild.id}/channels`, { name: 'pick-your-stocks', type: 0, parent_id: cat.id,
@@ -157,7 +167,7 @@ function createBot(opts) {
       permission_overwrites: [{ id: everyone, type: 0, deny: String(1024n) }, { id: botUser.id, type: 1, allow: String(1024n | 2048n | 8192n | 536870912n | 65536n) }] });
     const ann = chans.find(c => /announcements/.test(c.name) && (c.type === 0 || c.type === 5));
     const reqCh = chans.find(c => c.name === 'feature-requests' && c.type === 0);
-    st.channels = { news: news.id, cmds: cmds.id, sync: sync.id, friends: friends.id, ann: ann ? ann.id : null, req: reqCh ? reqCh.id : null };
+    st.channels = { news: news.id, moves: moves ? moves.id : null, buzz: buzz ? buzz.id : null, cmds: cmds.id, sync: sync.id, friends: friends.id, ann: ann ? ann.id : null, req: reqCh ? reqCh.id : null };
     await setupDownloads(chans, everyone).catch(e => log('downloads', e.message));
     await setupHistory(chans, everyone, ann).catch(e => { log('history', e.message); status.sources.history = 'error: ' + e.message; });
     archiveUpdates().then(() => cleanAnnouncements()).catch(e => { log('announcements', e.message); status.sources.history = 'archive error: ' + e.message; });
@@ -526,22 +536,22 @@ function createBot(opts) {
   }
 
   // ---------- posting ----------
-  async function post(tickers, embed, quiet) {
-    if (!st.channels.news) return;
+  async function post(tickers, embed, quiet, ch = 'moves') {
+    const id = st.channels[ch] || st.channels.news; if (!id) return;
     const m = quiet ? { allowed_mentions: { parse: [] } } : mentionFor(tickers);
-    await api('POST', `/channels/${st.channels.news}/messages`, { ...m, embeds: [embed] });
+    await api('POST', `/channels/${id}/messages`, { ...m, embeds: [embed] });
     status.lastPost = Date.now();
     setStatus({});
   }
 
   // ---------- tidy feed ----------
-  // News is collected into a queue and posted as one neat digest message (up to 8 stories) at most every 20 minutes.
-  // Overnight (9 PM to 7 AM Eastern) stories wait for a single morning digest. Each stock gets at most 4 stories a day,
+  // News is collected into a queue and posted as one compact digest (up to 6 stories) at most once an hour; Reddit gets its own digest
+  // in #reddit-buzz. Overnight (9 PM to 7 AM Eastern) stories wait for a single morning digest. Each stock gets at most 2 stories a day,
   // stories must actually be about the company, and repeats from other sources are dropped.
   st.names = st.names || {};          // TICKER -> company name
   st.daily = st.daily || {};          // { day, counts: { TICKER: n } }
   st.queue = st.queue || [];
-  const DIGEST_EVERY = 20 * 60 * 1000, PER_DIGEST = 8, PER_STOCK_DAY = 4;
+  const DIGEST_EVERY = 60 * 60 * 1000, PER_DIGEST = 6, PER_STOCK_DAY = 2;
   const GENERIC = new Set(['advanced', 'general', 'united', 'american', 'first', 'international', 'national', 'global', 'the', 'new']);
   const SUFFIX = /\b(incorporated|inc|corp|corporation|company|co|holdings?|group|ltd|plc|sa|nv|ag|class [a-z]|common stock|\.com)\b\.?/gi;
   async function nameOf(t) {
@@ -578,7 +588,7 @@ function createBot(opts) {
     }
     if (!tickers.length) return;
     for (const t of tickers) await nameOf(t);
-    st.queue.push({ ...item, tickers, at: Date.now() });
+    st.queue.push({ ...item, tickers, ch: item.source === 'reddit' && st.channels.buzz ? 'buzz' : 'news', at: Date.now() });
     if (st.queue.length > 40) st.queue.splice(0, st.queue.length - 40);
     opts.save();
   }
@@ -589,32 +599,69 @@ function createBot(opts) {
       description: it.summary ? tidy(it.summary, 180) : undefined, color,
       footer: { text: `${icon} ${it.sourceName || name}${it.extra ? '  ·  ' + it.extra : ''}` }, timestamp: it.time || new Date(it.at).toISOString() };
   }
-  let lastDigest = st.lastDigest || 0;
+  st.lastDigests = st.lastDigests || { news: st.lastDigest || 0 };
+  const hhmm = (t) => new Date(t).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+  // one tidy embed: a line per story (ticker, linked headline, source and time underneath)
+  function digestEmbed(pick, ch, morning) {
+    const lines = pick.map(it => {
+      const [icon, name] = SRC[it.source] || ['📰', it.source || 'News'];
+      const when = Date.parse(it.time) || it.at;
+      return `${it.tickers.map(t => '**$' + t + '**').join(' ')}  [${tidy(it.title, 140).replace(/[[\]]/g, '')}](${it.url || 'https://finance.yahoo.com/quote/' + it.tickers[0]})\n-# ${icon} ${it.sourceName || name}${it.extra ? ' · ' + it.extra : ''} · ${hhmm(when)}`;
+    });
+    const title = ch === 'buzz' ? '👽 Reddit buzz' : morning ? '☀️ Overnight news' : '🗞 Latest news';
+    return { title, description: lines.join('\n\n').slice(0, 4000), color: ch === 'buzz' ? 0xff4500 : COLORS.purple };
+  }
   async function flush(force) {
     if (!st.channels.news || !st.queue.length) return;
     const now = etParts();
     if (!force && quiet()) return;                                    // hold overnight
-    if (!force && Date.now() - lastDigest < DIGEST_EVERY) return;
     if (st.daily.day !== now.day) st.daily = { day: now.day, counts: {} };
-    const morning = st.queue.some(q => q.held);
-    // newest first, one story per stock per digest, daily cap per stock
-    const pick = [], used = new Set();
-    for (const it of [...st.queue].sort((a, b) => (Date.parse(b.time) || b.at) - (Date.parse(a.time) || a.at))) {
-      if (pick.length >= PER_DIGEST) break;
-      if (it.tickers.some(t => used.has(t))) continue;
-      if (it.tickers.every(t => (st.daily.counts[t] || 0) >= PER_STOCK_DAY)) continue;
-      pick.push(it); it.tickers.forEach(t => used.add(t));
+    for (const ch of ['news', 'buzz']) {
+      const mine = st.queue.filter(it => (it.ch || 'news') === ch);
+      if (!mine.length || (!force && Date.now() - (st.lastDigests[ch] || 0) < DIGEST_EVERY)) continue;
+      const morning = mine.some(q => q.held);
+      // newest first, one story per stock per digest, daily cap per stock
+      const pick = [], used = new Set();
+      for (const it of [...mine].sort((a, b) => (Date.parse(b.time) || b.at) - (Date.parse(a.time) || a.at))) {
+        if (pick.length >= PER_DIGEST) break;
+        if (it.tickers.some(t => used.has(t))) continue;
+        if (it.tickers.every(t => (st.daily.counts[t] || 0) >= PER_STOCK_DAY)) continue;
+        pick.push(it); it.tickers.forEach(t => used.add(t));
+      }
+      if (!pick.length) continue;
+      pick.forEach(it => it.tickers.forEach(t => st.daily.counts[t] = (st.daily.counts[t] || 0) + 1));
+      st.queue = st.queue.filter(it => !pick.includes(it));
+      st.lastDigests[ch] = Date.now(); opts.save();
+      const m = mentionFor([...new Set(pick.flatMap(it => it.tickers))].sort());
+      await api('POST', `/channels/${st.channels[ch] || st.channels.news}/messages`, { content: m.content || undefined, allowed_mentions: m.allowed_mentions,
+        embeds: [digestEmbed(pick.sort((a, b) => a.tickers[0].localeCompare(b.tickers[0])), ch, morning)] });
+      status.lastPost = Date.now(); setStatus({});
     }
-    st.queue = st.queue.filter(it => !pick.includes(it) && Date.now() - it.at < 12 * 3600e3 && !it.tickers.every(t => (st.daily.counts[t] || 0) >= PER_STOCK_DAY));
-    if (!pick.length) { opts.save(); return; }
-    pick.forEach(it => it.tickers.forEach(t => st.daily.counts[t] = (st.daily.counts[t] || 0) + 1));
-    lastDigest = st.lastDigest = Date.now(); opts.save();
-    const tick = [...new Set(pick.flatMap(it => it.tickers))].sort();
-    const m = mentionFor(tick);
-    const head = morning ? '☀️ **Overnight news**' : `🗞 **News update**`;
-    await api('POST', `/channels/${st.channels.news}/messages`, { content: head + (m.content ? '  ' + m.content : ''), allowed_mentions: m.allowed_mentions,
-      embeds: pick.sort((a, b) => a.tickers[0].localeCompare(b.tickers[0])).map(storyEmbed) });
-    status.lastPost = Date.now(); setStatus({});
+    st.queue = st.queue.filter(it => Date.now() - it.at < 12 * 3600e3 && !it.tickers.every(t => (st.daily.counts[t] || 0) >= PER_STOCK_DAY));
+    opts.save();
+  }
+  // keep the feeds short: the bot deletes its own posts older than a day (pinned messages stay)
+  async function cleanFeeds() {
+    if (stopped) return;
+    let removed = 0;
+    for (const ch of ['news', 'moves', 'buzz']) {
+      const id = st.channels[ch]; if (!id) continue;
+      try {
+        let before = '';
+        for (let page = 0; page < 5; page++) {
+          const msgs = await api('GET', `/channels/${id}/messages?limit=100${before}`);
+          if (!msgs.length) break;
+          for (const m of msgs) {
+            if (m.pinned || !botUser || m.author.id !== botUser.id || Date.now() - Date.parse(m.timestamp) < 24 * 3600e3) continue;
+            await api('DELETE', `/channels/${id}/messages/${m.id}`, undefined, 'Feed cleanup (older than a day)').catch(e => log('cleanup', e.message));
+            removed++; await sleep(600);
+          }
+          before = '&before=' + msgs[msgs.length - 1].id;
+          if (msgs.length < 100) break;
+        }
+      } catch (e) { log('cleanup', e.message); }
+    }
+    status.sources.cleanup = `ok (${removed} old posts removed last run)`; setStatus({});
   }
   let flushTimer = null;
   function flushLoop() {
@@ -901,7 +948,7 @@ function createBot(opts) {
             const hit = g.filter(t => new RegExp('\\$' + t.replace('.', '\\.') + '\\b', 'i').test(p.text));
             const u = users[p.author_id] || {};
             await post(hit.length ? hit : g, { author: { name: `𝕏 ${u.name || ''} @${u.username || ''}` }, description: p.text.slice(0, 900),
-              url: `https://x.com/${u.username || 'i'}/status/${p.id}`, color: 0x111111, timestamp: p.created_at });
+              url: `https://x.com/${u.username || 'i'}/status/${p.id}`, color: 0x111111, timestamp: p.created_at }, false, 'news');
           }
         }
       }
@@ -964,16 +1011,18 @@ function createBot(opts) {
   setTimeout(pollReddit, 40000);
   setTimeout(pollPrices, 50000);
   setTimeout(flushLoop, 45000);
+  setTimeout(cleanFeeds, 90000);
+  const cleanTimer = setInterval(cleanFeeds, 60 * 60 * 1000);
   setTimeout(() => { saveRequests(); pollBuilds(); }, 20000);
   const ownerTimer = setInterval(syncOwner, 10 * 60 * 1000);
 
   return {
     status: () => ({ ...status }),
-    _test: { queue, flush, about, storyEmbed, setupDownloads, cleanAnnouncements, archiveUpdates, setupHistory, onRequestMessage, onInteraction, pollBuilds, setGuild: (g, u) => { guild = g; botUser = u; } },
+    _test: { queue, flush, cleanFeeds, digestEmbed, about, storyEmbed, setupDownloads, cleanAnnouncements, archiveUpdates, setupHistory, onRequestMessage, onInteraction, pollBuilds, setGuild: (g, u) => { guild = g; botUser = u; } },
     syncOwner,
     update(o) { Object.assign(opts, o); },
     stop() {
-      stopped = true; clearInterval(hbTimer); clearInterval(ownerTimer); clearTimeout(flushTimer);
+      stopped = true; clearInterval(hbTimer); clearInterval(ownerTimer); clearInterval(cleanTimer); clearTimeout(flushTimer);
       try { ws && ws.close(1000); } catch {} try { newsWs && newsWs.close(1000); } catch {}
       setStatus({ state: 'stopped' });
     }

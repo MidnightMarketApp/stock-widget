@@ -1,7 +1,7 @@
 Features
 
 Live prices
-- Live portfolio chart (1H, 1D, 1W) for both accounts combined, right on the main screen
+- Live Robinhood-style portfolio chart (1H, 1D, 1W, 1M, 3M, 1Y, 5Y) for both accounts combined, right on the main screen
 - Prices update as often as every 2 seconds during market hours
 - Pre-market and after-hours prices
 - Overnight prices from the same overnight market Robinhood uses (requires free Alpaca keys)
@@ -21,6 +21,7 @@ Views
 
 Stock details
 - Tap any stock for an interactive chart from 1 day to 5 years
+- Zoom into any chart: scroll or pinch to zoom, scroll sideways to move, double-click to reset
 - Your average cost shown on the chart
 - Day range, 52-week range, volume, and your position in each account
 
