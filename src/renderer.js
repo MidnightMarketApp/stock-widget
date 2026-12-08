@@ -1714,7 +1714,10 @@ function renderDiscord() {
     ? '<span class="up">● Linked.</span> Your stock list is shared with the Midnight Market Discord.'
     : 'Not linked.';
   $('discUnlink').hidden = !store.discordLinked;
+  $('discShareWk').checked = store.discordShareReturns === true;
+  $('discShareWk').disabled = !store.discordLinked;
 }
+$('discShareWk').onchange = async (e) => { store = await api.setStore({ discordShareReturns: e.target.checked }); renderDiscord(); };
 $('discLink').onclick = async () => {
   const msg = $('discMsg'); msg.className = 'alp-msg';
   const code = $('discCode').value.trim();

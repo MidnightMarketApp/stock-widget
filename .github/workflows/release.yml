@@ -97,7 +97,7 @@ jobs:
       - name: Decide whether to announce
         run: |
           # Announce only real widget updates. Skip when only the Discord bot changed or the release is marked bot-only.
-          CHANGED=$(git diff --name-only HEAD~1 HEAD -- . ':!manifest.json' ':!release-tools' ':!.github' ':!README.md' | grep -v -E '^(src/bot\.js|src/ws-lite\.js|assets/bot-.*)$' || true)
+          CHANGED=$(git diff --name-only HEAD~1 HEAD -- . ':!manifest.json' ':!release-tools' ':!.github' ':!README.md' | grep -v -E '^(src/bot\.js|src/bot-extras\.js|src/ws-lite\.js|assets/bot-.*)$' || true)
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "ANNOUNCE=yes" >> "$GITHUB_ENV"; echo "Run by hand: announcing"
           elif [ "$(cat release-tools/announce.txt 2>/dev/null)" = "no" ] || [ -z "$CHANGED" ]; then

@@ -22,6 +22,7 @@ function createBot(opts) {
   st.channels = st.channels || {};
 
   let ws = null, hbTimer = null, seq = null, sessionId = null, resumeUrl = null, stopped = false;
+  let extras = null;
   let appId = null, botUser = null, guild = null, roles = new Map();   // name -> role
   const status = { state: 'starting', user: null, guild: null, error: null, lastPost: null, sources: {} };
   const setStatus = (p) => { Object.assign(status, p); opts.onStatus && opts.onStatus({ ...status }); };
@@ -171,6 +172,7 @@ function createBot(opts) {
     await setupDownloads(chans, everyone).catch(e => log('downloads', e.message));
     await setupHistory(chans, everyone, ann).catch(e => { log('history', e.message); status.sources.history = 'error: ' + e.message; });
     await setupTickets(chans, everyone).catch(e => { log('tickets', e.message); status.sources.tickets = 'error: ' + e.message; });
+    await extras.setup(await api('GET', `/guilds/${guild.id}/channels`), everyone, cat).catch(e => { log('extras', e.message); status.sources.extras = 'error: ' + e.message; });
     archiveUpdates().then(() => cleanAnnouncements()).catch(e => { log('announcements', e.message); status.sources.history = 'archive error: ' + e.message; });
     // give Friends to everyone already here (except bots and the owner)
     try {
@@ -195,7 +197,11 @@ function createBot(opts) {
       { name: 'mystocks', description: 'See the stocks you follow' },
       { name: 'news', description: 'Latest headlines for a stock', options: [{ type: 3, name: 'ticker', description: 'Ticker, like NVDA', required: true }] },
       { name: 'link', description: 'Auto-follow the stocks in your Midnight Market widget' },
-      { name: 'unlink', description: 'Stop auto-following from your widget' }
+      { name: 'unlink', description: 'Stop auto-following from your widget' },
+      { name: 'chart', description: 'A chart card for any stock', options: [{ type: 3, name: 'ticker', description: 'Ticker, like NVDA', required: true },
+        { type: 3, name: 'range', description: 'Time range', required: false, choices: ['1D', '1W', '1M', '3M', '6M', '1Y', '5Y'].map(v => ({ name: v, value: v })) }] },
+      { name: 'alert', description: 'DM me when a stock hits a price', options: [{ type: 3, name: 'ticker', description: 'Ticker, like NVDA', required: true },
+        { type: 10, name: 'price', description: 'Price, like 150', required: true }] }
     ]);
     setStatus({ state: 'online', guild: guild.name, error: null });
     log('ready in', guild.name);
@@ -231,6 +237,16 @@ function createBot(opts) {
   const reply = (i, data, type = 4) => api('POST', `/interactions/${i.id}/${i.token}/callback`, { type, data: { flags: 64, ...data } });
   const list = (t) => t.length ? t.map(x => '`' + x + '`').join(' ') : '_none yet_';
 
+  function stocksPicker(i, uid) {
+    const mine = userTickers(uid);
+    const pool = [...new Set([...mine, ...followed(), ...(opts.getOwnTickers() || [])])].filter(t => TICKER.test(t)).sort().slice(0, 25);
+    if (!pool.length) return reply(i, { content: 'No stocks in the list yet. Add any with `/follow NVDA AAPL`.' });
+    return reply(i, {
+      content: 'Pick the stocks you want news for (stocks from your linked widget stay on):',
+      components: [{ type: 1, components: [{ type: 3, custom_id: 'pick', min_values: 0, max_values: pool.length,
+        options: pool.map(t => ({ label: '$' + t, value: t, default: mine.includes(t) })) }] }]
+    });
+  }
   async function onInteraction(i) {
     const uid = (i.member && i.member.user && i.member.user.id) || (i.user && i.user.id);
     try {
@@ -252,15 +268,10 @@ function createBot(opts) {
           const u = st.subs[uid] || {};
           return reply(i, { content: `**You follow:** ${list(userTickers(uid))}` + ((u.auto || []).length ? `\nFrom your widget: ${list(u.auto)}` : '') });
         }
-        if (name === 'stocks') {
-          const mine = userTickers(uid);
-          const pool = [...new Set([...mine, ...followed(), ...(opts.getOwnTickers() || [])])].filter(t => TICKER.test(t)).sort().slice(0, 25);
-          if (!pool.length) return reply(i, { content: 'No stocks in the list yet. Add any with `/follow NVDA AAPL`.' });
-          return reply(i, {
-            content: 'Pick the stocks you want news for (stocks from your linked widget stay on):',
-            components: [{ type: 1, components: [{ type: 3, custom_id: 'pick', min_values: 0, max_values: pool.length,
-              options: pool.map(t => ({ label: '$' + t, value: t, default: mine.includes(t) })) }] }]
-          });
+        if (name === 'stocks') return stocksPicker(i, uid);
+        if (name === 'chart' || name === 'alert') {   // same as the buttons in #stock-tools
+          const comps = name === 'chart' ? [['sym', opt('ticker')], ['range', opt('range') || '1M']] : [['sym', opt('ticker')], ['price', String(opt('price') ?? '')]];
+          return extras.onInteraction({ ...i, type: 5, data: { custom_id: 'mm:f:' + name, components: comps.map(([custom_id, value]) => ({ components: [{ custom_id, value }] })) } }, uid);
         }
         if (name === 'news') {
           const t = cleanList(opt('ticker'))[0];
@@ -280,6 +291,7 @@ function createBot(opts) {
         }
       }
       if ((i.type === 3 || i.type === 5) && /^tk:/.test(i.data.custom_id || '')) return onTicket(i, uid);
+      if ((i.type === 3 || i.type === 5) && /^mm:/.test(i.data.custom_id || '')) return extras.onInteraction(i, uid);
       if (i.type === 3 && /^fr:/.test(i.data.custom_id)) return onRequestButton(i, uid);
       if (i.type === 3 && i.data.custom_id === 'pick') {
         const chosen = cleanList((i.data.values || []).join(' '));
@@ -303,6 +315,7 @@ function createBot(opts) {
       if (j.mm === 1 && j.u && st.links[j.u] && st.links[j.u] === j.t) {
         const t = cleanList((j.tickers || []).join(' ')).slice(0, 200).sort();
         await follow(j.u, t, 'auto');
+        extras.onWidgetSync(j.u, j.wk ?? null).catch(e => log('board', e.message));
         log('synced', t.length, 'tickers for', j.u);
       }
     } catch (e) { log('sync', e.message); }
@@ -310,6 +323,7 @@ function createBot(opts) {
   }
 
   async function onMemberAdd(m) {
+    extras.welcome(m);
     if (st.channels.friends && m.user && !m.user.bot) api('PUT', `/guilds/${m.guild_id}/members/${m.user.id}/roles/${st.channels.friends}`).catch(e => log(e.message));
   }
 
@@ -783,8 +797,8 @@ function createBot(opts) {
   async function cleanFeeds() {
     if (stopped) return;
     let removed = 0;
-    for (const ch of ['news', 'moves', 'buzz']) {
-      const id = st.channels[ch]; if (!id) continue;
+    for (const ch of ['news', 'moves', 'buzz', 'start']) {
+      const id = ch === 'start' ? extras.channels().start : st.channels[ch]; if (!id) continue;
       try {
         let before = '';
         for (let page = 0; page < 5; page++) {
@@ -809,6 +823,7 @@ function createBot(opts) {
     if (quiet()) st.queue.forEach(q => q.held = true);
     const m = etParts().mins;
     flush(m >= 7 * 60 && m < 7 * 60 + 5 && st.queue.some(q => q.held)).catch(e => log('digest', e.message));
+    extras.tick().catch(e => log('extras tick', e.message));
     flushTimer = setTimeout(flushLoop, 60 * 1000);
   }
 
@@ -977,9 +992,13 @@ function createBot(opts) {
             const level = Math.floor(Math.abs(x.p) / 5) * 5;   // alert at 5%, 10%, 15%...
             if (level >= 5 && level > (done[x.t] || 0)) {
               done[x.t] = level; opts.save();
-              await post([x.t], { title: `${x.p >= 0 ? '🚀' : '📉'} $${x.t} is ${x.p >= 0 ? 'up' : 'down'} ${Math.abs(x.p).toFixed(1)}% today`,
+              const embed = { title: `${x.p >= 0 ? '🚀' : '📉'} $${x.t} is ${x.p >= 0 ? 'up' : 'down'} ${Math.abs(x.p).toFixed(1)}% today`,
                 description: `Now $${x.q.price.toFixed(2)} (yesterday's close $${x.q.prevClose.toFixed(2)})`, color: x.p >= 0 ? COLORS.green : COLORS.red,
-                author: { name: '⚡ Big move' }, timestamp: new Date().toISOString() });
+                author: { name: '⚡ Big move' }, timestamp: new Date().toISOString() };
+              const card = await extras.bigMoveCard(x.t);
+              if (card && st.channels.moves) { embed.image = { url: 'attachment://' + card.name };
+                await extras.sendFiles('POST', `/channels/${st.channels.moves}/messages`, { ...mentionFor([x.t]), embeds: [embed] }, [card]).catch(e => log('move card', e.message)); }
+              else await post([x.t], embed);
             }
           }
         }
@@ -1143,6 +1162,10 @@ function createBot(opts) {
     else if (t === 'GUILD_MEMBER_ADD') onMemberAdd(d);
   }
 
+  extras = require('./bot-extras.js').createExtras({ api, st, opts, log, followed, mentionFor, ensureRole, cleanList, sleep, COLORS, etParts,
+    getGuild: () => guild, getBot: () => botUser, getApp: () => appId, stocksPicker, channel: (k) => st.channels[k],
+    downloadChannel: (n) => st.guides && st.guides[n] && st.guides[n].ch, helpChannel: () => st.channels.help,
+    latestNews: (t) => alpacaNews(t, 5), setSource: (k, v) => { status.sources[k] = v; setStatus({}); } });
   connect();
   startNews();
   setTimeout(pollSec, 20000);

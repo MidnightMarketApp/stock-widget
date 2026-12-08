@@ -498,6 +498,8 @@ function startBot() {
       xDailyCap: data.xDailyCap || 200,
       getOwnTickers: ownTickers,
       getQuote: fetchQuote,
+      getChart: (sym, range) => fetchChart(sym, range),
+      renderPng,
       dataDir: process.resourcesPath,
       httpFetch: (u, i) => require('electron').net.fetch(u, i),
       state: data.botState,
@@ -525,16 +527,45 @@ function withInvite(st) {
 }
 ipcMain.handle('bot:status', () => withInvite(bot ? bot.status() : botStatus));
 
+// ---------- weekly % for the Discord leaderboard (opt-in; only the % is sent, never shares or dollars) ----------
+async function weeklyReturn() {
+  const sh = {};
+  for (const a of ACCOUNTS) for (const h of (data.accounts[a] || [])) if (+h.shares > 0) sh[h.symbol] = (sh[h.symbol] || 0) + +h.shares;
+  let now = 0, then = 0;
+  for (const sym of Object.keys(sh)) {
+    const c = await fetchChart(sym, '1mo').catch(() => null);
+    const pts = (c && c.points) || []; if (pts.length < 6) continue;
+    const last = pts[pts.length - 1].v, wkAgo = pts[Math.max(0, pts.length - 6)].v;   // 5 trading days back
+    now += sh[sym] * last; then += sh[sym] * wkAgo;
+  }
+  return then > 0 ? +(now / then - 1).toFixed(5) : null;
+}
+
+// ---------- chart cards for the Discord bot: render HTML in a hidden window and capture it as a PNG ----------
+async function renderPng(html, w, h) {
+  const { BrowserWindow: BW } = require('electron');
+  const pw = new BW({ show: false, width: w, height: h, useContentSize: true, frame: false, webPreferences: { offscreen: true, javascript: false } });
+  try {
+    await pw.loadURL('data:text/html;base64,' + Buffer.from(html).toString('base64'));
+    await new Promise(r => setTimeout(r, 200));
+    const img = await pw.webContents.capturePage({ x: 0, y: 0, width: w, height: h });
+    return img.resize({ width: w, height: h }).toPNG();
+  } finally { pw.destroy(); }
+}
+
 // ---------- link this widget to the Midnight Market Discord (tickers only) ----------
 let lastSync = { key: null, at: 0 };
 async function syncDiscord(force) {
   const link = data.discordLink;
   if (!link || data.discordShare === false) return { ok: false };
   const tickers = ownTickers().sort();
-  const key = tickers.join(',');
-  if (!force && key === lastSync.key && Date.now() - lastSync.at < 6 * 3600e3) return { ok: true, skipped: true };
+  const share = data.discordShareReturns === true;
+  const key = tickers.join(',') + (share ? '|wk' : '');
+  // with the weekly leaderboard on, refresh the % every 2 hours; otherwise only when tickers change (or every 6 hours)
+  if (!force && key === lastSync.key && Date.now() - lastSync.at < (share ? 2 : 6) * 3600e3) return { ok: true, skipped: true };
+  const wk = share ? await weeklyReturn().catch(() => null) : null;
   const r = await fetch(link.w, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'Midnight Market widget', content: JSON.stringify({ mm: 1, u: link.u, t: link.t, tickers }) }) });
+    body: JSON.stringify({ username: 'Midnight Market widget', content: JSON.stringify({ mm: 1, u: link.u, t: link.t, tickers, wk }) }) });
   if (!r.ok) throw new Error('Discord said ' + r.status + (r.status === 404 ? ' (the link expired; run /link again)' : ''));
   lastSync = { key, at: Date.now() };
   return { ok: true, count: tickers.length };
@@ -570,6 +601,7 @@ ipcMain.handle('store:set', (_e, patch) => {
   const accountsChanged = safe.accounts && JSON.stringify(safe.accounts) !== JSON.stringify(data.accounts);
   data = { ...data, ...safe };
   if (accountsChanged) { syncDiscord(false).catch(() => {}); if (bot) bot.syncOwner(); }
+  if ('discordShareReturns' in safe) syncDiscord(true).catch(() => {});
   applySettings();
   save();
   rebuildTrayMenu();

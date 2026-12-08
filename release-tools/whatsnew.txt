@@ -1,1 +1,3 @@
-- Empty average-cost boxes now fill in from your imported Fidelity history (matches Fidelity's average cost). Type a cost any time to override it
+- Discord upgrade: clickable #stock-tools with chart cards, price alerts, weekly picks and news (no typing needed)
+- Live market stats, an 8:30 AM briefing, weekly earnings and chart cards on big moves
+- Opt-in weekly leaderboard: turn on Share my weekly % in the widget's Discord settings (only the % is shared)
