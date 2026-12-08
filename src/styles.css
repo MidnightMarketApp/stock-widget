@@ -510,3 +510,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* click-and-drag bracket */
 .b-t { font-size: 9.5px; font-weight: 700; fill: #fff; }
+
+/* buy/sell history import */
+.trade-box { margin-top: 14px; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.05); }
+.tb-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12.5px; }
+.tb-head .muted { font-size: 11px; }
+.link-btn.danger { color: var(--red); }

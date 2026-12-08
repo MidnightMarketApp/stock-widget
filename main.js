@@ -33,6 +33,7 @@ const DEFAULTS = {
   watchlist: [],           // ['TSLA', ...]
   alerts: [],              // [{ id, symbol, type: above|below|move, value, active }]
   history: [],             // [{ d: 'YYYY-MM-DD', t, i, r }] daily portfolio values
+  trades: [],              // imported buys and sells: [{ d, sym, qty (+buy / -sell), price, a: 'individual'|'roth' }]
   view: 'list',            // list | alloc | hist
   autoImport: true,        // pick up Fidelity positions CSVs from Downloads
   lastAutoImport: null,
@@ -256,6 +257,67 @@ function parseFidelityPositions(text) {
   return [...out].map(([name, agg]) => ({ name, holdings: toList(agg) })).filter(g => g.holdings.length);
 }
 
+// ---------- Fidelity activity (buy / sell history) import ----------
+// Fidelity.com → Activity & Orders → History → Download. Gives the real number of shares you held on each past day,
+// so the history charts stop assuming you always owned today's shares.
+const isActivityCsv = (text) => { const h = text.slice(0, 3000).toLowerCase(); return h.includes('run date') && h.includes('action') && h.includes('symbol'); };
+function parseFidelityActivity(text) {
+  const rows = parseCsv(text.replace(/^﻿/, ''));
+  const hi = rows.findIndex(r => r.some(c => /^run date$/i.test(c.trim())) && r.some(c => /^action$/i.test(c.trim())));
+  if (hi < 0) throw new Error('This doesn\'t look like a Fidelity activity file (no "Run Date" and "Action" columns).');
+  const head = rows[hi].map(c => c.trim().toLowerCase());
+  const col = (re) => head.findIndex(h => re.test(h));
+  const iDate = col(/^run date$/), iAct = col(/^action$/), iSym = col(/^symbol$/), iQty = col(/^quantity$/),
+        iPrice = col(/^price( \(\$\))?$/), iAcct = col(/^account( name)?$/), iNum = col(/^account number$/), iDesc = col(/description/);
+  if (iQty < 0 || iSym < 0) throw new Error('No "Symbol" or "Quantity" column found.');
+  const out = [];
+  for (const r of rows.slice(hi + 1)) {
+    const m = String(r[iDate] || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (!m) continue;                                                          // footer text
+    const sym = String(r[iSym] || '').trim().toUpperCase();
+    if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(sym) || sym.endsWith('**')) continue;   // cash, money market, options, CUSIPs
+    const act = String(r[iAct] || '').trim();
+    if (/money market|core position/i.test(act + ' ' + (iDesc >= 0 ? r[iDesc] : '')) || /^[A-Z]{3}XX$/.test(sym)) continue;   // cash sweep (SPAXX etc.)
+    if (/split/i.test(act)) continue;                                          // chart prices are already split-adjusted
+    const qty = num(r[iQty]);
+    if (!qty) continue;                                                        // dividends, fees, interest
+    out.push({ d: `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`, sym, qty: +qty.toFixed(6), price: iPrice >= 0 ? num(r[iPrice]) : null,
+      acct: [iAcct >= 0 ? r[iAcct] : '', iNum >= 0 ? r[iNum] : ''].join(' ').trim(), act: act.slice(0, 60) });
+  }
+  return out;
+}
+// add trades to the saved history, replacing whatever was saved for the same accounts and dates (so importing twice is safe)
+function applyTrades(list, fallback) {
+  const single = !list.some(t => t.acct);
+  const bucket = (a) => /roth/i.test(a) ? 'roth' : /individual|brokerage|joint/i.test(a) ? 'individual' : (single ? fallback : 'individual');
+  const add = list.map(t => ({ d: t.d, sym: t.sym, qty: t.qty, price: t.price, act: t.act, a: bucket(t.acct) }));
+  if (!add.length) return null;
+  const span = {};
+  for (const t of add) { const x = span[t.a] || (span[t.a] = { lo: t.d, hi: t.d }); if (t.d < x.lo) x.lo = t.d; if (t.d > x.hi) x.hi = t.d; }
+  const keep = (data.trades || []).filter(t => !(span[t.a] && t.d >= span[t.a].lo && t.d <= span[t.a].hi));
+  data.trades = [...keep, ...add].sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
+  save();
+  const lo = add.reduce((m, t) => t.d < m ? t.d : m, add[0].d);
+  const accts = Object.keys(span).map(a => a === 'roth' ? 'Roth IRA' : 'Individual').join(' and ');
+  return `Imported ${add.length} buys and sells (${accts}) since ${new Date(lo + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
+}
+ipcMain.handle('import:activity', async (_e, fallback) => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Choose your Fidelity activity history CSV',
+    defaultPath: app.getPath('downloads'),
+    filters: [{ name: 'CSV', extensions: ['csv'] }],
+    properties: ['openFile']
+  });
+  if (r.canceled || !r.filePaths[0]) return { canceled: true };
+  try {
+    const list = parseFidelityActivity(fs.readFileSync(r.filePaths[0], 'utf8'));
+    if (!list.length) return { error: 'No buys or sells found in that file.' };
+    const summary = applyTrades(list, ACCOUNTS.includes(fallback) ? fallback : 'individual');
+    return { summary, store: publicData() };
+  } catch (e) { return { error: e.message }; }
+});
+ipcMain.handle('trades:clear', () => { data.trades = []; save(); return publicData(); });
+
 ipcMain.handle('import:fidelity', async () => {
   const r = await dialog.showOpenDialog(win, {
     title: 'Choose your Fidelity positions CSV',
@@ -292,6 +354,15 @@ function autoImportFile(full) {
   if (data.lastAutoImport === sig) return;
   let text;
   try { text = fs.readFileSync(full, 'utf8'); } catch { return; }
+  if (isActivityCsv(text)) {                    // a buy/sell history file
+    let summary = null;
+    try { summary = applyTrades(parseFidelityActivity(text), ACCOUNTS.includes(data.activeAccount) ? data.activeAccount : 'individual'); } catch { return; }
+    if (!summary) return;
+    data.lastAutoImport = sig; save();
+    send('ui:imported', { store: publicData(), summary });
+    try { if (Notification.isSupported()) new Notification({ title: APP_NAME, body: summary + ` (${path.basename(full)})` }).show(); } catch {}
+    return;
+  }
   const head = text.slice(0, 2000).toLowerCase();
   if (!(head.includes('symbol') && head.includes('quantity') && head.includes('account'))) return;  // not a Fidelity positions file
   let groups;

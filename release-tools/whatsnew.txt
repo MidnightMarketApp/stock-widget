@@ -1,1 +1,2 @@
-- Click and drag now shows a bracket with the time between the two points (like 3h 47m or 12 days)
+- Import your Fidelity buy and sell history (Settings → Holdings, or just download it) so history charts use the shares you actually held each day
+- Gains on history charts now leave out money you added or took out

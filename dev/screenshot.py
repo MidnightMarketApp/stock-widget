@@ -33,7 +33,7 @@ MOCK = r"""
     fetchQuotes: async (syms) => syms.map(s => ({ symbol:s, ok:true, data:quote(s) })),
     fetchChart: async (s, range) => { const q = quote(s); const [p, c] = px[s] || [100, 99];
       const R = { live: [390, 60e3, 0.01], week: [390, 5 * 60e3, 0.03], pm1: [160, 4.5 * 3600e3, 0.08], pm3: [450, 4.8 * 3600e3, 0.15],
-                  py1: [252, 1.45 * 864e5, 0.35], py5: [1260, 1.45 * 864e5, 0.9], '5d': [130, 2700e3, 0.03] }[range] || [78, 300e3, 0.01];
+                  py1: [252, 1.45 * 864e5, 0.35], py5: [1260, 1.45 * 864e5, 0.9], '5d': [130, 2700e3, 0.03], '1y': [252, 1.45 * 864e5, 0.35], '5y': [1260, 1.45 * 864e5, 0.9] }[range] || [78, 300e3, 0.01];
       const [n, step, grow] = R, seed = s.charCodeAt(0) + s.length, startV = c * (1 - grow);
       const pts = Array.from({ length: n }, (_, i) => ({ t: Date.now() - (n - i) * step,
         v: startV + (c - startV) * (i / (n - 1)) + Math.sin(i / (7 + seed % 5) + seed) * p * 0.006 * (1 + grow * 4) + Math.sin(i / 2.3 + seed) * p * 0.0015 }));

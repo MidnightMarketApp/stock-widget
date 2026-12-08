@@ -425,21 +425,48 @@ function recordSample() {
     });
   }
 }
+// ---------- imported buy/sell history (Fidelity activity CSV) ----------
+// Shares held at time t = today's shares, minus what was bought after t, plus what was sold after t.
+const tradesFor = (scope) => (store.trades || []).filter(t => scope === 'total' || t.a === scope);
+function sharesOverTime(scope, current) {
+  const by = new Map();
+  for (const t of tradesFor(scope)) {
+    if (!by.has(t.sym)) by.set(t.sym, []);
+    by.get(t.sym).push({ t: Date.parse(t.d + 'T09:30:00-05:00'), q: +t.qty || 0 });
+  }
+  return {
+    syms: (since = 0) => [...new Set([...Object.keys(current).filter(s => current[s] > 0), ...[...by].filter(([, l]) => l.some(x => x.t > since)).map(([s]) => s)])],
+    at: (sym, t) => { let n = current[sym] || 0; for (const x of by.get(sym) || []) if (x.t > t) n -= x.q; return n > 1e-9 ? n : 0; }
+  };
+}
+// money moved in by buys (minus money taken out by sells) after time t, so gains don't count your own deposits
+function netBuys(scope, t) {
+  let put = 0, buys = 0;
+  for (const x of tradesFor(scope)) {
+    if (Date.parse(x.d + 'T09:30:00-05:00') <= t || x.price == null) continue;
+    const amt = x.qty * x.price; put += amt; if (amt > 0) buys += amt;
+  }
+  return { put, buys };
+}
+const SPAN_MS = { '1h': 864e5, '1d': 864e5, '1w': 7 * 864e5, '1m': 31 * 864e5, '3m': 92 * 864e5, '1y': 366 * 864e5, '5y': 1830 * 864e5 };
+
 async function portfolioSeries(range) {
-  const hold = mergeHoldings(store.accounts.individual || [], store.accounts.roth || []).filter(h => h.shares > 0);
-  if (!hold.length) return null;
+  const cur = {};
+  for (const h of mergeHoldings(store.accounts.individual || [], store.accounts.roth || [])) cur[h.symbol] = (cur[h.symbol] || 0) + (+h.shares || 0);
+  const held = sharesOverTime('total', cur), syms = held.syms(Date.now() - SPAN_MS[range]);   // includes stocks sold during this range
+  if (!syms.length) return null;
   const long = PC_LONG[range];
   const step = long ? long[1] : 60e3;
-  const charts = await Promise.all(hold.map(h => getChart(h.symbol, long ? long[0] : 'live', long ? long[2] : 50e3).catch(() => null)));
-  const lines = hold.map((h, k) => {
+  const charts = await Promise.all(syms.map(s => getChart(s, long ? long[0] : 'live', long ? long[2] : 50e3).catch(() => null)));
+  const lines = syms.map((sym, k) => {
     const pts = ((charts[k] && charts[k].points) || []).map(p => ({ t: (step >= 864e5 ? Math.floor : Math.round)(p.t / step) * step, v: p.v }));
-    const q = quotes[h.symbol];
-    return { sh: h.shares, pts, i: 0, last: pts.length ? pts[0].v : (q && (q.prevClose ?? q.price)) };
+    const q = quotes[sym];
+    return { sym, pts, i: 0, last: pts.length ? pts[0].v : (q && (q.prevClose ?? q.price)) };
   });
   const all = lines.flatMap(L => L.pts.map(p => p.t));
   if (!all.length) return null;
   const tFirst = Math.min(...all), tLast = Math.max(...all);
-  const valueAt = (t) => { let v = 0; for (const L of lines) { while (L.i < L.pts.length && L.pts[L.i].t <= t) { L.last = L.pts[L.i].v; L.i++; } v += L.sh * (L.last || 0); } return v; };
+  const valueAt = (t) => { let v = 0; for (const L of lines) { while (L.i < L.pts.length && L.pts[L.i].t <= t) { L.last = L.pts[L.i].v; L.i++; } v += held.at(L.sym, t) * (L.last || 0); } return v; };
   const now = Date.now(), liveV = livePortfolioValue();
 
   if (long) {
@@ -475,12 +502,14 @@ async function renderPChart() {
     document.querySelectorAll('#pcSeg button').forEach(b => b.classList.toggle('on', b.dataset.r === range));
     const pts = await portfolioSeries(range);
     if (!pts || pts.length < 2) { $('pcChg').textContent = 'Loading chart…'; return; }
-    const first = (range === '1d' && prevCloseTotal()) || pts[0].v, last = pts[pts.length - 1].v, chg = last - first;
+    const first = (range === '1d' && prevCloseTotal()) || pts[0].v, last = pts[pts.length - 1].v;
+    const flowAt = (t) => netBuys('total', pts[0].t).put - netBuys('total', t).put;   // buys/sells between the start and t
+    const chg = last - first - flowAt(Date.now());
     const color = chg >= 0 ? RH_UP : RH_DOWN;
-    const label = (v) => { const c = v - first, pc = first ? c / first : 0;
+    const label = (v, t = Date.now()) => { const c = v - first - flowAt(t), pc = first ? c / first : 0;
       return `<span class="muted">Total</span> <span style="color:${c >= 0 ? RH_UP : RH_DOWN}">${fmtSigned(c)} (${fmtPct(pc)})</span>`; };
-    const setLabel = (p) => { $('pcChg').innerHTML = p ? `<b class="pc-v">${fmtMoney(p.v)}</b> ` + label(p.v) : label(last); };
-    const setRange = (a, b) => { const c = b.v - a.v, pc = a.v ? c / a.v : 0;
+    const setLabel = (p) => { $('pcChg').innerHTML = p ? `<b class="pc-v">${fmtMoney(p.v)}</b> ` + label(p.v, p.t) : label(last); };
+    const setRange = (a, b) => { const c = b.v - a.v - (netBuys('total', a.t).put - netBuys('total', b.t).put), pc = a.v ? c / a.v : 0;
       $('pcChg').innerHTML = `<b class="pc-v">${fmtMoney(a.v)} → ${fmtMoney(b.v)}</b> <span style="color:${c >= 0 ? RH_UP : RH_DOWN}">${fmtSigned(c)} (${fmtPct(pc)})</span>`; };
     setLabel(null);
     $('pcChg').title = `Both accounts combined, ${PC_LBL[range]}`;
@@ -821,10 +850,12 @@ function recordHistory() {
 
 async function estimateHistory(range, scope) {
   // value of your *current* shares over time, from each stock's price history
+  // (with imported Fidelity history: the shares you actually held each day, including stocks you've since sold)
   const sets = scope === 'total' ? allHoldings() : (store.accounts[scope] || []);
   const shares = {};
   for (const h of sets) shares[h.symbol] = (shares[h.symbol] || 0) + (+h.shares || 0);
-  const syms = Object.keys(shares);
+  const held = sharesOverTime(scope, shares);
+  const syms = held.syms(Date.now() - ({ '1mo': 31, '3mo': 92, '1y': 366, '5y': 1830 }[range] || 366) * 864e5);
   const fetchRange = range === '5y' ? '5y' : '1y';
   const charts = await Promise.all(syms.map(s => getChart(s, fetchRange, 30 * 60 * 1000).catch(() => null)));
   const byDate = new Map();   // date -> {sym: close}
@@ -842,7 +873,8 @@ async function estimateHistory(range, scope) {
   for (const d of dates) {
     Object.assign(last, byDate.get(d));
     if (Object.keys(last).length < syms.length * 0.5) continue;  // skip dates before most stocks have data
-    out.push({ d, v: syms.reduce((a, s) => a + (last[s] != null ? last[s] * shares[s] : 0), 0) });
+    const t = Date.parse(d + 'T16:00:00-05:00');
+    out.push({ d, v: syms.reduce((a, s) => a + (last[s] != null ? last[s] * held.at(s, t) : 0), 0) });
   }
   return out;
 }
@@ -870,8 +902,9 @@ async function renderHist(force) {
     const pts = [...merged].filter(([d]) => d >= cutoff).sort((a, b) => a[0] < b[0] ? -1 : 1)
       .map(([d, v]) => ({ t: Date.parse(d + 'T16:00:00-05:00'), v }));
     const firstRec = rec.length ? rec[0].d : null;
-    const chg = pts.length > 1 ? pts[pts.length - 1].v - pts[0].v : null;
-    const chgPct = chg != null && pts[0].v ? chg / pts[0].v : null;
+    const flow = pts.length > 1 ? netBuys(scope, pts[0].t) : { put: 0, buys: 0 };
+    const chg = pts.length > 1 ? pts[pts.length - 1].v - pts[0].v - flow.put : null;
+    const chgPct = chg != null && (pts[0].v + flow.buys) ? chg / (pts[0].v + flow.buys) : null;
     const scopeName = scope === 'total' ? 'Total portfolio' : ACCT_LABEL[scope];
     el.innerHTML = `
       <div class="hist-top">
@@ -880,7 +913,7 @@ async function renderHist(force) {
       </div>
       <div class="hist-chg">${esc(scopeName)}: <b class="${cls(chg)}">${fmtSigned(chg)} (${fmtPct(chgPct)})</b> over ${{ '1mo': '1 month', '3mo': '3 months', '1y': '1 year', '5y': '5 years' }[range]}</div>
       <div class="hist-chart d-chart"></div>
-      <p class="alloc-note">${firstRec ? `Recorded daily since ${new Date(firstRec + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}. ` : ''}${!firstRec || firstRec > cutoff ? 'Earlier values are estimated from your current shares (past buys and sells aren\'t known).' : ''}</p>`;
+      <p class="alloc-note">${firstRec ? `Recorded daily since ${new Date(firstRec + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}. ` : ''}${tradesFor(scope).length ? `Uses your imported Fidelity buys and sells (${tradesFor(scope).length}). The gain leaves out money you added or took out.` : (!firstRec || firstRec > cutoff ? 'Earlier values are estimated from your current shares. Import your Fidelity history in Settings → Holdings for exact values.' : '')}</p>`;
     el.querySelectorAll('#hScope button').forEach(b => {
       b.classList.toggle('on', (b.dataset.s === 'total') === (scope === 'total'));
       b.onclick = async () => { store = await api.setStore({ histScope: b.dataset.s }); renderHist(true); };
@@ -1456,6 +1489,7 @@ function showSetPage(page) {
   $('setScroll').scrollTop = 0;
   if (page === 'home') updateSetSummary();
   if (page === 'appearance') renderLookPreviews();
+  if (page === 'holdings') updateTradeStat();
 }
 document.querySelectorAll('#back .snav').forEach(b => b.onclick = () => showSetPage(b.dataset.go));
 $('setBack').onclick = () => { if (setPage === 'holdings') stashRows(); showSetPage('home'); };
@@ -1567,6 +1601,26 @@ $('importFid').onclick = async () => {
   msg.className = 'ed-msg ok';
   msg.textContent = `Imported ${parts.join(' and ')} positions from ${r.file}.` +
     (kept.length ? ` ${kept.map(k => ACCT_LABEL[k]).join(', ')} unchanged.` : '') + ' Press Done to save.';
+};
+
+// ---------- buy/sell history import ----------
+function updateTradeStat() {
+  const t = store.trades || [];
+  $('trStat').textContent = t.length ? `${t.length} buys and sells since ${new Date(t[0].d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}` : 'Not imported';
+  $('clearAct').hidden = !t.length;
+}
+const afterTrades = () => { updateTradeStat(); histKey = ''; pcHover = false; renderPChart(); if (currentView() === 'hist') render(); };
+$('importAct').onclick = async () => {
+  const msg = $('trMsg'); msg.className = 'ed-msg'; msg.textContent = '';
+  const r = await api.importActivity(edAcct !== 'watch' ? edAcct : store.activeAccount);
+  if (!r || r.canceled) return;
+  if (r.error) { msg.textContent = r.error; return; }
+  store = r.store; msg.className = 'ed-msg ok'; msg.textContent = r.summary + '. Your charts now use them.';
+  afterTrades();
+};
+$('clearAct').onclick = async () => {
+  if (!confirm('Remove your imported buy and sell history? Charts go back to estimating from your current shares.')) return;
+  store = await api.clearTrades(); $('trMsg').className = 'ed-msg'; $('trMsg').textContent = 'Cleared.'; afterTrades();
 };
 
 $('alpSave').onclick = async () => {
@@ -1688,7 +1742,8 @@ api.on('ui:toast', (t) => { toast(t); if ($('suVer') && /^(Up to date|Update che
 api.on('ui:settings', (s) => { store = s; applyLayout(); render(); });
 api.on('ui:imported', ({ store: s, summary }) => {
   store = s;
-  if (overlay === 'edit') {   // keep the editor in sync with the new holdings
+  if (/buys and sells/.test(summary || '')) afterTrades();
+  if (overlay === 'edit' && !/buys and sells/.test(summary || '')) {   // keep the editor in sync with the new holdings
     drafts.individual = (store.accounts.individual || []).map(h => ({ ...h }));
     drafts.roth = (store.accounts.roth || []).map(h => ({ ...h }));
     showEdAccount(edAcct);

@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('widget', {
   setStore: (patch) => ipcRenderer.invoke('store:set', patch),
   fetchQuotes: (symbols) => ipcRenderer.invoke('quotes:fetch', symbols),
   importFidelity: () => ipcRenderer.invoke('import:fidelity'),
+  importActivity: (acct) => ipcRenderer.invoke('import:activity', acct),
+  clearTrades: () => ipcRenderer.invoke('trades:clear'),
   fetchChart: (symbol, range) => ipcRenderer.invoke('chart:fetch', symbol, range),
   setAlpaca: (id, secret) => ipcRenderer.invoke('alpaca:set', { id, secret }),
   fetchOvernight: (symbols) => ipcRenderer.invoke('overnight:fetch', symbols),

@@ -160,6 +160,12 @@
           </div>
           <p id="edMsg" class="ed-msg"></p>
           <p class="fine desk-only">Tip: download your positions from Fidelity.com (Positions → Download) and the widget picks the file up from your Downloads folder automatically. You can turn this off in General.</p>
+          <div class="trade-box">
+            <div class="tb-head"><b>Buy and sell history</b><span id="trStat" class="muted">Not imported</span></div>
+            <p class="fine" style="margin:4px 0 8px">Makes your history charts exact: they use how many shares you actually owned each day, including stocks you've sold. On Fidelity.com go to Activity &amp; Orders → History, pick the longest date range, and press Download.</p>
+            <div class="ed-actions"><button id="importAct" class="link-btn">⤓ Import Fidelity history CSV</button><button id="clearAct" class="link-btn danger" hidden>Clear</button></div>
+            <p id="trMsg" class="ed-msg"></p>
+          </div>
         </div>
 
         <div class="spage" data-page="alerts" hidden>
