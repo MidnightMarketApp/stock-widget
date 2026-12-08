@@ -159,7 +159,8 @@ function createBot(opts) {
     const reqCh = chans.find(c => c.name === 'feature-requests' && c.type === 0);
     st.channels = { news: news.id, cmds: cmds.id, sync: sync.id, friends: friends.id, ann: ann ? ann.id : null, req: reqCh ? reqCh.id : null };
     await setupDownloads(chans, everyone).catch(e => log('downloads', e.message));
-    cleanAnnouncements().catch(e => log('announcements', e.message));
+    await setupHistory(chans, everyone, ann).catch(e => log('history', e.message));
+    archiveUpdates().then(() => cleanAnnouncements()).catch(e => log('announcements', e.message));
     // give Friends to everyone already here (except bots and the owner)
     try {
       const members = await api('GET', `/guilds/${guild.id}/members?limit=1000`);
@@ -471,6 +472,42 @@ function createBot(opts) {
     const t = m && m.webhook_id && m.embeds && m.embeds[0] && m.embeds[0].title || '';
     return /^Midnight Market v?[\d.]+ is out/.test(t) ? t : null;
   };
+  // #update-history: a copy of every update post, so people can catch up on ones they missed
+  async function setupHistory(chans, everyone, ann) {
+    let ch = chans.find(c => c.name === 'update-history' && c.type === 0);
+    if (!ch) ch = await api('POST', `/guilds/${guild.id}/channels`, { name: 'update-history', type: 0,
+      parent_id: ann ? ann.parent_id : undefined, position: ann ? ann.position + 1 : undefined,
+      topic: 'Every Midnight Market update, newest at the bottom. The latest one is also in announcements.',
+      permission_overwrites: [
+        { id: everyone, type: 0, deny: String(2048n | 274877906944n | 64n) },   // read only
+        { id: botUser.id, type: 1, allow: String(1024n | 2048n | 16384n | 65536n) }
+      ] });
+    st.channels.hist = ch.id; opts.save();
+  }
+  const cleanEmbed = (e) => {
+    const o = {};
+    for (const k of ['title', 'url', 'description', 'color', 'timestamp']) if (e[k] != null) o[k] = e[k];
+    if (e.author) o.author = { name: e.author.name, icon_url: e.author.icon_url };
+    if (e.thumbnail) o.thumbnail = { url: e.thumbnail.url };
+    if (e.image) o.image = { url: e.image.url };
+    if (e.footer) o.footer = { text: e.footer.text, icon_url: e.footer.icon_url };
+    if (e.fields) o.fields = e.fields.map(f => ({ name: f.name, value: f.value, inline: !!f.inline }));
+    return o;
+  };
+  async function archiveUpdates() {
+    if (!st.channels.ann || !st.channels.hist) return;
+    st.archived = st.archived || [];
+    const msgs = await api('GET', `/channels/${st.channels.ann}/messages?limit=50`);
+    const ups = msgs.filter(m => updateVersion(m) != null).sort((a, b) => (BigInt(a.id) > BigInt(b.id) ? 1 : -1));   // oldest first
+    for (const m of ups) {
+      const key = m.embeds[0].title;
+      if (st.archived.includes(key)) continue;
+      await api('POST', `/channels/${st.channels.hist}/messages`, { embeds: m.embeds.slice(0, 10).map(cleanEmbed), allowed_mentions: { parse: [] } });
+      st.archived.push(key); if (st.archived.length > 300) st.archived.splice(0, 50);
+      opts.save();
+      await sleep(600);
+    }
+  }
   async function cleanAnnouncements() {
     if (!st.channels.ann) return;
     const msgs = await api('GET', `/channels/${st.channels.ann}/messages?limit=50`);
@@ -911,7 +948,7 @@ function createBot(opts) {
       if (!guild) setup(d).catch(e => { setStatus({ state: 'error', error: 'Setup failed: ' + e.message + (e.status === 403 ? ' (give the bot the permissions in the invite link)' : '') }); log(e.message); });
     } else if (t === 'INTERACTION_CREATE') onInteraction(d);
     else if (t === 'MESSAGE_CREATE' && st.channels.req && d.channel_id === st.channels.req) onRequestMessage(d);
-    else if (t === 'MESSAGE_CREATE') { if (st.channels.ann && d.channel_id === st.channels.ann && updateVersion(d) != null) setTimeout(() => cleanAnnouncements().catch(e => log('announcements', e.message)), 3000); else onSyncMessage(d); }
+    else if (t === 'MESSAGE_CREATE') { if (st.channels.ann && d.channel_id === st.channels.ann && updateVersion(d) != null) setTimeout(() => archiveUpdates().then(() => cleanAnnouncements()).catch(e => log('announcements', e.message)), 3000); else onSyncMessage(d); }
     else if (t === 'GUILD_MEMBER_ADD') onMemberAdd(d);
   }
 
@@ -928,7 +965,7 @@ function createBot(opts) {
 
   return {
     status: () => ({ ...status }),
-    _test: { queue, flush, about, storyEmbed, setupDownloads, cleanAnnouncements, onRequestMessage, onInteraction, pollBuilds, setGuild: (g, u) => { guild = g; botUser = u; } },
+    _test: { queue, flush, about, storyEmbed, setupDownloads, cleanAnnouncements, archiveUpdates, setupHistory, onRequestMessage, onInteraction, pollBuilds, setGuild: (g, u) => { guild = g; botUser = u; } },
     syncOwner,
     update(o) { Object.assign(opts, o); },
     stop() {
