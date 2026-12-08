@@ -1,3 +1,2 @@
-- The 1H portfolio chart now keeps your whole trading day, starting at 8 PM when overnight trading opens
-- It's saved as it goes, so restarting the app on PC or closing the iPhone app no longer resets the hour
-- The iPhone home screen widget adds to the 1H chart in the background, so it keeps filling in while the app is closed
+- New Software Update row in Settings: see which version you have and check for a newer one with one tap
+- Missed an update? Every announcement is now saved in the new update-history channel on the Discord

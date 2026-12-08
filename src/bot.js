@@ -159,8 +159,8 @@ function createBot(opts) {
     const reqCh = chans.find(c => c.name === 'feature-requests' && c.type === 0);
     st.channels = { news: news.id, cmds: cmds.id, sync: sync.id, friends: friends.id, ann: ann ? ann.id : null, req: reqCh ? reqCh.id : null };
     await setupDownloads(chans, everyone).catch(e => log('downloads', e.message));
-    await setupHistory(chans, everyone, ann).catch(e => log('history', e.message));
-    archiveUpdates().then(() => cleanAnnouncements()).catch(e => log('announcements', e.message));
+    await setupHistory(chans, everyone, ann).catch(e => { log('history', e.message); status.sources.history = 'error: ' + e.message; });
+    archiveUpdates().then(() => cleanAnnouncements()).catch(e => { log('announcements', e.message); status.sources.history = 'archive error: ' + e.message; });
     // give Friends to everyone already here (except bots and the owner)
     try {
       const members = await api('GET', `/guilds/${guild.id}/members?limit=1000`);
@@ -482,7 +482,11 @@ function createBot(opts) {
         { id: everyone, type: 0, deny: String(2048n | 274877906944n | 64n) },   // read only
         { id: botUser.id, type: 1, allow: String(1024n | 2048n | 16384n | 65536n) }
       ] });
+    // members read only, the bot can post (also fixes a channel that was made by hand)
+    await api('PUT', `/channels/${ch.id}/permissions/${everyone}`, { type: 0, deny: String(2048n | 274877906944n | 64n), allow: '0' }).catch(e => log('history perms', e.message));
+    await api('PUT', `/channels/${ch.id}/permissions/${botUser.id}`, { type: 1, allow: String(1024n | 2048n | 16384n | 65536n), deny: '0' }).catch(e => log('history perms', e.message));
     st.channels.hist = ch.id; opts.save();
+    status.sources.history = 'ready';
   }
   const cleanEmbed = (e) => {
     const o = {};

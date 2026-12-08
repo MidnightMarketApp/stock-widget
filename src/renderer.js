@@ -1228,7 +1228,7 @@ async function openEditor(tab, page) {
   $('setPChart').checked = showPChart();
   $('setSpark').checked = showSpark();
   $('setExt').checked = showExt();
-  if (api.version) api.version().then(v => { $('appVer').textContent = /^v/.test(String(v)) ? v : 'v' + v; }).catch(() => {});
+  if (api.version) api.version().then(v => { const t = /^v/.test(String(v)) ? v : 'v' + v; $('appVer').textContent = t; $('suVer').textContent = 'You have ' + t + ' · updates install by themselves'; }).catch(() => {});
   updateSetSummary();
   $('alpId').value = store.alpacaKeyId || '';
   $('alpSecret').value = '';
@@ -1345,7 +1345,9 @@ function updateSetSummary() {
   $('svNight').textContent = store.hasAlpaca ? 'On' : 'Off';
   $('svGen').textContent = `Every ${$('setRefresh').value || store.refreshSeconds}s`;
 }
-if ($('chkUpd')) $('chkUpd').onclick = () => { if (api.checkUpdates) { api.checkUpdates(); toast('Checking for updates…'); } };
+const checkNow = () => { if (api.checkUpdates) { api.checkUpdates(); toast('Checking for updates…'); $('suVer').textContent = 'Checking GitHub for a newer version…'; } };
+if ($('chkUpd')) $('chkUpd').onclick = checkNow;
+if ($('suBtn')) $('suBtn').onclick = checkNow;
 
 // live previews on the Appearance page (sample stock, your current switches)
 const PV_Q = (() => {
@@ -1556,7 +1558,7 @@ api.on('ui:edit', (p) => { if (!overlay) openEditor(undefined, typeof p === 'str
 api.on('ui:refresh', refresh);
 api.on('ui:account', switchAccount);
 api.on('ui:preset', (b) => { api.setBounds({ ...b, keepOnScreen: true }); showSize(b.width, b.height); });
-api.on('ui:toast', toast);
+api.on('ui:toast', (t) => { toast(t); if ($('suVer') && /^(Up to date|Update check failed|Updated)/.test(String(t))) $('suVer').textContent = String(t); });
 api.on('ui:settings', (s) => { store = s; applyLayout(); render(); });
 api.on('ui:imported', ({ store: s, summary }) => {
   store = s;

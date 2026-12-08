@@ -495,3 +495,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .pv-left .r52-inline { max-width: 220px; width: 100%; }
 .pv-ext .ext { width: 100%; margin-top: 0; }
 #pvPChart { height: 50px; padding: 4px 14px 4px 6px; }
+
+.su-row { cursor: default; }
+.su-row:hover { background: none; }
+.su-btn { font-size: 11.5px; padding: 4px 10px; white-space: nowrap; }
