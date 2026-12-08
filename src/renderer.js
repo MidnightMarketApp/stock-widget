@@ -1200,7 +1200,7 @@ async function openEditor(tab, page) {
   $('setPChart').checked = showPChart();
   $('setSpark').checked = showSpark();
   $('setExt').checked = showExt();
-  if (api.version) api.version().then(v => { $('appVer').textContent = 'v' + v; }).catch(() => {});
+  if (api.version) api.version().then(v => { $('appVer').textContent = /^v/.test(String(v)) ? v : 'v' + v; }).catch(() => {});
   updateSetSummary();
   $('alpId').value = store.alpacaKeyId || '';
   $('alpSecret').value = '';

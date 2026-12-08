@@ -375,8 +375,8 @@ function computeTotals(holdings, quotes) {
     const v = sh * q.price;
     value += v; prev += sh * pc;
     if (h.cost != null) { anyLife = true; life += sh * (q.price - h.cost); basis += sh * h.cost; }
-    if (q.extPrice != null) { anyExt = true; ext += sh * (q.extPrice - q.price); extBase += v; if (q.extSession === 'pre') extSession = 'pre'; }
-    rows.push({ symbol: h.symbol, name: q.name, value: v, price: q.price, dayPct: pc ? (q.price - pc) / pc : 0,
+    if (q.extPrice != null) { anyExt = true; ext += sh * (q.extPrice - q.price); extBase += v; extSession = q.extSession || extSession; }
+    rows.push({ symbol: h.symbol, name: q.name, value: v, shares: sh, price: q.price, dayPct: pc ? (q.price - pc) / pc : 0,
       extPrice: q.extPrice, extPct: q.extPrice != null && q.price ? (q.extPrice - q.price) / q.price : null, extSession: q.extSession });
   }
   rows.sort((a, b) => b.value - a.value);
@@ -430,26 +430,124 @@ function checkAlertsBackground(store, quotes) {
   if (changed) saveStore(store);
 }
 
-function lockScreenWidget(family, t, title) {
+// ---------- market session from the New York clock (Yahoo's own flags are unreliable at night) ----------
+function etClock(d = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(d).map(x => [x.type, x.value]));
+  return { wd: p.weekday, mins: (+p.hour) * 60 + (+p.minute) };
+}
+function etSession() {
+  const { wd, mins } = etClock();
+  if (wd === 'Sat') return 'closed';
+  if (wd === 'Sun') return mins >= 20 * 60 ? 'overnight' : 'closed';
+  if (mins < 4 * 60) return wd === 'Mon' ? 'overnight' : 'overnight';
+  if (mins < 9 * 60 + 30) return 'pre';
+  if (mins < 16 * 60) return 'open';
+  if (mins < 20 * 60) return 'post';
+  return wd === 'Fri' ? 'closed' : 'overnight';
+}
+const SESSION_LABEL = { pre: 'Pre-Market', post: 'After Hours', overnight: 'Overnight' };
+const SESSION_SHORT = { pre: 'Pre-Mkt', post: 'After Hrs', overnight: 'Overnight' };
+
+// pull overnight prices from Alpaca when it's overnight and keys are saved; label every extended price the same way
+async function applySession(quotes, symbols) {
+  let sess = etSession();
+  if (sess === 'overnight' && alpacaCreds() && symbols.length) {
+    try {
+      const on = await fetchOvernight(symbols);
+      for (const [sym, o] of Object.entries(on)) {
+        const q = quotes[sym]; if (!q || !o.price) continue;
+        q.extPrice = o.price; q.extSession = 'overnight'; q.extTime = o.time;
+      }
+    } catch (e) { /* keep the after-hours prices */ }
+  }
+  const anyOvernight = Object.values(quotes).some(q => q.extSession === 'overnight');
+  const label = sess === 'overnight' ? (anyOvernight ? 'overnight' : 'post') : sess === 'pre' ? 'pre' : 'post';
+  for (const q of Object.values(quotes)) if (q.extPrice != null) q.extSession = label;
+  return { sess, ext: label };
+}
+
+// ---------- small drawings (Robinhood-style chart, mini charts, 52-week line) ----------
+const RH_UP = new Color('#00c805'), RH_DOWN = new Color('#ff5000');
+function lineImage(vals, base, w, h, color, opts = {}) {
+  const dc = new DrawContext(); dc.size = new Size(w, h); dc.opaque = false; dc.respectScreenScale = true;
+  if (vals.length < 2) return dc.getImage();
+  let min = Math.min(...vals, base != null ? base : Infinity), max = Math.max(...vals, base != null ? base : -Infinity);
+  const want = Math.max((max - min) * (opts.pad || 1.15), Math.abs(max) * (opts.minSpan || 0.0005));
+  const mid = (max + min) / 2; min = mid - want / 2; max = mid + want / 2;
+  const pr = opts.dot ? 4 : 1.5, X = (i) => pr + (i / (vals.length - 1)) * (w - pr * 2), Y = (v) => pr + (1 - (v - min) / (max - min || 1)) * (h - pr * 2);
+  if (base != null) {   // dotted line at yesterday's close
+    dc.setFillColor(new Color('#ffffff', 0.3));
+    for (let x = 0; x < w; x += 4) dc.fillRect(new Rect(x, Y(base) - 0.5, 1.2, 1.2));
+  }
+  const path = new Path(); path.addLines(vals.map((v, i) => new Point(X(i), Y(v))));
+  dc.addPath(path); dc.setStrokeColor(color); dc.setLineWidth(opts.width || 1.6); dc.strokePath();
+  if (opts.dot) {
+    const lx = X(vals.length - 1), ly = Y(vals[vals.length - 1]);
+    dc.setFillColor(new Color(color.hex, 0.25)); dc.fillEllipse(new Rect(lx - 4, ly - 4, 8, 8));
+    dc.setFillColor(color); dc.fillEllipse(new Rect(lx - 2.5, ly - 2.5, 5, 5));
+  }
+  return dc.getImage();
+}
+function rangeImage(pos, w, h) {
+  const dc = new DrawContext(); dc.size = new Size(w, h); dc.opaque = false; dc.respectScreenScale = true;
+  const stops = [[255, 69, 58], [255, 214, 10], [48, 209, 88]], n = 40, bh = 3, y = (h - bh) / 2;
+  for (let i = 0; i < n; i++) {
+    const f = i / (n - 1), k = f < 0.5 ? 0 : 1, g = f < 0.5 ? f * 2 : (f - 0.5) * 2, a = stops[k], b = stops[k + 1];
+    const c = a.map((x, j) => Math.round(x + (b[j] - x) * g));
+    dc.setFillColor(new Color('#' + c.map(x => x.toString(16).padStart(2, '0')).join(''), 0.85));
+    dc.fillRect(new Rect(3 + i * (w - 6) / n, y, (w - 6) / n + 0.5, bh));
+  }
+  const x = 3 + Math.max(0, Math.min(1, pos)) * (w - 6);
+  dc.setFillColor(new Color('#000000', 0.7)); dc.fillEllipse(new Rect(x - 4, h / 2 - 4, 8, 8));
+  dc.setFillColor(Color.white()); dc.fillEllipse(new Rect(x - 3, h / 2 - 3, 6, 6));
+  return dc.getImage();
+}
+const fmtShort = (v) => v >= 100 ? '$' + Math.round(v).toLocaleString('en-US') : '$' + v.toFixed(2);
+
+// today's value of the whole portfolio, minute by minute (both accounts), plus the live point
+async function portfolioDay(holdings, quotes) {
+  const charts = await Promise.all(holdings.map(h => fetchChart(h.symbol, 'live').catch(() => null)));
+  const lines = holdings.map((h, k) => {
+    const pts = ((charts[k] && charts[k].points) || []).map(p => ({ t: Math.round(p.t / 60000) * 60000, v: p.v }));
+    const q = quotes[h.symbol];
+    return { sh: h.shares, pts, i: 0, last: pts.length ? pts[0].v : (q ? (q.prevClose != null ? q.prevClose : q.price) : 0) };
+  });
+  const all = lines.flatMap(L => L.pts.map(p => p.t)); if (!all.length) return null;
+  const t0 = Math.min(...all), t1 = Math.max(...all), out = [];
+  for (let t = t0; t <= t1; t += 60000) {
+    let v = 0; for (const L of lines) { while (L.i < L.pts.length && L.pts[L.i].t <= t) { L.last = L.pts[L.i].v; L.i++; } v += L.sh * (L.last || 0); }
+    out.push(v);
+  }
+  let live = 0, ok = true;
+  for (const h of holdings) { const q = quotes[h.symbol]; if (!q || q.price == null) { ok = false; break; } live += h.shares * (q.extPrice != null ? q.extPrice : q.price); }
+  if (ok && live) out.push(live);
+  return out;
+}
+
+function lockScreenWidget(family, t, title, ext) {
   const w = new ListWidget();
   const short = (v) => v == null ? '—' : (v >= 0 ? '+' : '−') + '$' + Math.abs(v).toLocaleString('en-US', Math.abs(v) >= 1000 ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const live = t.any ? t.value + (t.extGain || 0) : null;
   if (family === 'accessoryInline') {
-    const s = t.any ? `${money(t.value).replace(/\.\d\d$/, '')} ${t.dayGain >= 0 ? '▲' : '▼'} ${short(t.dayGain)}` : 'Midnight Market';
+    const s = t.any ? `${money(live).replace(/\.\d\d$/, '')} ${t.dayGain >= 0 ? '▲' : '▼'} ${short(t.dayGain)}` : 'Midnight Market';
     txt(w, s, 12, { weight: 'semibold' });
     return w;
   }
   if (family === 'accessoryCircular') {
     w.addAccessoryWidgetBackground = true;
     const st = w.addStack(); st.layoutVertically(); st.centerAlignContent();
-    const top = txt(st, t.dayGain >= 0 ? '▲' : '▼', 10); top.centerAlignText();
-    const mid = txt(st, t.any ? Math.abs(t.dayPct * 100).toFixed(1) + '%' : '—', 14, { scale: 0.5 }); mid.centerAlignText();
-    const lab = txt(st, 'TODAY', 7, { weight: 'semibold' }); lab.centerAlignText();
+    const useExt = t.extGain != null && ext === 'overnight';
+    const v = useExt ? t.extPct : t.dayPct;
+    const top = txt(st, v >= 0 ? '▲' : '▼', 10); top.centerAlignText();
+    const mid = txt(st, t.any ? Math.abs(v * 100).toFixed(1) + '%' : '—', 14, { scale: 0.5 }); mid.centerAlignText();
+    const lab = txt(st, useExt ? 'NIGHT' : 'TODAY', 7, { weight: 'semibold' }); lab.centerAlignText();
     return w;
   }
-  // accessoryRectangular
-  txt(w, t.any ? money(t.value) : title, 15, { scale: 0.6 });
+  // accessoryRectangular: live total, today, then the current session (switches to Overnight on its own)
+  txt(w, t.any ? money(live) : title, 15, { scale: 0.6 });
   txt(w, `Today ${short(t.dayGain)}  ${t.any ? arrowPct(t.dayPct) : ''}`, 11, { weight: 'semibold', scale: 0.6 });
-  if (t.extGain != null) txt(w, `${t.extSession === 'pre' ? 'Pre-Mkt' : 'After Hrs'} ${short(t.extGain)}  ${arrowPct(t.extPct)}`, 11, { weight: 'semibold', scale: 0.6 });
+  if (t.extGain != null) txt(w, `${SESSION_SHORT[ext] || 'After Hrs'} ${short(t.extGain)}  ${arrowPct(t.extPct)}`, 11, { weight: 'semibold', scale: 0.6 });
   else if (t.lifeGain != null) txt(w, `All time ${short(t.lifeGain)}`, 11, { weight: 'semibold', scale: 0.6 });
   return w;
 }
@@ -461,6 +559,7 @@ async function buildWidget() {
   const only = param.includes('roth') ? 'roth' : param.includes('ind') ? 'individual' : null;
   const raw = only ? store.accounts[only] : [...store.accounts.individual, ...store.accounts.roth];
   const holdings = mergeBySymbol(raw);
+  const on = (k) => store[k] !== false;   // same Appearance switches as the app
 
   const quotes = {};
   const alertSyms = (store.alerts || []).filter(a => a.active).map(a => a.symbol);
@@ -468,24 +567,25 @@ async function buildWidget() {
   if (fetchSyms.length) {
     for (const r of await fetchQuotes(fetchSyms)) if (r.ok) quotes[r.symbol] = r.data;
   }
+  const { sess, ext } = await applySession(quotes, holdings.map(h => h.symbol));
   checkAlertsBackground(store, quotes);
   const t = computeTotals(holdings, quotes);
+  // ask iOS to refresh as often as it allows while anything is trading (iOS decides the real timing)
+  const busy = sess !== 'closed';
   if (family.startsWith('accessory')) {
-    const lw = lockScreenWidget(family, t, only ? ACCT_LABEL[only] : 'Portfolio');
-    lw.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
+    const lw = lockScreenWidget(family, t, only ? ACCT_LABEL[only] : 'Portfolio', ext);
+    lw.refreshAfterDate = new Date(Date.now() + (busy ? 1 : 15) * 60 * 1000);
     return lw;
   }
-  const sessions = Object.values(quotes).map(q => q.session);
-  const sess = ['open', 'pre', 'post'].find(s => sessions.includes(s)) || 'closed';
 
   const w = new ListWidget();
   w.backgroundColor = new Color(store.theme === 'default' ? '#18181b' : '#000000');
-  w.refreshAfterDate = new Date(Date.now() + (sess === 'closed' ? 30 : 5) * 60 * 1000);
+  w.refreshAfterDate = new Date(Date.now() + (busy ? 1 : 15) * 60 * 1000);
   w.setPadding(14, 15, 12, 15);
 
   const title = only ? ACCT_LABEL[only] : 'Total Portfolio';
-  const statusText = { open: 'Open', pre: 'Pre-Market', post: 'After Hours', closed: 'Closed' }[sess];
-  const statusColor = sess === 'open' ? C.green : (sess === 'pre' || sess === 'post') ? C.ext : C.muted;
+  const statusText = { open: 'Open', pre: 'Pre-Market', post: 'After Hours', overnight: ext === 'overnight' ? 'Overnight' : 'Closed', closed: 'Closed' }[sess];
+  const statusColor = sess === 'open' ? C.green : (statusText === 'Closed' ? C.muted : C.ext);
 
   if (!holdings.length) {
     txt(w, title, 12, { color: C.label });
@@ -505,7 +605,7 @@ async function buildWidget() {
 
   const sz = family === 'large' ? { lbl: 9, amt: 15, pct: 11 } : { lbl: 8, amt: 12, pct: 10 };
   const hasExt = t.extGain != null;
-  const extLabel = t.extSession === 'pre' ? 'Pre-Market' : 'After Hours';
+  const extLabel = SESSION_LABEL[ext] || 'After Hours';
 
   if (family === 'small') {
     w.addSpacer(4);
@@ -516,8 +616,8 @@ async function buildWidget() {
       txt(r, arrowPct(pct), 9, { color: tone(pct), weight: 'semibold' });
     };
     line('Today', t.dayGain, t.dayPct);
-    if (t.lifeGain != null) line('All Time', t.lifeGain, t.lifePct);
     if (hasExt) line(extLabel, t.extGain, t.extPct, C.ext);
+    else if (t.lifeGain != null) line('All Time', t.lifeGain, t.lifePct);
     w.addSpacer();
     return w;
   }
@@ -529,22 +629,51 @@ async function buildWidget() {
   if (t.lifeGain != null) statBlock(stats, 'All Time', t.lifeGain, t.lifePct, null, sz);
   if (hasExt) statBlock(stats, extLabel, t.extGain, t.extPct, C.ext, sz);
 
+  // Robinhood-style portfolio chart (1D, both accounts)
+  // chart fills the widget: content width is the widget width minus padding (bigger phones have bigger widgets)
+  let sw = 390; try { sw = Device.screenSize().width; } catch (e) {}
+  const W = (sw >= 428 ? 364 : sw >= 390 ? 338 : 329) - 30;
+  if (on('showPChart')) {
+    const series = await portfolioDay(holdings, quotes).catch(() => null);
+    if (series && series.length > 2) {
+      const base = holdings.reduce((sum, h) => { const q = quotes[h.symbol]; return sum + (q ? h.shares * (q.prevClose != null ? q.prevClose : q.price) : 0); }, 0);
+      const up = series[series.length - 1] >= base;
+      w.addSpacer(family === 'large' ? 8 : 4);
+      const img = w.addImage(lineImage(series, base, W, family === 'large' ? 46 : 30, up ? RH_UP : RH_DOWN, { dot: true, width: 1.8, minSpan: 0.008, pad: 1.35 }));
+      img.imageSize = new Size(W, family === 'large' ? 46 : 30);
+    }
+  }
   if (family === 'medium') { w.addSpacer(); return w; }
 
-  // large: holdings list
-  w.addSpacer(10);
-  const maxRows = t.rows.some(r => r.extPrice != null) ? 5 : 7;
+  // large: holdings list with the same pieces as the app
+  w.addSpacer(8);
+  const showExtLine = on('showExt') && t.rows.some(r => r.extPrice != null);
+  let maxRows = 7 - (on('showPChart') ? 2 : 0) - (on('show52') ? 1 : 0) - (showExtLine ? 1 : 0) - (on('showValues') ? 1 : 0);
+  maxRows = Math.max(3, maxRows);
   for (const r of t.rows.slice(0, maxRows)) {
+    const q = quotes[r.symbol];
     const row = w.addStack(); row.centerAlignContent();
-    const left = row.addStack(); left.layoutVertically();
-    txt(left, r.symbol, 14);
-    if (r.extPrice != null) txt(left, (r.extSession === 'pre' ? 'Pre-Mkt ' : 'After Hrs ') + money(r.extPrice) + '  ' + signedPct(r.extPct), 9, { color: C.ext, weight: 'semibold' });
-    else txt(left, r.name, 9, { color: C.muted, weight: 'regular' });
+    const left = row.addStack(); left.layoutVertically(); left.spacing = 1;
+    txt(left, r.symbol, 13);
+    if (on('showValues')) txt(left, `${money(r.value)} · ${+(r.shares || 0).toFixed(4)} sh`, 9, { color: C.label, weight: 'semibold' });
+    if (on('show52') && q && q.wkLow != null && q.wkHigh > q.wkLow) {
+      const lo = Math.min(q.wkLow, q.price), hi = Math.max(q.wkHigh, q.price);
+      const rr = left.addStack(); rr.centerAlignContent(); rr.spacing = 3;
+      txt(rr, fmtShort(lo), 8, { color: C.muted, weight: 'semibold' });
+      const im = rr.addImage(rangeImage((q.price - lo) / (hi - lo), 56, 10)); im.imageSize = new Size(56, 10);
+      txt(rr, fmtShort(hi), 8, { color: C.muted, weight: 'semibold' });
+    }
+    if (showExtLine && r.extPrice != null) txt(left, `${SESSION_SHORT[ext] || 'After Hrs'} ${money(r.extPrice)}  ${signedPct(r.extPct)}`, 9, { color: C.ext, weight: 'semibold' });
     row.addSpacer();
+    if (on('showSpark') && q && q.spark && q.spark.length > 1) {
+      const up = q.price >= (q.prevClose != null ? q.prevClose : q.spark[0]);
+      const sp = row.addImage(lineImage(q.spark, q.prevClose, 54, 22, up ? C.green : C.red, { minSpan: 0.004 })); sp.imageSize = new Size(54, 22);
+      row.addSpacer(8);
+    }
     const right = row.addStack(); right.layoutVertically();
     const p = txt(right, money(r.price), 13, { weight: 'semibold' }); p.rightAlignText();
     const d = txt(right, signedPct(r.dayPct), 11, { color: tone(r.dayPct), weight: 'semibold' }); d.rightAlignText();
-    w.addSpacer(6);
+    w.addSpacer(5);
   }
   w.addSpacer();
   const df = new DateFormatter(); df.useShortTimeStyle(); df.useNoDateStyle();

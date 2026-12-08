@@ -539,7 +539,7 @@ function menuTemplate() {
     { label: 'Settings…', click: () => { win.show(); send('ui:edit'); } },
     { label: 'Edit Holdings…', click: () => { win.show(); send('ui:edit', 'holdings'); } },
     { label: 'Refresh Now', click: () => send('ui:refresh') },
-    { label: `Check for Updates (v${localVersion()})`, click: () => checkForUpdates(true) },
+    { label: `Check for Updates (${localVersionName()})`, click: () => checkForUpdates(true) },
     { type: 'separator' },
     { label: 'Account', submenu: [['individual', 'Individual'], ['roth', 'Roth IRA'], ['watch', 'Watchlist']].map(([k, l]) => ({
         label: l, type: 'radio', checked: data.activeAccount === k, click: () => send('ui:account', k)
@@ -609,7 +609,7 @@ function createWindow() {
   win.webContents.on('did-finish-load', () => win.setTitle(APP_NAME));
   win.once('ready-to-show', () => { applySettings(); win.showInactive(); });
   win.webContents.once('did-finish-load', () => {
-    if (data.updatedTo) { const v = data.updatedTo; delete data.updatedTo; save(); setTimeout(() => send('ui:toast', `Updated to v${v}`), 1200); }
+    if (data.updatedTo) { const v = data.updatedTo; delete data.updatedTo; save(); setTimeout(() => send('ui:toast', `Updated to ${/^v/.test(String(v)) ? v : 'v' + v}`), 1200); }
   });
 
   let t;
@@ -652,6 +652,11 @@ const UPDATE_EVERY_MS = 10 * 60 * 1000;
 const ALLOWED_FILE = /^(main\.js|preload\.js|package\.json|src\/[A-Za-z0-9_.-]+\.(html|css|js)|assets\/[A-Za-z0-9_.-]+\.(png|ico))$/;
 const crypto = require('crypto');
 
+// the version people see, like v1.0.1 (the build number keeps counting up for the updater)
+function localVersionName() {
+  try { const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'manifest.json'), 'utf8')); return m.name ? 'v' + m.name : 'v' + (m.version || 0); }
+  catch { return 'v0'; }
+}
 function localVersion() {
   try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'manifest.json'), 'utf8')).version || 0; }
   catch { return 0; }
@@ -690,7 +695,7 @@ async function checkForUpdates(manual) {
     if (!r || !r.ok) throw new Error('HTTP ' + (r ? r.status : 'offline'));
     const manifest = await r.json();
     const cur = localVersion();
-    if (!(manifest.version > cur)) { if (manual) send('ui:toast', `Up to date (v${cur})`); return; }
+    if (!(manifest.version > cur)) { if (manual) send('ui:toast', `Up to date (${localVersionName()})`); return; }
     if (!Array.isArray(manifest.files) || !manifest.files.length) throw new Error('bad manifest');
 
     // download + verify everything first
@@ -715,7 +720,7 @@ async function checkForUpdates(manual) {
       fs.renameSync(s.dest + '.new', s.dest);
     }
     fs.writeFileSync(path.join(__dirname, 'manifest.json'), JSON.stringify(manifest, null, 2));
-    data.updatedTo = manifest.version; saveNow();          // the reopened widget shows "Updated to vN"
+    data.updatedTo = manifest.name ? 'v' + manifest.name : 'v' + manifest.version; saveNow();          // the reopened widget shows "Updated to vN"
     setTimeout(() => {
       if (needsRestart) restartApp();
       else if (win) { win.webContents.reloadIgnoringCache(); setTimeout(() => { selfUpdating = false; }, 3000); }
@@ -725,7 +730,7 @@ async function checkForUpdates(manual) {
     if (manual) send('ui:toast', 'Update check failed: ' + e.message);
   } finally { updating = false; }
 }
-ipcMain.handle('app:version', () => localVersion());
+ipcMain.handle('app:version', () => localVersionName());
 ipcMain.on('app:checkUpdates', () => checkForUpdates(true));
 
 // ---------- live updates: reload when files in this folder change ----------

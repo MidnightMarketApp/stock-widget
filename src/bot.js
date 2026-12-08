@@ -469,17 +469,16 @@ function createBot(opts) {
   // ---------- #announcements: keep only the newest update post ----------
   const updateVersion = (m) => {
     const t = m && m.webhook_id && m.embeds && m.embeds[0] && m.embeds[0].title || '';
-    const x = t.match(/^Midnight Market v(\d+) is out/); return x ? +x[1] : null;
+    return /^Midnight Market v?[\d.]+ is out/.test(t) ? t : null;
   };
   async function cleanAnnouncements() {
     if (!st.channels.ann) return;
     const msgs = await api('GET', `/channels/${st.channels.ann}/messages?limit=50`);
     const ups = msgs.filter(m => updateVersion(m) != null);
     if (ups.length < 2) return;
-    const newest = Math.max(...ups.map(updateVersion));
-    let keptOne = false;
-    for (const m of ups.sort((a, b) => updateVersion(b) - updateVersion(a) || (b.id > a.id ? 1 : -1))) {
-      if (updateVersion(m) === newest && !keptOne) { keptOne = true; continue; }
+    // the newest post (highest message id) is always the latest release
+    const sorted = ups.sort((a, b) => (BigInt(b.id) > BigInt(a.id) ? 1 : -1));
+    for (const m of sorted.slice(1)) {
       await api('DELETE', `/channels/${st.channels.ann}/messages/${m.id}`, undefined, 'Older update announcement').catch(e => log('delete', e.message));
       await sleep(400);
     }

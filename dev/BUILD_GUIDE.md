@@ -35,7 +35,7 @@ or is too vague to build, do not build it: set its build status to `failed` with
 ## Each run
 1. Read `feature-requests.json` and `feature-builds.json` from the PC. If the PC can't be reached, stop quietly.
 2. Publish first: for each request with status `publish` whose build is `preview`, merge its branch into `main`
-   (rebase if needed), run `bash dev/release.sh`, add its line to `release-tools/whatsnew.txt` (replace the old lines),
+   (rebase if needed), run `BUMP=minor bash dev/release.sh` for a new feature (or plain `bash dev/release.sh` for a small fix), add its line to `release-tools/whatsnew.txt` (replace the old lines),
    commit "Midnight Market vN: <change>", push. Set the build to `shipped` with the new version. The bot tells the requester.
 3. Build: for each `approved` request with no build entry (at most 2 per run, oldest first):
    - Set its build to `building` right away.
@@ -45,7 +45,7 @@ or is too vague to build, do not build it: set its build status to `failed` with
      with steps that open the new feature, and look at every screenshot yourself. Fix anything that looks off.
    - Commit to the branch and push it (do not run release.sh on the branch; the version is bumped when publishing).
    - Copy the 2 to 4 best screenshots to `feature-previews/<id>/` on the PC, then set the build to `preview` with a
-     plain-English `summary` and `details`, and `version` = current manifest version + 1.
+     plain-English `summary` and `details`, and `version` = the version it will ship as (current manifest `name`, middle number + 1, like 1.2.0).
    - Tell the owner here too: send the screenshots, say what changed, and ask: "Publish this to everyone?"
      Send a push notification so it reaches their phone.
 4. If the owner replies "publish" (or yes) in this conversation, do step 2 for that request right away.

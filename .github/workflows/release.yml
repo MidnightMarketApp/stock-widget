@@ -31,7 +31,7 @@ jobs:
       - name: Build the Windows zip
         run: |
           set -e
-          V=$(node -p "require('./manifest.json').version")
+          V=$(node -p "const m=require('./manifest.json'); m.name || m.version")
           echo "V=$V" >> "$GITHUB_ENV"
           # Electron shell for Windows (the app itself lives in resources/app-live)
           mkdir -p /tmp/stub

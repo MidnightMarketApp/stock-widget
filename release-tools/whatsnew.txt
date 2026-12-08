@@ -1,4 +1,4 @@
-- Brand new Settings screen, laid out like iPhone Settings: Holdings, Price Alerts, Appearance, Discord, Overnight Prices and General
-- New Appearance page with Default and OLED theme tiles, a live preview, and a preview for every switch so you can see exactly what it changes
-- New switches to hide the mini charts or the after-hours line under each stock
-- Right-click the widget and choose Settings, or Edit Holdings to jump straight to your stocks
+- iPhone home screen widget has the new look: the Robinhood-style portfolio line, mini charts, 52-week lines and your value under each stock, following your Appearance settings
+- iPhone widgets now switch to Overnight prices on their own at night (with Alpaca keys added in Settings, Overnight Prices), and show Pre-Market and After Hours at the right times
+- The lock screen widget shows your live total including after-hours and overnight prices
+- New version numbers: this is Midnight Market 1.0.1. Small fixes bump the last number, new features bump the middle one
