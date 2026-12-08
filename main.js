@@ -650,8 +650,21 @@ async function checkForUpdates(manual) {
   if (updating) return;
   updating = true;
   try {
+    // GitHub's raw files can be up to 5 minutes stale, so ask for the newest commit and read files from that exact
+    // commit (never stale). If the GitHub API is unavailable (rate limit, offline), fall back to the branch address.
     let r = null;
-    for (const base of UPDATE_BASES) {
+    for (const owner of ['MidnightMarketApp', 'XXgamerman46XX']) {
+      try {
+        const c = await fetch(`https://api.github.com/repos/${owner}/stock-widget/commits/main`,
+          { headers: { Accept: 'application/vnd.github.sha', 'User-Agent': 'MidnightMarket' }, cache: 'no-store' });
+        const sha = c.ok ? (await c.text()).trim() : '';
+        if (!/^[0-9a-f]{40}$/.test(sha)) continue;
+        const base = `https://raw.githubusercontent.com/${owner}/stock-widget/${sha}/`;
+        r = await fetch(base + 'manifest.json', { cache: 'no-store' });
+        if (r.ok) { UPDATE_BASE = base; break; }
+      } catch { r = null; }
+    }
+    if (!r || !r.ok) for (const base of UPDATE_BASES) {
       try { r = await fetch(base + 'manifest.json?t=' + Date.now(), { cache: 'no-store' }); } catch { r = null; }
       if (r && r.ok) { UPDATE_BASE = base; break; }
     }
@@ -665,7 +678,7 @@ async function checkForUpdates(manual) {
     const staged = [];
     for (const f of manifest.files) {
       if (!ALLOWED_FILE.test(f.path) || !/^[a-f0-9]{64}$/.test(f.sha256)) throw new Error('rejected file ' + f.path);
-      const fr = await fetch(UPDATE_BASE + f.path + '?v=' + manifest.version, { cache: 'no-store' });
+      const fr = await fetch(UPDATE_BASE + f.path + (/\/[0-9a-f]{40}\/$/.test(UPDATE_BASE) ? '' : '?v=' + manifest.version), { cache: 'no-store' });
       if (!fr.ok) throw new Error(`HTTP ${fr.status} for ${f.path}`);
       const buf = Buffer.from(await fr.arrayBuffer());
       const hash = crypto.createHash('sha256').update(buf).digest('hex');
