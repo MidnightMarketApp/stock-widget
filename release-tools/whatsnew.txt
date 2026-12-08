@@ -1,2 +1,1 @@
-- Tidier Discord stock news: hourly headline roundups, new #market-moves and #reddit-buzz channels, posts clear after a day
-- Release notes now list every chart range and chart zoom
+- Private help and suggestion tickets in Discord (#get-help and #feature-requests), plus a Moderator role

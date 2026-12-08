@@ -170,6 +170,7 @@ function createBot(opts) {
     st.channels = { news: news.id, moves: moves ? moves.id : null, buzz: buzz ? buzz.id : null, cmds: cmds.id, sync: sync.id, friends: friends.id, ann: ann ? ann.id : null, req: reqCh ? reqCh.id : null };
     await setupDownloads(chans, everyone).catch(e => log('downloads', e.message));
     await setupHistory(chans, everyone, ann).catch(e => { log('history', e.message); status.sources.history = 'error: ' + e.message; });
+    await setupTickets(chans, everyone).catch(e => { log('tickets', e.message); status.sources.tickets = 'error: ' + e.message; });
     archiveUpdates().then(() => cleanAnnouncements()).catch(e => { log('announcements', e.message); status.sources.history = 'archive error: ' + e.message; });
     // give Friends to everyone already here (except bots and the owner)
     try {
@@ -278,6 +279,7 @@ function createBot(opts) {
           return reply(i, { content: 'Unlinked. Your widget no longer signs you up automatically. Stocks you picked yourself are still followed.' });
         }
       }
+      if ((i.type === 3 || i.type === 5) && /^tk:/.test(i.data.custom_id || '')) return onTicket(i, uid);
       if (i.type === 3 && /^fr:/.test(i.data.custom_id)) return onRequestButton(i, uid);
       if (i.type === 3 && i.data.custom_id === 'pick') {
         const chosen = cleanList((i.data.values || []).join(' '));
@@ -465,6 +467,8 @@ function createBot(opts) {
             if (!st.ownerDm) st.ownerDm = (await api('POST', '/users/@me/channels', { recipient_id: guild.owner })).id;
             const res = await fetch(`${API}/channels/${st.ownerDm}/messages`, { method: 'POST', headers: { Authorization: 'Bot ' + opts.token }, body: form });
             if (!res.ok) log('preview dm', res.status, (await res.text()).slice(0, 200));
+          } else if (b.status === 'shipped' && r.ticket && st.tickets[r.ticket]) {
+            await api('POST', `/channels/${r.ticket}/messages`, { content: `🎉 <@${r.user}> your idea is live in **v${b.version || ''}**. Your widget updates itself within about 10 minutes.`, allowed_mentions: { users: [r.user] } }).catch(e => log('shipped', e.message));
           } else if (b.status === 'shipped' && st.channels.req) {
             await api('POST', `/channels/${st.channels.req}/messages`, { content: `🎉 <@${r.user}> your request is live in **v${b.version || ''}**. Your widget updates itself within about 10 minutes.`,
               message_reference: { message_id: r.id, fail_if_not_exists: false }, allowed_mentions: { users: [r.user] } }).catch(e => log('shipped', e.message));
@@ -475,6 +479,141 @@ function createBot(opts) {
       }
     } catch (e) { log('builds', e.message); }
     if (!stopped) setTimeout(pollBuilds, 30000);
+  }
+
+  // ---------- tickets: private help and suggestion channels (the member, Nick and Moderators only) ----------
+  // #get-help and #suggestions each have a pinned button. It opens a short form, then the bot makes a private channel in 🎫 TICKETS.
+  // Suggestions can be approved there (approved ones go into the same build list as feature requests); either kind can be closed,
+  // which locks the channel and deletes it a day later.
+  st.tickets = st.tickets || {};      // channelId -> { kind, user, name, num, title, status, open, closedAt, req }
+  st.ticketSeq = st.ticketSeq || 0;
+  const TK = {
+    help: { label: 'Get help', emoji: '🎫', color: COLORS.blue, prefix: 'help',
+      panel: { title: '🎫 Need help with Midnight Market?', description: 'Press **Open a ticket** and tell us what\'s going on. You get a private channel that only you, Nick and the moderators can see, so you can talk it through there.' },
+      form: [['subject', 'What do you need help with?', 1, 'e.g. The widget won\'t open on my Mac', 100], ['details', 'Tell us more', 2, 'What happened, what you expected, and Windows, Mac or iPhone', 1500]] },
+    idea: { label: 'Suggestion', emoji: '💡', color: COLORS.gold, prefix: 'idea',
+      panel: { title: '💡 Got an idea for Midnight Market?', description: 'Press **Make a suggestion** and describe it. It opens a private channel with Nick and the moderators, where they can ask questions and approve it. Approved ideas get built into the widget.' },
+      form: [['subject', 'Your idea in a few words', 1, 'e.g. Dark purple theme', 100], ['details', 'Describe it', 2, 'What should it do, and where in the widget?', 1500]] }
+  };
+  let modRole = null;
+  const isStaff = (i, uid) => uid === guild.owner || !!(modRole && i.member && (i.member.roles || []).includes(modRole.id));
+  const P = { view: 1024n, send: 2048n, embed: 16384n, attach: 32768n, history: 65536n, threads: 274877906944n };
+  const memberPerms = String(P.view | P.send | P.embed | P.attach | P.history);
+  async function setupTickets(chans, everyone) {
+    modRole = await ensureRole('Moderator', { color: 0x30d158, hoist: true, mentionable: false });
+    const find = (n, type = 0) => chans.find(c => c.name === n && c.type === type);
+    let cat = find('🎫 TICKETS', 4) || find('🎫 tickets', 4);
+    if (!cat) cat = await api('POST', `/guilds/${guild.id}/channels`, { name: '🎫 TICKETS', type: 4, permission_overwrites: [
+      { id: everyone, type: 0, deny: String(P.view) },
+      { id: modRole.id, type: 0, allow: memberPerms },
+      { id: botUser.id, type: 1, allow: String(P.view | P.send | P.embed | P.attach | P.history | 16n) } ] });
+    st.channels.tickets = cat.id;
+    const panelPerms = [{ id: everyone, type: 0, deny: String(P.send | P.threads), allow: String(P.view | P.history) },
+      { id: botUser.id, type: 1, allow: String(P.view | P.send | P.embed | P.history), deny: '0' }];
+    const near = find('suggestions') || find('feature-requests');
+    const help = find('get-help') || await api('POST', `/guilds/${guild.id}/channels`, { name: 'get-help', type: 0, parent_id: near ? near.parent_id : undefined,
+      topic: 'Stuck? Press the button to open a private help ticket.', permission_overwrites: panelPerms });
+    // suggestions: an existing #suggestions channel, or the old #feature-requests channel
+    const idea = find('suggestions') || find('feature-requests') || await api('POST', `/guilds/${guild.id}/channels`, { name: 'suggestions', type: 0,
+      topic: 'Press the button to suggest a feature. It opens a private ticket with Nick.', permission_overwrites: panelPerms });
+    for (const ch of [help, idea]) for (const o of panelPerms)   // members can't type here any more, they use the button
+      await api('PUT', `/channels/${ch.id}/permissions/${o.id}`, { type: o.type, allow: o.allow || '0', deny: o.deny }).catch(e => log('ticket perms', e.message));
+    if (idea.name === 'feature-requests' || idea.name === 'suggestions')
+      await api('PATCH', `/channels/${idea.id}`, { topic: 'Press the button to suggest a feature. It opens a private ticket with Nick.' }).catch(() => {});
+    st.channels.help = help.id; st.channels.idea = idea.id;
+    st.tkPanels = st.tkPanels || {};
+    for (const [kind, ch] of [['help', help], ['idea', idea]]) {
+      const t = TK[kind], body = { embeds: [{ ...t.panel, color: t.color }],
+        components: [{ type: 1, components: [{ type: 2, style: kind === 'help' ? 1 : 3, label: kind === 'help' ? 'Open a ticket' : 'Make a suggestion', emoji: { name: t.emoji }, custom_id: 'tk:new:' + kind }] }] };
+      const saved = st.tkPanels[kind];
+      if (saved && saved.ch === ch.id) { try { await api('PATCH', `/channels/${ch.id}/messages/${saved.msg}`, body); continue; } catch {} }
+      const m = await api('POST', `/channels/${ch.id}/messages`, body);
+      await api('PUT', `/channels/${ch.id}/pins/${m.id}`).catch(() => {});
+      st.tkPanels[kind] = { ch: ch.id, msg: m.id };
+    }
+    opts.save();
+    status.sources.tickets = 'ready';
+  }
+  const tkCard = (t) => {
+    const k = TK[t.kind];
+    const line = t.kind === 'idea'
+      ? { open: '⏳ Waiting for Nick or a moderator', approved: '✅ Approved. It\'s on the build list', declined: '🚫 Not planned right now' }[t.status] || t.status
+      : { open: '🟢 Open', solved: '✅ Solved' }[t.status] || t.status;
+    return { author: { name: `${k.emoji} ${k.label} #${String(t.num).padStart(4, '0')} from ${t.name}` }, title: tidy(t.title, 200),
+      description: tidy(t.details, 1500) || undefined, color: t.status === 'declined' ? COLORS.grey : t.status === 'approved' || t.status === 'solved' ? COLORS.green : k.color,
+      footer: { text: line + (t.open ? '' : '  ·  Closed') }, timestamp: new Date(t.at).toISOString() };
+  };
+  const tkButtons = (t) => !t.open ? [] : [{ type: 1, components: [
+    ...(t.kind === 'idea' && t.status === 'open' ? [btn('Approve', 3, 'tk:ok'), btn('Decline', 4, 'tk:no')] : []),
+    ...(t.kind === 'help' && t.status === 'open' ? [btn('Mark solved', 3, 'tk:solved')] : []),
+    btn('Close ticket', 2, 'tk:close')] }];
+  async function onTicket(i, uid) {
+    const [, action, kind] = i.data.custom_id.split(':');
+    const name = (i.member && i.member.nick) || (i.member && i.member.user && (i.member.user.global_name || i.member.user.username)) || 'someone';
+    if (action === 'new') {
+      const k = TK[kind]; if (!k) return;
+      const mine = Object.entries(st.tickets).find(([, t]) => t.open && t.user === uid && t.kind === kind);
+      if (mine) return reply(i, { content: `You already have one open: <#${mine[0]}>. Carry on there.` });
+      return api('POST', `/interactions/${i.id}/${i.token}/callback`, { type: 9, data: { custom_id: 'tk:form:' + kind, title: kind === 'help' ? 'Open a help ticket' : 'Make a suggestion',
+        components: k.form.map(([id, label, style, ph, max]) => ({ type: 1, components: [{ type: 4, custom_id: id, label, style, placeholder: ph, max_length: max, required: true }] })) } });
+    }
+    if (action === 'form') {
+      const k = TK[kind]; if (!k) return;
+      const val = (id) => { for (const row of i.data.components || []) for (const c of row.components || []) if (c.custom_id === id) return String(c.value || '').trim(); return ''; };
+      await api('POST', `/interactions/${i.id}/${i.token}/callback`, { type: 5, data: { flags: 64 } });   // "thinking…" while the channel is made
+      try {
+      const num = ++st.ticketSeq;
+      const slug = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) || 'member';
+      const ch = await api('POST', `/guilds/${guild.id}/channels`, { name: `${k.prefix}-${String(num).padStart(4, '0')}-${slug}`, type: 0, parent_id: st.channels.tickets,
+        topic: `${k.label} ticket from ${name}. Only they, Nick and moderators can see this.`,
+        permission_overwrites: [
+          { id: guild.id, type: 0, deny: String(P.view) },
+          { id: uid, type: 1, allow: memberPerms },
+          ...(modRole ? [{ id: modRole.id, type: 0, allow: memberPerms }] : []),
+          { id: botUser.id, type: 1, allow: String(P.view | P.send | P.embed | P.attach | P.history | 16n) } ] });
+      const t = st.tickets[ch.id] = { kind, user: uid, name, num, title: val('subject'), details: val('details'), status: 'open', open: true, at: Date.now() };
+      opts.save();
+      const pings = [`<@${uid}>`, `<@${guild.owner}>`];
+      const m = await api('POST', `/channels/${ch.id}/messages`, { content: pings.join(' ') + (kind === 'help' ? ' Thanks! Someone will reply here soon. Add screenshots if you have them.' : ' Thanks for the idea! Nick or a moderator will look at it here.'),
+        embeds: [tkCard(t)], components: tkButtons(t), allowed_mentions: { users: [uid, guild.owner] } });
+      t.card = m.id; opts.save();
+      await api('PUT', `/channels/${ch.id}/pins/${m.id}`).catch(() => {});
+      return api('PATCH', `/webhooks/${appId}/${i.token}/messages/@original`, { content: `✅ Your ticket is open: <#${ch.id}>` });
+      } catch (e) {
+        log('ticket', e.message);
+        return api('PATCH', `/webhooks/${appId}/${i.token}/messages/@original`, { content: '⚠ Couldn\'t open the ticket: ' + e.message.slice(0, 150) }).catch(() => {});
+      }
+    }
+    // buttons inside a ticket
+    const t = st.tickets[i.channel_id];
+    if (!t) return reply(i, { content: 'This ticket isn\'t in my list any more.' });
+    const staff = isStaff(i, uid);
+    if (action === 'close' ? !(staff || uid === t.user) : !staff) return reply(i, { content: 'Only Nick or a moderator can do that.' });
+    if (action === 'ok' || action === 'no') {
+      t.status = action === 'ok' ? 'approved' : 'declined';
+      if (action === 'ok') {   // goes on the same build list as feature requests ("build my approved feature requests" in Claude)
+        const r = st.requests['tk' + i.channel_id] = { id: 'tk' + i.channel_id, user: t.user, name: t.name, text: (t.title + '. ' + t.details).slice(0, 1500),
+          status: 'approved', at: t.at, decidedAt: Date.now(), ticket: i.channel_id };
+        t.req = r.id; saveRequests();
+      }
+    }
+    if (action === 'solved') t.status = 'solved';
+    if (action === 'close') { t.open = false; t.closedAt = Date.now(); }
+    opts.save();
+    await api('POST', `/interactions/${i.id}/${i.token}/callback`, { type: 7, data: { embeds: [tkCard(t)], components: tkButtons(t) } });
+    const who = uid === guild.owner ? 'Nick' : name;
+    const note = { ok: `✅ **${who} approved this idea.** It's on the build list, and you'll hear here when it ships.`, no: `🚫 **${who} passed on this one for now.** Thanks for suggesting it!`,
+      solved: `✅ **Marked solved by ${who}.** Press Close ticket when you're done.`, close: `🔒 **Ticket closed by ${who}.** This channel is deleted in a day.` }[action];
+    if (note) await api('POST', `/channels/${i.channel_id}/messages`, { content: note, allowed_mentions: { parse: [] } }).catch(() => {});
+    if (action === 'close') await api('PUT', `/channels/${i.channel_id}/permissions/${t.user}`, { type: 1, allow: String(P.view | P.history), deny: String(P.send) }).catch(e => log('close', e.message));
+  }
+  // closed tickets: delete the channel a day after closing
+  async function cleanTickets() {
+    for (const [id, t] of Object.entries(st.tickets)) {
+      if (t.open || Date.now() - t.closedAt < 24 * 3600e3) continue;
+      try { await api('DELETE', `/channels/${id}`, undefined, 'Closed ticket'); } catch (e) { if (!/404|Unknown Channel/.test(e.message)) { log('ticket delete', e.message); continue; } }
+      delete st.tickets[id]; opts.save();
+    }
   }
 
   // ---------- #announcements: keep only the newest update post ----------
@@ -661,6 +800,7 @@ function createBot(opts) {
         }
       } catch (e) { log('cleanup', e.message); }
     }
+    await cleanTickets().catch(e => log('tickets', e.message));
     status.sources.cleanup = `ok (${removed} old posts removed last run)`; setStatus({});
   }
   let flushTimer = null;
@@ -1018,7 +1158,7 @@ function createBot(opts) {
 
   return {
     status: () => ({ ...status }),
-    _test: { queue, flush, cleanFeeds, digestEmbed, about, storyEmbed, setupDownloads, cleanAnnouncements, archiveUpdates, setupHistory, onRequestMessage, onInteraction, pollBuilds, setGuild: (g, u) => { guild = g; botUser = u; } },
+    _test: { queue, flush, cleanFeeds, digestEmbed, setupTickets, onInteraction, cleanTickets, st: () => st, setApp: (a) => { appId = a; }, about, storyEmbed, setupDownloads, cleanAnnouncements, archiveUpdates, setupHistory, onRequestMessage, onInteraction, pollBuilds, setGuild: (g, u) => { guild = g; botUser = u; } },
     syncOwner,
     update(o) { Object.assign(opts, o); },
     stop() {
