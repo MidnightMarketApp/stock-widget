@@ -1,0 +1,36 @@
+/* iPhone overrides on top of the desktop styles */
+html.mobile, html.mobile body { background: #000; }
+html.mobile .widget { border-radius: 0; border: none; }
+html.mobile .drag, html.mobile .no-drag { -webkit-app-region: none; }
+html.mobile .rz { display: none; }
+html.mobile .hdr { padding: max(16px, env(safe-area-inset-top)) 18px 12px; }
+html.mobile .total { font-size: 40px; }
+html.mobile .stat .amt { font-size: 18px; }
+html.mobile .icon-btn { font-size: 24px; padding: 4px 8px; }
+html.mobile .row { padding: 11px 18px; grid-template-columns: minmax(0, 1fr) 72px 104px; }
+html.mobile .spark { width: 72px; height: 30px; }
+html.mobile .sym { font-size: 17px; }
+html.mobile .sub { font-size: 12px; }
+html.mobile .price { font-size: 16px; }
+html.mobile .badge { font-size: 15px; }
+html.mobile .ext { font-size: 12.5px; }
+html.mobile .list-cap { padding: 8px 18px; font-size: 12px; }
+html.mobile .ftr { padding: 10px 14px max(12px, env(safe-area-inset-bottom)); }
+html.mobile .tabs button { padding: 8px 12px; font-size: 13.5px; }
+html.mobile .vseg button { padding: 5px 10px; }
+html.mobile .vseg svg { width: 14px; height: 14px; }
+html.mobile .d-chart { margin: 10px 0 6px; }
+html.mobile .alert-add select, html.mobile .alert-add input { font-size: 16px; }
+/* editor */
+html.mobile .editor { padding: 12px 18px 24px; }
+html.mobile .ed-head, html.mobile .ed-row { grid-template-columns: 1fr 1fr 1.4fr 28px; }
+html.mobile .ed-row input { font-size: 16px; padding: 9px 8px; }   /* 16px stops iOS zooming in */
+html.mobile .pill-btn { font-size: 15px; padding: 7px 18px; }
+html.mobile .link-btn { font-size: 15px; padding: 8px 0; }
+html.mobile .set-row { font-size: 15px; padding: 9px 0; }
+html.mobile .set-row:has(#setTop), html.mobile .set-row:has(#setLock), html.mobile .set-row:has(#setLogin) { display: none; }
+html.mobile .fine { display: none; }
+html.mobile .pos-val { font-size: 13px; }
+html.mobile .alp input { font-size: 16px; padding: 9px 8px; }
+html.mobile .night-row { font-size: 14px; padding: 10px 4px; }
+html.mobile .n-sym { font-size: 15px; }

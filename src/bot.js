@@ -156,7 +156,8 @@ function createBot(opts) {
       topic: 'Used by the bot to receive ticker lists from linked widgets. Hidden.',
       permission_overwrites: [{ id: everyone, type: 0, deny: String(1024n) }, { id: botUser.id, type: 1, allow: String(1024n | 2048n | 8192n | 536870912n | 65536n) }] });
     const ann = chans.find(c => /announcements/.test(c.name) && (c.type === 0 || c.type === 5));
-    st.channels = { news: news.id, cmds: cmds.id, sync: sync.id, friends: friends.id, ann: ann ? ann.id : null };
+    const reqCh = chans.find(c => c.name === 'feature-requests' && c.type === 0);
+    st.channels = { news: news.id, cmds: cmds.id, sync: sync.id, friends: friends.id, ann: ann ? ann.id : null, req: reqCh ? reqCh.id : null };
     await setupDownloads(chans, everyone).catch(e => log('downloads', e.message));
     cleanAnnouncements().catch(e => log('announcements', e.message));
     // give Friends to everyone already here (except bots and the owner)
@@ -266,6 +267,7 @@ function createBot(opts) {
           return reply(i, { content: 'Unlinked. Your widget no longer signs you up automatically. Stocks you picked yourself are still followed.' });
         }
       }
+      if (i.type === 3 && /^fr:/.test(i.data.custom_id)) return onRequestButton(i, uid);
       if (i.type === 3 && i.data.custom_id === 'pick') {
         const chosen = cleanList((i.data.values || []).join(' '));
         const shown = ((i.message && i.message.components && i.message.components[0].components[0].options) || []).map(o => o.value);
@@ -359,6 +361,109 @@ function createBot(opts) {
       await api('PUT', `/channels/${ch.id}/pins/${m.id}`).catch(() => {});
       st.guides[g.name] = { ch: ch.id, msg: m.id, v: GUIDES_V }; opts.save();
     }
+  }
+
+  // ---------- #feature-requests: owner approves on their phone, Claude builds, owner OKs before it ships ----------
+  // Requests are saved to feature-requests.json next to the app. Claude's build runs write feature-builds.json
+  // (status building / preview / shipped / failed, plus screenshots in feature-previews/<id>/), which the bot relays.
+  const fs = require('fs'), path = require('path');
+  const dataDir = opts.dataDir || null;
+  st.requests = st.requests || {};
+  const REQ_COLOR = { pending: COLORS.gold, approved: COLORS.blue, declined: COLORS.grey, building: COLORS.blue, preview: COLORS.purple,
+    publish: COLORS.purple, skip: COLORS.grey, shipped: COLORS.green, failed: COLORS.red };
+  const REQ_LINE = { pending: '⏳ Waiting for Nick to approve', approved: '✅ Approved. Being built', declined: '🚫 Not planned right now',
+    building: '🔧 Being built', preview: '🔍 Built. Nick is reviewing it', publish: '🚀 Approved to ship. Going out soon',
+    skip: '🗂 Built, but held back for now', shipped: '🎉 Live now', failed: '⚠️ Hit a snag. Nick will take a look' };
+  function saveRequests() {
+    if (!dataDir) return;
+    const out = Object.values(st.requests).map(r => ({ id: r.id, from: r.name, text: r.text, status: r.status, at: new Date(r.at).toISOString(),
+      decidedAt: r.decidedAt ? new Date(r.decidedAt).toISOString() : null }));
+    try { fs.writeFileSync(path.join(dataDir, 'feature-requests.json'), JSON.stringify({ updated: new Date().toISOString(), requests: out }, null, 2)); } catch (e) { log('requests file', e.message); }
+  }
+  const reqCard = (r) => ({ author: { name: '💡 Feature request from ' + r.name }, description: tidy(r.text, 1500), color: REQ_COLOR[r.status] || COLORS.grey,
+    footer: { text: (REQ_LINE[r.status] || r.status) + (r.version ? `  ·  v${r.version}` : '') }, timestamp: new Date(r.at).toISOString() });
+  async function dmOwner(body) {
+    if (!st.ownerDm) st.ownerDm = (await api('POST', '/users/@me/channels', { recipient_id: guild.owner })).id;
+    return api('POST', `/channels/${st.ownerDm}/messages`, body);
+  }
+  const btn = (label, style, id) => ({ type: 2, label, style, custom_id: id });
+  async function onRequestMessage(m) {
+    if (!m.author || m.author.bot || m.webhook_id) return;
+    const text = String(m.content || '').trim();
+    if (text.length < 4) return;
+    const r = st.requests[m.id] = { id: m.id, user: m.author.id, name: (m.member && m.member.nick) || m.author.global_name || m.author.username,
+      text: text.slice(0, 1500), status: 'pending', at: Date.now() };
+    opts.save(); saveRequests();
+    try {
+      const rep = await api('POST', `/channels/${m.channel_id}/messages`, { embeds: [reqCard(r)], message_reference: { message_id: m.id }, allowed_mentions: { parse: [] } });
+      r.replyId = rep.id;
+      if (m.author.id === guild.owner) {   // the owner's own idea counts as approved
+        r.status = 'approved'; r.decidedAt = Date.now();
+        await api('PATCH', `/channels/${m.channel_id}/messages/${r.replyId}`, { embeds: [reqCard(r)] });
+      } else {
+        const dm = await dmOwner({ content: `💡 **New feature request** from ${r.name} in <#${m.channel_id}>`, embeds: [reqCard(r)],
+          components: [{ type: 1, components: [btn('Approve and build it', 3, 'fr:ok:' + r.id), btn('Decline', 4, 'fr:no:' + r.id)] }] });
+        r.dmId = dm.id;
+      }
+      opts.save(); saveRequests();
+    } catch (e) { log('request', e.message); }
+  }
+  async function refreshRequestCard(r) {
+    if (st.channels.req && r.replyId) await api('PATCH', `/channels/${st.channels.req}/messages/${r.replyId}`, { embeds: [reqCard(r)] }).catch(e => log('card', e.message));
+  }
+  async function onRequestButton(i, uid) {
+    const [, action, id] = i.data.custom_id.split(':');
+    const r = st.requests[id];
+    if (uid !== guild.owner) return reply(i, { content: 'Only Nick can approve requests.' });
+    if (!r) return reply(i, { content: 'I can\'t find that request any more.' });
+    const next = { ok: 'approved', no: 'declined', pub: 'publish', skip: 'skip' }[action];
+    if (!next) return;
+    r.status = next; r.decidedAt = Date.now(); opts.save(); saveRequests();
+    const note = { approved: '✅ Approved. Claude will build it and send you screenshots before anything goes out to everyone.',
+      declined: '🚫 Declined.', publish: '🚀 Approved to ship. Claude will publish it to everyone on its next check (within the hour), or right away if you reply "publish" in Claude.',
+      skip: '🗂 Held back. Nothing was published.' }[next];
+    await api('POST', `/interactions/${i.id}/${i.token}/callback`, { type: 7, data: { content: note, embeds: [reqCard(r)], components: [] } });
+    await refreshRequestCard(r);
+  }
+  // relay Claude's build progress (feature-builds.json) to Discord
+  let buildsMtime = 0;
+  async function pollBuilds() {
+    if (stopped || !dataDir) return;
+    try {
+      const f = path.join(dataDir, 'feature-builds.json');
+      const mt = fs.existsSync(f) ? fs.statSync(f).mtimeMs : 0;
+      if (mt && mt !== buildsMtime) {
+        buildsMtime = mt;
+        const builds = JSON.parse(fs.readFileSync(f, 'utf8')).builds || {};
+        for (const [id, b] of Object.entries(builds)) {
+          const r = st.requests[id]; if (!r || !b || !b.status) continue;
+          const key = b.status + '|' + (b.version || '') + '|' + (b.updated || '');
+          if (r.buildKey === key) continue;
+          r.buildKey = key;
+          // the owner's own decisions (publish / skip) win over a stale "preview"
+          if (!(b.status === 'preview' && (r.status === 'publish' || r.status === 'skip'))) r.status = b.status;
+          if (b.version) r.version = b.version;
+          opts.save(); saveRequests();
+          await refreshRequestCard(r);
+          if (b.status === 'preview') {
+            const shots = (b.screenshots || []).map(p => path.join(dataDir, p)).filter(p => fs.existsSync(p)).slice(0, 8);
+            const form = new FormData();
+            form.append('payload_json', JSON.stringify({ content: `🔍 **Ready for your OK:** ${tidy(b.summary || r.text, 300)}\n${tidy(b.details || '', 1200)}`.trim(),
+              embeds: [reqCard(r)], components: [{ type: 1, components: [btn('Publish to everyone', 3, 'fr:pub:' + r.id), btn('Don\'t publish', 2, 'fr:skip:' + r.id)] }] }));
+            shots.forEach((p, k) => form.append(`files[${k}]`, new Blob([fs.readFileSync(p)], { type: 'image/png' }), path.basename(p)));
+            if (!st.ownerDm) st.ownerDm = (await api('POST', '/users/@me/channels', { recipient_id: guild.owner })).id;
+            const res = await fetch(`${API}/channels/${st.ownerDm}/messages`, { method: 'POST', headers: { Authorization: 'Bot ' + opts.token }, body: form });
+            if (!res.ok) log('preview dm', res.status, (await res.text()).slice(0, 200));
+          } else if (b.status === 'shipped' && st.channels.req) {
+            await api('POST', `/channels/${st.channels.req}/messages`, { content: `🎉 <@${r.user}> your request is live in **v${b.version || ''}**. Your widget updates itself within about 10 minutes.`,
+              message_reference: { message_id: r.id, fail_if_not_exists: false }, allowed_mentions: { users: [r.user] } }).catch(e => log('shipped', e.message));
+          } else if (b.status === 'failed') {
+            await dmOwner({ content: `⚠️ Couldn't build **${tidy(r.text, 120)}**: ${tidy(b.note || 'no details', 800)}` }).catch(() => {});
+          }
+        }
+      }
+    } catch (e) { log('builds', e.message); }
+    if (!stopped) setTimeout(pollBuilds, 30000);
   }
 
   // ---------- #announcements: keep only the newest update post ----------
@@ -806,6 +911,7 @@ function createBot(opts) {
     } else if (t === 'GUILD_CREATE') {
       if (!guild) setup(d).catch(e => { setStatus({ state: 'error', error: 'Setup failed: ' + e.message + (e.status === 403 ? ' (give the bot the permissions in the invite link)' : '') }); log(e.message); });
     } else if (t === 'INTERACTION_CREATE') onInteraction(d);
+    else if (t === 'MESSAGE_CREATE' && st.channels.req && d.channel_id === st.channels.req) onRequestMessage(d);
     else if (t === 'MESSAGE_CREATE') { if (st.channels.ann && d.channel_id === st.channels.ann && updateVersion(d) != null) setTimeout(() => cleanAnnouncements().catch(e => log('announcements', e.message)), 3000); else onSyncMessage(d); }
     else if (t === 'GUILD_MEMBER_ADD') onMemberAdd(d);
   }
@@ -818,11 +924,12 @@ function createBot(opts) {
   setTimeout(pollReddit, 40000);
   setTimeout(pollPrices, 50000);
   setTimeout(flushLoop, 45000);
+  setTimeout(() => { saveRequests(); pollBuilds(); }, 20000);
   const ownerTimer = setInterval(syncOwner, 10 * 60 * 1000);
 
   return {
     status: () => ({ ...status }),
-    _test: { queue, flush, about, storyEmbed, setupDownloads, cleanAnnouncements, setGuild: (g, u) => { guild = g; botUser = u; } },
+    _test: { queue, flush, about, storyEmbed, setupDownloads, cleanAnnouncements, onRequestMessage, onInteraction, pollBuilds, setGuild: (g, u) => { guild = g; botUser = u; } },
     syncOwner,
     update(o) { Object.assign(opts, o); },
     stop() {

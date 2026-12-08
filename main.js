@@ -407,6 +407,7 @@ function startBot() {
       xDailyCap: data.xDailyCap || 200,
       getOwnTickers: ownTickers,
       getQuote: fetchQuote,
+      dataDir: process.resourcesPath,
       httpFetch: (u, i) => require('electron').net.fetch(u, i),
       state: data.botState,
       save,

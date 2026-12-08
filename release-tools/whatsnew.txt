@@ -1,2 +1,2 @@
-- Midnight Market now has its own GitHub home: github.com/MidnightMarketApp/stock-widget. Updates keep working automatically
+- Post an idea in #feature-requests on the Discord. Once Nick approves it, it gets built, and you're pinged when it's live
 - Separate downloads for Windows and Mac, each with its own install steps
