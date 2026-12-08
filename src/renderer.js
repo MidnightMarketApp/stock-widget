@@ -198,6 +198,36 @@ function extLine(q, sym) {
 }
 
 const showValues = () => store.showValues !== false;   // on unless turned off in settings
+const show52 = () => store.show52 !== false;   // 52-week line under each stock's value (on unless turned off in settings)
+
+// where today's price sits between the 52-week low and high
+function range52(q) {
+  if (!q || q.price == null || q.wkLow == null || q.wkHigh == null || !(q.wkHigh > q.wkLow)) return null;
+  const lo = Math.min(q.wkLow, q.price), hi = Math.max(q.wkHigh, q.price);   // a fresh high/low today can sit outside yesterday's range
+  return { lo, hi, pos: (q.price - lo) / (hi - lo), upFromLow: lo ? q.price / lo - 1 : 0, belowHigh: hi ? 1 - q.price / hi : 0 };
+}
+function range52Text(r) {
+  if (r.belowHigh <= 0.005) return 'At its 52-week high';
+  if (r.upFromLow <= 0.005) return 'At its 52-week low';
+  return `${(r.upFromLow * 100).toFixed(1)}% above low · ${(r.belowHigh * 100).toFixed(1)}% below high`;
+}
+const fmtShort = (v) => v >= 100 ? '$' + Math.round(v).toLocaleString('en-US') : '$' + v.toFixed(2);
+// 52-week line under the position value: low price, line with a dot at today's price, high price
+function range52Line(q) {
+  if (!show52()) return '';
+  const r = range52(q); if (!r) return '';
+  return `<div class="r52-inline" title="52-week range ${fmtMoney(r.lo)} to ${fmtMoney(r.hi)}. ${range52Text(r)}">
+    <span>${fmtShort(r.lo)}</span><div class="r52-line"><i style="left:${(r.pos * 100).toFixed(1)}%"></i></div><span>${fmtShort(r.hi)}</span></div>`;
+}
+function range52Bar(q) {
+  const r = range52(q); if (!r) return '';
+  const p = (r.pos * 100).toFixed(1);
+  return `<div class="r52">
+    <div class="r52-h"><span class="k">52-week range</span><span class="r52-pos">${range52Text(r)}</span></div>
+    <div class="r52-track"><div class="r52-fill" style="width:${p}%"></div><div class="r52-dot" style="left:${p}%"></div></div>
+    <div class="r52-ends"><span>Low <b>${fmtMoney(r.lo)}</b></span><span class="r52-now">Now <b>${fmtMoney(q.price, q.currency)}</b></span><span>High <b>${fmtMoney(r.hi)}</b></span></div>
+  </div>`;
+}
 function holdingRow(h, s, acctTotal) {
   if (!s) {
     const err = errors[h.symbol];
@@ -211,7 +241,7 @@ function holdingRow(h, s, acctTotal) {
   const valLine = showValues()
     ? `<div class="pos-val"><b>${fmtMoney(s.value)}</b> · ${+s.shares.toFixed(4)} sh${share != null ? ` · ${share.toFixed(1)}%` : ''}</div>` : '';
   return `<div class="row tap" data-sym="${esc(h.symbol)}">
-    <div class="left"><div class="sym">${esc(h.symbol)}${bell(h.symbol)}</div><div class="sub">${esc(q.name)}</div>${valLine}</div>
+    <div class="left"><div class="sym">${esc(h.symbol)}${bell(h.symbol)}</div><div class="sub">${esc(q.name)}</div>${valLine}${range52Line(q)}</div>
     ${sparkSvg(q)}
     <div class="right">
       <div class="price" data-k="p:${esc(h.symbol)}">${fmtMoney(q.price, q.currency)}</div>
@@ -230,7 +260,7 @@ function watchRow(sym) {
   const prev = q.prevClose ?? q.price, chg = q.price - prev, pct = prev ? chg / prev : 0;
   const text = store.displayMode === 1 ? fmtSigned(chg) : fmtPct(pct);
   return `<div class="row tap" data-sym="${esc(sym)}">
-    <div class="left"><div class="sym">${esc(sym)}${bell(sym)}</div><div class="sub">${esc(q.name)}</div></div>
+    <div class="left"><div class="sym">${esc(sym)}${bell(sym)}</div><div class="sub">${esc(q.name)}</div>${range52Line(q)}</div>
     ${sparkSvg(q)}
     <div class="right">
       <div class="price" data-k="p:${esc(sym)}">${fmtMoney(q.price, q.currency)}</div>
@@ -708,18 +738,19 @@ function updateDetail() {
   $('dWatch').textContent = onWatch ? '★' : '☆';
   $('dWatch').title = onWatch ? 'Remove from Watchlist' : 'Add to Watchlist';
   $('dWatch').classList.toggle('on', onWatch);
-  if (!q || q.price == null) { $('dPrice').textContent = errors[sym] || '…'; $('dChg').textContent = ''; $('dExt').textContent = ''; return; }
+  if (!q || q.price == null) { $('dRange52').innerHTML = ''; $('dPrice').textContent = errors[sym] || '…'; $('dChg').textContent = ''; $('dExt').textContent = ''; return; }
   const prev = q.prevClose ?? q.price, chg = q.price - prev, pct = prev ? chg / prev : 0;
   $('dPrice').textContent = fmtMoney(q.price, q.currency);
   $('dChg').innerHTML = `<span class="${cls(chg)}">${fmtSigned(chg)} (${fmtPct(pct)})</span> <span class="muted">today</span>` + detailRngHtml;
   $('dExt').innerHTML = q.extPrice != null
     ? `<span class="ext-lbl">${extLabel(q.extSession)}</span> ${fmtMoney(q.extPrice)} <span class="${cls(q.extPrice - q.price)}">${fmtSigned(q.extPrice - q.price)} (${fmtPct((q.extPrice - q.price) / q.price)})</span>` : '';
   const stat = (k, v) => `<div><span class="k">${k}</span><b>${v}</b></div>`;
+  $('dRange52').innerHTML = range52Bar(q);
   $('dStats').innerHTML = [
     stat('Prev close', fmtMoney(prev)),
+    stat('Volume', fmtBig(q.volume)),
     stat('Day range', q.dayLow != null ? `${fmtMoney(q.dayLow)} – ${fmtMoney(q.dayHigh)}` : '—'),
-    stat('52-wk range', q.wkLow != null ? `${fmtMoney(q.wkLow)} – ${fmtMoney(q.wkHigh)}` : '—'),
-    stat('Volume', fmtBig(q.volume))
+    range52(q) ? '' : stat('52-wk range', q.wkLow != null ? `${fmtMoney(q.wkLow)} – ${fmtMoney(q.wkHigh)}` : '—')
   ].join('');
 
   const pos = positionsFor(sym);
@@ -978,6 +1009,7 @@ async function openEditor(tab) {
   if (/Mac/.test(navigator.platform) && $('setLoginLabel')) $('setLoginLabel').textContent = 'Open at login';
   $('setAuto').checked = store.autoImport !== false;
   $('setValues').checked = showValues();
+  $('set52').checked = show52();
   $('alpId').value = store.alpacaKeyId || '';
   $('alpSecret').value = '';
   $('alpSecret').placeholder = store.hasAlpaca ? 'Secret Key (saved)' : 'Secret Key';
@@ -1050,7 +1082,8 @@ async function closeEditor() {
     locked: $('setLock').checked,
     launchAtLogin: $('setLogin').checked,
     autoImport: $('setAuto').checked,
-    showValues: $('setValues').checked
+    showValues: $('setValues').checked,
+    show52: $('set52').checked
   });
   const keep = new Set(allSymbols());
   for (const k of Object.keys(quotes)) if (!keep.has(k)) delete quotes[k];

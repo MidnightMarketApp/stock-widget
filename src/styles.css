@@ -389,3 +389,24 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .bot-src { display: block; }
 
 .invite-btn { display: inline-block; margin-top: 6px; background: #5865f2; color: #fff !important; border-radius: 999px; padding: 4px 12px; font-weight: 600; text-decoration: none; }
+
+/* 52-week range: detail page bar + optional mini bar in the list */
+.r52 { margin: 12px 0 4px; }
+.r52-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 7px; }
+.r52-h .k { font-size: 10.5px; color: var(--label); font-weight: 600; text-transform: uppercase; letter-spacing: .4px; white-space: nowrap; }
+.r52-pos { font-size: 11.5px; color: var(--text); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.r52-track { position: relative; height: 6px; border-radius: 3px;
+  background: linear-gradient(90deg, rgba(255,69,58,.7), rgba(255,214,10,.6) 50%, rgba(48,209,88,.8)); }
+.r52-fill { display: none; }
+.r52-dot { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
+  background: #fff; box-shadow: 0 0 0 3px rgba(0,0,0,.55), 0 0 8px rgba(255,255,255,.35); }
+.r52-ends { display: flex; justify-content: space-between; margin-top: 7px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.r52-ends b { color: var(--label); font-weight: 600; }
+.r52-ends .r52-now b { color: var(--text); }
+.r52-inline { display: flex; align-items: center; gap: 6px; margin-top: 4px; max-width: 170px;
+  font-size: 10px; line-height: 1; color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.r52-inline .r52-line { flex: 1; min-width: 50px; }
+.r52-line { position: relative; height: 4px; border-radius: 2px;
+  background: linear-gradient(90deg, rgba(255,69,58,.75), rgba(255,214,10,.6) 50%, rgba(48,209,88,.85)); }
+.r52-line i { position: absolute; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px rgba(0,0,0,.65); }
+#dStats div:nth-child(3):last-child { grid-column: 1 / -1; }

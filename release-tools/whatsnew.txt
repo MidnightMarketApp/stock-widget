@@ -1,2 +1,3 @@
-- Post an idea in #feature-requests on the Discord. Once Nick approves it, it gets built, and you're pinged when it's live
-- Separate downloads for Windows and Mac, each with its own install steps
+- New 52-week range line under each stock: the 52-week low on the left, the high on the right, and a dot showing where today's price sits (thanks ant for the idea!)
+- Tap a stock to see a bigger 52-week bar with exact prices and how far it is above the low and below the high
+- Turn it off anytime in Settings, Show 52-week range under each stock

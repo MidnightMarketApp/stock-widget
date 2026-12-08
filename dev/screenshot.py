@@ -17,19 +17,21 @@ MOCK = r"""
                      roth: [ {symbol:'VOO',shares:14,cost:402}, {symbol:'META',shares:6,cost:355}, {symbol:'VST',shares:10,cost:96} ] };
   const px = { NVDA:[178.4,174.9], AAPL:[231.2,233.0], AMD:[212.6,205.1], MSFT:[468.9,465.2], SOFI:[24.6,25.3], VOO:[561.2,557.9], META:[712.4,701.8], VST:[188.3,191.0], TSLA:[402.1,395.5] };
   const day = Date.now() - 6*3600e3;
+  const EXT = { AMD:1.0048, AAPL:0.9971, MSFT:1.0021 };
+  const WK = { NVDA:[1.04,0.55], AAPL:[1.12,0.78], AMD:[1.3,0.6], MSFT:[1.01,0.72], SOFI:[1.45,0.9], VOO:[1.02,0.8], META:[1.25,0.7], VST:[1.6,0.97], TSLA:[1.15,0.5] };
   let store = { accounts: holdings, activeAccount:'individual', width:380, height:470, displayMode:0, theme:'default', watchlist:['TSLA'], alerts:[],
     history: Array.from({length:120},(_,i)=>{ const d=new Date(Date.now()-(119-i)*864e5); const v=42000+i*95+Math.sin(i/6)*900; return { d:d.toISOString().slice(0,10), t:v, i:v*0.62, r:v*0.38 }; }),
     view:'list', refreshSeconds:5, autoImport:true, discordShare:true, hasAlpaca:false };
   const quote = (s) => { const [p,c] = px[s] || [100,99]; const spark = Array.from({length:78},(_,i)=> c + (p-c)*(i/77) + Math.sin(i/5)*p*0.004);
-    return { symbol:s, name:s+' Inc.', price:p, prevClose:c, extPrice:null, extSession:null, extTime:null, currency:'USD', spark, session:'open', marketOpen:true,
-             time:Date.now(), dayHigh:p*1.01, dayLow:c*0.99, wkHigh:p*1.3, wkLow:p*0.6, volume:31000000 }; };
+    return { symbol:s, name:s+' Inc.', price:p, prevClose:c, extPrice:(EXT[s]?p*EXT[s]:null), extSession:(EXT[s]?'post':null), extTime:(EXT[s]?Date.now():null), currency:'USD', spark, session:'open', marketOpen:true,
+             time:Date.now(), dayHigh:p*1.01, dayLow:c*0.99, wkHigh:p*(WK[s]||[1.3,0.6])[0], wkLow:p*(WK[s]||[1.3,0.6])[1], volume:31000000 }; };
   const listeners = {};
   window.__emit = (ch, p) => (listeners[ch]||[]).forEach(f => f(p));
   window.widget = {
     getStore: async () => JSON.parse(JSON.stringify(store)),
     setStore: async (patch) => { store = { ...store, ...patch }; return JSON.parse(JSON.stringify(store)); },
     fetchQuotes: async (syms) => syms.map(s => ({ symbol:s, ok:true, data:quote(s) })),
-    fetchChart: async (s) => { const q = quote(s); return { ok:true, points: q.spark.map((v,i)=>({ t: day + i*300e3, c:v })), prevClose:q.prevClose }; },
+    fetchChart: async (s) => { const q = quote(s); return { points: q.spark.map((v,i)=>({ t: day + i*300e3, v })), prevClose:q.prevClose }; },
     importFidelity: async () => null, setAlpaca: async () => ({}), fetchOvernight: async () => [], setBot: async () => store,
     botStatus: async () => ({ state:'off' }), discordLink: async () => ({ ok:false }), discordUnlink: async () => store,
     notify(){}, setBounds(){}, getBounds: async () => ({ x:0, y:0, width:store.width, height:store.height }), setEditing(){}, openMenu(){}, hide(){}, quit(){},
