@@ -111,6 +111,22 @@ function createBot(opts) {
     const friends = await ensureRole('Friends', { color: COLORS.blue, hoist: true, mentionable: false });
     await api('PUT', `/guilds/${guild.id}/members/${guild.owner}/roles/${owner.id}`).catch(e => log(e.message));
 
+    // the bot's own purple role: shown at the top of the member list, with the 🌙 as its badge
+    const mine = await ensureRole('🌙 Midnight Market', { color: COLORS.purple, hoist: true, mentionable: false });
+    await api('PUT', `/guilds/${guild.id}/members/${botUser.id}/roles/${mine.id}`).catch(e => log(e.message));
+    try {
+      const all = await api('GET', `/guilds/${guild.id}/roles`);
+      const managed = all.find(r => r.tags && r.tags.bot_id === botUser.id);
+      if (managed) {
+        const order = [mine.id, owner.id, friends.id].map((id, k) => ({ id, position: managed.position - 1 - k })).filter(x => x.position >= 1);
+        await api('PATCH', `/guilds/${guild.id}/roles`, order);
+        const highest = Math.max(...all.filter(r => r.id !== guild.id).map(r => r.position));
+        status.roleHint = managed.position >= highest ? null
+          : 'To put the bot at the very top, drag its "Midnight Market" role to the top in Server Settings → Roles.';
+      }
+    } catch (e) { log('role order', e.message); }
+    brand();
+
     const everyone = guild.id;   // @everyone role id equals the guild id
     let cat = byName('📈 STOCK NEWS', 4);
     if (!cat) cat = await api('POST', `/guilds/${guild.id}/channels`, { name: '📈 STOCK NEWS', type: 4 });
@@ -166,6 +182,21 @@ function createBot(opts) {
     setStatus({ state: 'online', guild: guild.name, error: null });
     log('ready in', guild.name);
     syncOwner();
+  }
+
+  // profile picture, banner and bio (done once per design version)
+  async function brand() {
+    const V = 1;
+    if (st.brandV === V) return;
+    const fs = require('fs'), path = require('path');
+    const img = (f) => 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, '..', 'assets', f)).toString('base64');
+    try { await api('PATCH', '/users/@me', { avatar: img('bot-avatar.png'), banner: img('bot-banner.png') }); }
+    catch (e) { log('banner', e.message); try { await api('PATCH', '/users/@me', { avatar: img('bot-avatar.png') }); } catch (e2) { log('avatar', e2.message); return; } }
+    try {
+      await api('PATCH', '/applications/@me', { description:
+        '🌙 Live stock news for the Midnight Market crew.\nBenzinga, SEC filings, Yahoo Finance and Reddit, pinged to whoever follows each stock.\nUse /stocks to pick yours, or /link your Midnight Market widget.' });
+    } catch (e) { log('bio', e.message); }
+    st.brandV = V; opts.save();
   }
 
   // the host's own widget: owner auto-follows their holdings, no link code needed

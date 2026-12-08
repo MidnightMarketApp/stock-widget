@@ -1,2 +1,2 @@
-- The Discord bot now pulls from four free sources: Benzinga news, SEC filings, Yahoo Finance headlines, and popular Reddit posts (r/wallstreetbets, r/stocks, r/investing) that mention your stocks
-- Duplicate stories from different sources are only posted once
+- The Midnight Market Discord bot has a new look: a moonlit chart profile picture, banner and bio
+- The bot now shows in purple at the top of the member list, above everyone else

@@ -1162,6 +1162,7 @@ function botStatusHtml(st) {
   const color = st.state === 'online' ? 'up' : st.state === 'error' ? 'down' : '';
   let h = `<span class="${color}">● ${esc(label)}</span>` + (st.user ? ` as <b>${esc(st.user)}</b>` : '') + (st.guild ? ` in <b>${esc(st.guild)}</b>` : '');
   if (st.error) h += `<br>⚠ ${esc(st.error)}`;
+  if (st.roleHint) h += `<br>ℹ ${esc(st.roleHint)}`;
   if (st.invite && st.state !== 'online') h += `<br><a class="invite-btn" href="${esc(st.invite)}" target="_blank">➕ Add the bot to your server</a>`;
   const src = st.sources || {};
   if (Object.keys(src).length) h += `<br>Benzinga: ${esc(src.news || '…')} · SEC: ${esc(src.sec || '…')} · Yahoo: ${esc(src.yahoo || '…')} · Reddit: ${esc(src.reddit || '…')} · X: ${esc(src.x || 'off')}`;
