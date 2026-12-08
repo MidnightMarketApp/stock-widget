@@ -193,10 +193,11 @@ function drawChart(el, args) {
       <line class="xa" x1="0" x2="0" y1="0" y2="${H}" stroke="rgba(255,255,255,.45)" visibility="hidden"/>
       <circle class="xad" r="4" fill="#fff" stroke="#000" stroke-width="1.5" visibility="hidden"/>
       <line class="xh" x1="0" x2="0" y1="0" y2="${H}" stroke="rgba(255,255,255,.45)" visibility="hidden"/>
+      ${bracketMarkup('x-br')}
       <circle class="xd" r="4" fill="${color}" stroke="#000" stroke-width="1.5" visibility="hidden"/>
     </svg><div class="xtip" hidden></div>`;
   const svg = el.querySelector('svg'), xh = svg.querySelector('.xh'), xd = svg.querySelector('.xd'), tip = el.querySelector('.xtip'),
-    xsel = svg.querySelector('.xs'), xa = svg.querySelector('.xa'), xad = svg.querySelector('.xad');
+    xsel = svg.querySelector('.xs'), xa = svg.querySelector('.xa'), xad = svg.querySelector('.xad'), xbr = svg.querySelector('.x-br');
   const nearest = (clientX) => {
     const r = svg.getBoundingClientRect();
     const t = t0 + ((clientX - r.left) / r.width) * tspan;
@@ -218,16 +219,17 @@ function drawChart(el, args) {
       xsel.setAttribute('x', Math.min(ax, px)); xsel.setAttribute('width', Math.abs(px - ax)); xsel.setAttribute('visibility', 'visible');
       xa.setAttribute('x1', ax); xa.setAttribute('x2', ax); xa.setAttribute('visibility', 'visible');
       xad.setAttribute('cx', ax); xad.setAttribute('cy', Y(anchor.v)); xad.setAttribute('visibility', 'visible');
-      tip.innerHTML = `<b class="${c >= 0 ? 'up' : 'down'}">${fmtV === fmtMoney ? fmtSigned(c) : (c >= 0 ? '+' : '') + fmtV(c)} (${fmtPct(pc)})</b><span>${fmtT(a.t)} → ${fmtT(b.t)}</span>`;
+      tip.innerHTML = `<b class="${c >= 0 ? 'up' : 'down'}">${fmtV === fmtMoney ? fmtSigned(c) : (c >= 0 ? '+' : '') + fmtV(c)} (${fmtPct(pc)})</b>`;
+      placeBracket(xbr, Math.min(ax, px), Math.max(ax, px), H - 9, gapText(p.t - anchor.t), W);
       mid = (ax + px) / 2;
     } else {
-      [xsel, xa, xad].forEach(e => e.setAttribute('visibility', 'hidden'));
+      [xsel, xa, xad, xbr].forEach(e => e.setAttribute('visibility', 'hidden'));
       tip.innerHTML = `<b>${fmtV(p.v)}</b><span>${fmtT(p.t)}</span>`;
     }
     const tw = tip.offsetWidth;
     tip.style.left = Math.min(Math.max(0, (mid / W) * r.width - tw / 2), r.width - tw) + 'px';
   };
-  const hide = () => { anchor = null; dragging = false; [xh, xd, xsel, xa, xad].forEach(e => e.setAttribute('visibility', 'hidden')); tip.hidden = true; };
+  const hide = () => { anchor = null; dragging = false; [xh, xd, xsel, xa, xad, xbr].forEach(e => e.setAttribute('visibility', 'hidden')); tip.hidden = true; };
   svg.addEventListener('pointermove', (e) => { if (anchor && Math.abs(e.clientX - downX) > 4) dragging = true; show(e.clientX); });
   svg.addEventListener('pointerdown', (e) => { try { svg.setPointerCapture(e.pointerId); } catch {} anchor = nearest(e.clientX); downX = e.clientX; dragging = false; show(e.clientX); });
   svg.addEventListener('pointerleave', hide);
@@ -244,6 +246,34 @@ function etToday(h, m) {
   const d = new Date(ny); d.setHours(h, m, 0, 0);
   return d.getTime() + off;
 }
+// ---------- A–B bracket for click-and-drag (shows the two points and how far apart they are) ----------
+function gapText(ms) {
+  const m = Math.round(Math.abs(ms) / 60e3);
+  if (m < 60) return m + 'm';
+  if (m < 1440) return Math.floor(m / 60) + 'h' + (m % 60 ? ' ' + (m % 60) + 'm' : '');
+  const d = Math.round(m / 1440);
+  if (d < 60) return d + (d === 1 ? ' day' : ' days');
+  if (d < 730) return Math.round(d / 30.4) + ' months';
+  return (d / 365).toFixed(1).replace(/\.0$/, '') + ' years';
+}
+const bracketMarkup = (cls) => `<g class="${cls}" visibility="hidden">
+  <line class="b-l" stroke="rgba(255,255,255,.6)" stroke-width="1.2"/>
+  <line class="b-a" stroke="rgba(255,255,255,.6)" stroke-width="1.2"/><line class="b-b" stroke="rgba(255,255,255,.6)" stroke-width="1.2"/>
+  <rect class="b-bg" rx="6" fill="#2c2c2e"/><text class="b-t" text-anchor="middle"></text></g>`;
+// ax = the earlier point (left), bx = the later point (right)
+function placeBracket(g, ax, bx, y, label, W) {
+  const q = (c) => g.querySelector(c), set = (el, o) => { for (const k in o) el.setAttribute(k, o[k]); };
+  const lo = Math.min(ax, bx), hi = Math.max(ax, bx);
+  set(q('.b-l'), { x1: lo, x2: hi, y1: y, y2: y });
+  set(q('.b-a'), { x1: ax, x2: ax, y1: y - 4, y2: y + 4 }); set(q('.b-b'), { x1: bx, x2: bx, y1: y - 4, y2: y + 4 });
+  const tw = label.length * 5.6 + 12, room = hi - lo - 6;
+  const cx = room >= tw ? (lo + hi) / 2 : Math.min(Math.max((lo + hi) / 2, tw / 2 + 2), W - tw / 2 - 2);
+  const ty = room >= tw ? y : y + 14;   // too narrow: put the gap just under the bracket
+  set(q('.b-t'), { x: cx, y: ty + 3.3 }); q('.b-t').textContent = label;
+  set(q('.b-bg'), { x: cx - tw / 2, y: ty - 7, width: tw, height: 14 });
+  g.setAttribute('visibility', 'visible');
+}
+
 function rhChart(el, args) {
   let { pts, base, color, height = 80, tEnd, regular, even, minSpan = 0, fmtT, onScrub, onRange } = args;
   if (!args.noZoom) { const zm = zoomPts(el, pts, args, rhChart); if (zm) { pts = zm.pts; base = null; tEnd = null; minSpan *= Math.sqrt(zm.frac); } }
@@ -277,10 +307,11 @@ function rhChart(el, args) {
     <line class="rh-x" x1="0" x2="0" y1="${padT - 2}" y2="${H}" stroke="rgba(255,255,255,.55)" stroke-width="1" visibility="hidden"/>
     <circle class="rh-d" r="4.5" fill="${color}" stroke="#000" stroke-width="2" visibility="hidden"/>
     <text class="rh-t" x="0" y="9" text-anchor="middle" visibility="hidden"></text>
+    ${bracketMarkup('rh-br')}
   </svg>`;
   const svg = el.querySelector('svg'), xl = svg.querySelector('.rh-x'), dot = svg.querySelector('.rh-d'), tt = svg.querySelector('.rh-t'),
     clip = svg.querySelector('.rh-clip'), dim = svg.querySelector('.rh-dim'), live = svg.querySelector('.rh-live'),
-    sel = svg.querySelector('.rh-sel'), al = svg.querySelector('.rh-a'), ad = svg.querySelector('.rh-ad');
+    sel = svg.querySelector('.rh-sel'), al = svg.querySelector('.rh-a'), ad = svg.querySelector('.rh-ad'), br = svg.querySelector('.rh-br');
   const nearest = (clientX) => {
     const r = svg.getBoundingClientRect(), x = ((clientX - r.left) / r.width) * W;
     let lo = 0, hi = n - 1;
@@ -300,20 +331,20 @@ function rhChart(el, args) {
       al.setAttribute('x1', axp); al.setAttribute('x2', axp); al.setAttribute('visibility', 'visible');
       ad.setAttribute('cx', axp); ad.setAttribute('cy', Y(a.v)); ad.setAttribute('visibility', 'visible');
       const [from, to] = anchor <= i ? [a, p] : [p, a];
-      tt.textContent = `${fmtT(from.t)} → ${fmtT(to.t)}`;
-      tt.setAttribute('x', Math.min(Math.max((axp + px) / 2, 60), W - 60)); tt.setAttribute('visibility', 'visible');
+      tt.setAttribute('visibility', 'hidden');
+      placeBracket(br, Math.min(axp, px), Math.max(axp, px), 7, gapText(p.t - a.t), W);
       clip.setAttribute('width', W); dim.setAttribute('opacity', '0');
       onRange ? onRange(from, to) : onScrub && onScrub(p);
       return;
     }
-    [sel, al, ad].forEach(e => e.setAttribute('visibility', 'hidden'));
+    [sel, al, ad, br].forEach(e => e.setAttribute('visibility', 'hidden'));
     tt.textContent = fmtT(p.t); tt.setAttribute('x', Math.min(Math.max(px, 30), W - 30)); tt.setAttribute('visibility', 'visible');
     clip.setAttribute('width', px); dim.setAttribute('opacity', '1');
     onScrub && onScrub(p);
   };
   const hide = () => {
     anchor = null; dragging = false;
-    [xl, dot, tt, sel, al, ad].forEach(e => e.setAttribute('visibility', 'hidden'));
+    [xl, dot, tt, sel, al, ad, br].forEach(e => e.setAttribute('visibility', 'hidden'));
     clip.setAttribute('width', W); dim.setAttribute('opacity', '0'); live.setAttribute('visibility', 'visible');
     onScrub && onScrub(null);
   };

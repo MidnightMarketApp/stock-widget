@@ -1,1 +1,1 @@
-- Click and drag on any chart to see the % change between two points, forwards or backwards (suggested by Collin)
+- Click and drag now shows a bracket with the time between the two points (like 3h 47m or 12 days)
