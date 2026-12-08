@@ -1,2 +1,2 @@
-- Import several Fidelity history files at once to go back up to 5 years (Fidelity gives 90 days per download)
-- Fixed sells sometimes counting as buys, and added a warning when your history doesn't match your positions
+- Portfolio returns now work like Fidelity's: money you add or take out isn't counted as a gain, and % is time-weighted
+- The chart no longer jumps up when you buy more

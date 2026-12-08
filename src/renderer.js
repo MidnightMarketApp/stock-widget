@@ -439,15 +439,26 @@ function sharesOverTime(scope, current) {
     at: (sym, t) => { let n = current[sym] || 0; for (const x of by.get(sym) || []) if (x.t > t) n -= x.q; return n > 1e-9 ? n : 0; }
   };
 }
-// money moved in by buys (minus money taken out by sells) after time t, so gains don't count your own deposits
-function netBuys(scope, t) {
-  let put = 0, buys = 0;
-  for (const x of tradesFor(scope)) {
-    if (Date.parse(x.d + 'T09:30:00-05:00') <= t || x.price == null) continue;
-    const amt = x.qty * x.price; put += amt; if (amt > 0) buys += amt;
+// Returns the way Fidelity counts them (time-weighted): money you add or take out by buying and selling isn't a gain.
+// For each point: mkt = dollars gained from the market since the start, ret = % return since the start,
+// line = the value with deposits taken out, so the chart doesn't jump up every time you buy.
+function flowAdjust(scope, pts) {
+  const tr = tradesFor(scope).filter(x => x.price != null).map(x => ({ t: Date.parse(x.d + 'T09:30:00-05:00'), amt: x.qty * x.price })).sort((a, b) => a.t - b.t);
+  const n = pts.length, mkt = new Array(n), ret = new Array(n), line = new Array(n);
+  let k = 0; while (k < tr.length && tr[k].t <= pts[0].t) k++;
+  let flows = 0, g = 1, base = null, hasFlow = false;
+  for (let i = 0; i < n; i++) {
+    let f = 0;
+    if (i) while (k < tr.length && tr[k].t <= pts[i].t) { f += tr[k].amt; k++; }
+    if (f) hasFlow = true;
+    flows += f;
+    if (i && pts[i - 1].v > 0) g *= (pts[i].v - f) / pts[i - 1].v;
+    if (base == null && pts[i].v > 0) base = pts[i].v / g;
+    mkt[i] = pts[i].v - pts[0].v - flows; ret[i] = g - 1; line[i] = { t: pts[i].t, v: (base || pts[i].v) * g };
   }
-  return { put, buys };
+  return { mkt, ret, line, hasFlow };
 }
+
 const SPAN_MS = { '1h': 864e5, '1d': 864e5, '1w': 7 * 864e5, '1m': 31 * 864e5, '3m': 92 * 864e5, '1y': 366 * 864e5, '5y': 1830 * 864e5 };
 
 async function portfolioSeries(range) {
@@ -503,16 +514,21 @@ async function renderPChart() {
     const pts = await portfolioSeries(range);
     if (!pts || pts.length < 2) { $('pcChg').textContent = 'Loading chart…'; return; }
     const first = (range === '1d' && prevCloseTotal()) || pts[0].v, last = pts[pts.length - 1].v;
-    const flowAt = (t) => netBuys('total', pts[0].t).put - netBuys('total', t).put;   // buys/sells between the start and t
-    const chg = last - first - flowAt(Date.now());
+    // with imported buys/sells in this range: Fidelity-style returns (deposits aren't gains), line drawn without the deposit jumps
+    const A = flowAdjust('total', pts), adj = A.hasFlow;
+    const idx = new Map(pts.map((p, i) => [p.t, i]));
+    const at = (p) => idx.get(p.t) ?? pts.length - 1;
+    const gainAt = (i) => adj ? [A.mkt[i], A.ret[i]] : [pts[i].v - first, first ? (pts[i].v - first) / first : 0];
+    const chg = gainAt(pts.length - 1)[0];
     const color = chg >= 0 ? RH_UP : RH_DOWN;
-    const label = (v, t = Date.now()) => { const c = v - first - flowAt(t), pc = first ? c / first : 0;
+    const label = (i) => { const [c, pc] = gainAt(i);
       return `<span class="muted">Total</span> <span style="color:${c >= 0 ? RH_UP : RH_DOWN}">${fmtSigned(c)} (${fmtPct(pc)})</span>`; };
-    const setLabel = (p) => { $('pcChg').innerHTML = p ? `<b class="pc-v">${fmtMoney(p.v)}</b> ` + label(p.v, p.t) : label(last); };
-    const setRange = (a, b) => { const c = b.v - a.v - (netBuys('total', a.t).put - netBuys('total', b.t).put), pc = a.v ? c / a.v : 0;
-      $('pcChg').innerHTML = `<b class="pc-v">${fmtMoney(a.v)} → ${fmtMoney(b.v)}</b> <span style="color:${c >= 0 ? RH_UP : RH_DOWN}">${fmtSigned(c)} (${fmtPct(pc)})</span>`; };
+    const setLabel = (p) => { $('pcChg').innerHTML = p ? `<b class="pc-v">${fmtMoney(pts[at(p)].v)}</b> ` + label(at(p)) : label(pts.length - 1); };
+    const setRange = (a, b) => { const i = at(a), j = at(b);
+      const c = adj ? A.mkt[j] - A.mkt[i] : pts[j].v - pts[i].v, pc = adj ? (1 + A.ret[j]) / (1 + A.ret[i]) - 1 : (pts[i].v ? c / pts[i].v : 0);
+      $('pcChg').innerHTML = `<b class="pc-v">${fmtMoney(pts[i].v)} → ${fmtMoney(pts[j].v)}</b> <span style="color:${c >= 0 ? RH_UP : RH_DOWN}">${fmtSigned(c)} (${fmtPct(pc)})</span>`; };
     setLabel(null);
-    $('pcChg').title = `Both accounts combined, ${PC_LBL[range]}`;
+    $('pcChg').title = `Both accounts combined, ${PC_LBL[range]}` + (adj ? '. Returns leave out money you added or took out, like Fidelity.' : '');
     $('pchart').style.setProperty('--rh', color);
     const fmtT = (t) => new Date(t).toLocaleString('en-US', range === '1w' ? { weekday: 'short', hour: 'numeric', minute: '2-digit' }
       : range === '1m' || range === '3m' ? { month: 'short', day: 'numeric', hour: 'numeric' }
@@ -521,7 +537,7 @@ async function renderPChart() {
     const open = etToday(9, 30), close = etToday(16, 0), lastT = pts[pts.length - 1].t;
     const tEnd = range === '1d' && lastT >= pts[0].t ? (lastT < close ? close : etToday(20, 0)) : null;   // 1H already spans exactly 60 minutes
     const minSpan = first * ({ '1h': 0.003, '1d': 0.008, '1w': 0.02, '1m': 0.04, '3m': 0.06, '1y': 0.12, '5y': 0.25 })[range];
-    rhChart($('pcPlot'), { zoomKey: range, pts, base: range === '1d' ? first : null, color, height: 80, fmtT, onScrub: setLabel, onRange: setRange, minSpan, even: !!PC_LONG[range],
+    rhChart($('pcPlot'), { zoomKey: range, pts: adj ? A.line : pts, base: range === '1d' && !adj ? first : null, color, height: 80, fmtT, onScrub: setLabel, onRange: setRange, minSpan, even: !!PC_LONG[range],
       tEnd: tEnd && tEnd > lastT && tEnd - lastT < 18 * 3600e3 ? tEnd : null, regular: range === '1d' ? [open, close] : null });
   } catch (e) { $('pcChg').textContent = 'Chart unavailable'; }
   finally { pcBusy = false; }
@@ -902,9 +918,9 @@ async function renderHist(force) {
     const pts = [...merged].filter(([d]) => d >= cutoff).sort((a, b) => a[0] < b[0] ? -1 : 1)
       .map(([d, v]) => ({ t: Date.parse(d + 'T16:00:00-05:00'), v }));
     const firstRec = rec.length ? rec[0].d : null;
-    const flow = pts.length > 1 ? netBuys(scope, pts[0].t) : { put: 0, buys: 0 };
-    const chg = pts.length > 1 ? pts[pts.length - 1].v - pts[0].v - flow.put : null;
-    const chgPct = chg != null && (pts[0].v + flow.buys) ? chg / (pts[0].v + flow.buys) : null;
+    const HA = pts.length > 1 ? flowAdjust(scope, pts) : null;
+    const chg = HA ? HA.mkt[pts.length - 1] : null;
+    const chgPct = HA ? HA.ret[pts.length - 1] : null;
     const scopeName = scope === 'total' ? 'Total portfolio' : ACCT_LABEL[scope];
     el.innerHTML = `
       <div class="hist-top">
