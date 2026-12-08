@@ -1,0 +1,79 @@
+name: Build release
+
+# Runs whenever a new version is published (manifest.json changes), or by hand.
+on:
+  push:
+    branches: [main]
+    paths: ['manifest.json']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build the Windows zip
+        run: |
+          set -e
+          V=$(node -p "require('./manifest.json').version")
+          echo "V=$V" >> "$GITHUB_ENV"
+          # Electron shell for Windows (the app itself lives in resources/app-live)
+          mkdir -p /tmp/stub
+          echo '{"name":"stock-widget","productName":"Midnight Market","version":"1.0.0","main":"x.js"}' > /tmp/stub/package.json
+          echo '' > /tmp/stub/x.js
+          npx --yes @electron/packager@20.3.1 /tmp/stub "Midnight Market" --platform=win32 --arch=x64 --electron-version=33.4.11 --out=/tmp/out --overwrite
+          D="/tmp/out/Midnight Market-win32-x64"
+          rm -rf "$D/resources/app.asar" "$D/resources/app"
+          cp release-tools/boot.asar "$D/resources/app.asar"
+          mkdir -p "$D/resources/app-live"
+          cp -r main.js preload.js package.json manifest.json src assets "$D/resources/app-live/"
+          cp release-tools/README.txt "$D/README.txt"
+          mv "$D" "/tmp/out/Midnight Market"
+          test -f "/tmp/out/Midnight Market/Midnight Market.exe"
+          (cd /tmp/out && zip -qr -9 "$GITHUB_WORKSPACE/Midnight-Market-Windows-v$V.zip" "Midnight Market")
+          { sed "s/{VERSION}/$V/g" release-tools/features.md; printf "\nWhat's new in v%s\n" "$V"; cat release-tools/whatsnew.txt; } > /tmp/notes.md
+          ls -l "$GITHUB_WORKSPACE/Midnight-Market-Windows-v$V.zip"
+
+      - name: Publish the release and remove older ones
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          if gh release view "v$V" >/dev/null 2>&1; then gh release delete "v$V" --yes --cleanup-tag; fi
+          gh release create "v$V" "Midnight-Market-Windows-v$V.zip" --title "Midnight Market v$V" --notes-file /tmp/notes.md --latest
+          for t in $(gh release list --limit 100 --json tagName -q '.[].tagName'); do
+            if [ "$t" != "v$V" ]; then gh release delete "$t" --yes --cleanup-tag; fi
+          done
+
+      - name: Announce on Discord
+        if: env.DISCORD_WEBHOOK != ''
+        run: |
+          set -e
+          URL="https://github.com/${{ github.repository }}/releases/tag/v$V"
+          NEW=$(cat release-tools/whatsnew.txt)
+          jq -n --arg v "$V" --arg url "$URL" --arg new "$NEW" --arg dl "https://github.com/${{ github.repository }}/releases/latest" '{
+            username: "Midnight Market",
+            embeds: [{
+              title: ("Midnight Market v" + $v + " is out"),
+              url: $url,
+              color: 3199320,
+              description: ("**What is new**\n" + $new + "\n\nAlready installed? It updates itself within 10 minutes. Or right-click the widget and choose Check for Updates."),
+              fields: [{ name: "Download", value: ("[Get the latest version](" + $dl + ")") }],
+              footer: { text: "Midnight Market · live portfolio widget" }
+            }]
+          }' > /tmp/discord.json
+          curl -fsS -H "Content-Type: application/json" -d @/tmp/discord.json "$DISCORD_WEBHOOK" && echo "Posted to Discord"

@@ -1,5 +1,5 @@
 {
-  "version": 10,
+  "version": 11,
   "files": [
     {
       "path": "assets/icon.png",
@@ -15,7 +15,7 @@
     },
     {
       "path": "package.json",
-      "sha256": "7b95d08c4139a9a872be6ab5ffc9c806db460006df796a7c11a917177930800a"
+      "sha256": "66101069a4a9535830d25269419fe4de360cd3fec0607d4b3a51c5b4e84db186"
     },
     {
       "path": "preload.js",

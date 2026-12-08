@@ -1,0 +1,3 @@
+- New Midnight Market Discord server for updates, help, and sharing setups: https://discord.gg/zEyVkxM3y
+- Releases are now built and published automatically, and new versions are announced in Discord
+- No changes to how the app works; existing installs update automatically and keep all of your holdings and settings

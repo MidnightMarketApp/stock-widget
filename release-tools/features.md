@@ -1,0 +1,44 @@
+Midnight Market is a live stock portfolio widget for your Windows desktop and iPhone, with a clean all-black look.
+
+How to install
+1. Download Midnight-Market-Windows-v{VERSION}.zip below.
+2. Unzip it somewhere permanent, like your Documents folder.
+3. Run Midnight Market.exe. If Windows shows "Windows protected your PC", click More info, then Run anyway.
+
+After that, Midnight Market updates itself automatically.
+
+Features
+
+Live prices
+- Prices update as often as every 2 seconds during market hours
+- Pre-market and after-hours prices
+- Overnight prices from the same overnight market Robinhood uses (requires free Alpaca keys)
+- A live indicator that shows when prices last updated
+
+Your portfolio
+- Separate Individual and Roth IRA accounts, with combined totals at the top
+- Today, All Time, and After Hours or Overnight gains in dollars and percent
+- How much you hold in each stock and its share of the account
+- A watchlist for stocks you don't own
+
+Views
+- List view with a mini chart for every stock
+- Allocation pie chart
+- Portfolio history from 1 month to 5 years
+- Overnight view showing what each stock is up or down overnight, across both accounts
+
+Stock details
+- Tap any stock for an interactive chart from 1 day to 5 years
+- Your average cost shown on the chart
+- Day range, 52-week range, volume, and your position in each account
+
+Alerts and importing
+- Price alerts with Windows and iPhone notifications
+- Import your positions from a Fidelity CSV file
+- Automatic import whenever you download your positions from Fidelity
+
+Look and feel
+- OLED black and default themes
+- Resize to any size, with a compact view for small sizes
+- Keep on top, lock position, and start with Windows
+- iPhone app with home screen and Lock Screen widgets
