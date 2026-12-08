@@ -1,2 +1,2 @@
-- Returns are back to Fidelity's time-weighted method, now checked against a real Fidelity account (within about half a point)
-- Reinvested dividends and Fidelity's exact trade amounts are still counted correctly
+- Importing history from a different Fidelity account now replaces the old history instead of mixing them (re-import once after updating)
+- History charts start at your first buy instead of a flat line

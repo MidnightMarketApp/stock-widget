@@ -491,7 +491,9 @@ async function portfolioSeries(range) {
 
   if (long) {
     // every bar any stock traded (5-minute, hourly or daily), overnight/weekend gaps removed (drawn evenly like Robinhood)
-    const out = [...new Set(all)].sort((a, b) => a - b).map(t => ({ t, v: valueAt(t) }));
+    let out = [...new Set(all)].sort((a, b) => a - b).map(t => ({ t, v: valueAt(t) }));
+    const firstHeld = out.findIndex(p => p.v > 0);   // before your first buy there's nothing to chart
+    if (firstHeld > 0) out = out.slice(Math.max(0, firstHeld - 1));
     if (liveV) out.push({ t: Math.max(now, tLast + 1), v: liveV });
     return out;
   }
@@ -905,7 +907,8 @@ async function estimateHistory(range, scope) {
     const t = Date.parse(d + 'T16:00:00-05:00');
     out.push({ d, v: syms.reduce((a, s) => a + (last[s] != null ? last[s] * held.at(s, t) : 0), 0) });
   }
-  return out;
+  const firstHeld = out.findIndex(p => p.v > 0);
+  return firstHeld > 0 ? out.slice(firstHeld - 1) : out;
 }
 
 async function renderHist(force) {

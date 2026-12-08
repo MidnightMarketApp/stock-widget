@@ -285,7 +285,7 @@ function parseFidelityActivity(text) {
     else if (/\bbought\b|\bbuy\b|reinvest/i.test(act)) qty = Math.abs(qty);
     out.push({ d: `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`, sym, qty: +qty.toFixed(6), price: iPrice >= 0 ? num(r[iPrice]) : null,
       amt: iAmt >= 0 ? num(r[iAmt]) : null,      // cash in/out of the account for this trade, fees included (negative for buys)
-      acct: [iAcct >= 0 ? r[iAcct] : '', iNum >= 0 ? r[iNum] : ''].join(' ').trim(), act: act.slice(0, 60) });
+      acct: [iAcct >= 0 ? r[iAcct] : '', iNum >= 0 ? r[iNum] : ''].join(' ').trim(), num: iNum >= 0 ? String(r[iNum] || '').trim() : '', act: act.slice(0, 60) });
   }
   return out;
 }
@@ -293,11 +293,14 @@ function parseFidelityActivity(text) {
 function applyTrades(list, fallback) {
   const single = !list.some(t => t.acct);
   const bucket = (a) => /roth/i.test(a) ? 'roth' : /individual|brokerage|joint/i.test(a) ? 'individual' : (single ? fallback : 'individual');
-  const add = list.map(t => ({ d: t.d, sym: t.sym, qty: t.qty, price: t.price, amt: t.amt, act: t.act, a: bucket(t.acct) }));
+  const add = list.map(t => ({ d: t.d, sym: t.sym, qty: t.qty, price: t.price, amt: t.amt, act: t.act, n: t.num || '', a: bucket(t.acct) }));
   if (!add.length) return null;
   const span = {};
   for (const t of add) { const x = span[t.a] || (span[t.a] = { lo: t.d, hi: t.d }); if (t.d < x.lo) x.lo = t.d; if (t.d > x.hi) x.hi = t.d; }
-  const keep = (data.trades || []).filter(t => !(span[t.a] && t.d >= span[t.a].lo && t.d <= span[t.a].hi));
+  // a different Fidelity account number for the same tab means a different person's history: drop the old one entirely
+  const nums = {}; for (const t of add) if (t.n) (nums[t.a] = nums[t.a] || new Set()).add(t.n);
+  const keep = (data.trades || []).filter(t => !(span[t.a] && t.d >= span[t.a].lo && t.d <= span[t.a].hi))
+    .filter(t => !(nums[t.a] && !nums[t.a].has(t.n || '')));
   data.trades = [...keep, ...add].sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
   save();
   const lo = add.reduce((m, t) => t.d < m ? t.d : m, add[0].d);
