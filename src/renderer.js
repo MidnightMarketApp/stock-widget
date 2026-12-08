@@ -189,29 +189,49 @@ function drawChart(el, args) {
       <path d="${d} L${W} ${H} L0 ${H} Z" fill="url(#${gid})"/>
       ${refSvg}
       <path d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+      <rect class="xs" x="0" y="0" width="0" height="${H}" fill="rgba(255,255,255,.07)" visibility="hidden"/>
+      <line class="xa" x1="0" x2="0" y1="0" y2="${H}" stroke="rgba(255,255,255,.45)" visibility="hidden"/>
+      <circle class="xad" r="4" fill="#fff" stroke="#000" stroke-width="1.5" visibility="hidden"/>
       <line class="xh" x1="0" x2="0" y1="0" y2="${H}" stroke="rgba(255,255,255,.45)" visibility="hidden"/>
       <circle class="xd" r="4" fill="${color}" stroke="#000" stroke-width="1.5" visibility="hidden"/>
     </svg><div class="xtip" hidden></div>`;
-  const svg = el.querySelector('svg'), xh = svg.querySelector('.xh'), xd = svg.querySelector('.xd'), tip = el.querySelector('.xtip');
-  const show = (clientX) => {
+  const svg = el.querySelector('svg'), xh = svg.querySelector('.xh'), xd = svg.querySelector('.xd'), tip = el.querySelector('.xtip'),
+    xsel = svg.querySelector('.xs'), xa = svg.querySelector('.xa'), xad = svg.querySelector('.xad');
+  const nearest = (clientX) => {
     const r = svg.getBoundingClientRect();
     const t = t0 + ((clientX - r.left) / r.width) * tspan;
     let lo = 0, hi = pts.length - 1;
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (pts[mid].t < t) lo = mid; else hi = mid; }
-    const p = Math.abs(pts[lo].t - t) < Math.abs(pts[hi].t - t) ? pts[lo] : pts[hi];
+    return Math.abs(pts[lo].t - t) < Math.abs(pts[hi].t - t) ? pts[lo] : pts[hi];
+  };
+  // click and drag to compare two points
+  let anchor = null, downX = 0, dragging = false;
+  const show = (clientX) => {
+    const r = svg.getBoundingClientRect(), p = nearest(clientX);
     const px = X(p.t), py = Y(p.v);
     xh.setAttribute('x1', px); xh.setAttribute('x2', px); xh.setAttribute('visibility', 'visible');
     xd.setAttribute('cx', px); xd.setAttribute('cy', py); xd.setAttribute('visibility', 'visible');
     tip.hidden = false;
-    tip.innerHTML = `<b>${fmtV(p.v)}</b><span>${fmtT(p.t)}</span>`;
+    let mid = px;
+    if (dragging && anchor) {
+      const ax = X(anchor.t), [a, b] = anchor.t <= p.t ? [anchor, p] : [p, anchor], c = b.v - a.v, pc = a.v ? c / a.v : 0;
+      xsel.setAttribute('x', Math.min(ax, px)); xsel.setAttribute('width', Math.abs(px - ax)); xsel.setAttribute('visibility', 'visible');
+      xa.setAttribute('x1', ax); xa.setAttribute('x2', ax); xa.setAttribute('visibility', 'visible');
+      xad.setAttribute('cx', ax); xad.setAttribute('cy', Y(anchor.v)); xad.setAttribute('visibility', 'visible');
+      tip.innerHTML = `<b class="${c >= 0 ? 'up' : 'down'}">${fmtV === fmtMoney ? fmtSigned(c) : (c >= 0 ? '+' : '') + fmtV(c)} (${fmtPct(pc)})</b><span>${fmtT(a.t)} → ${fmtT(b.t)}</span>`;
+      mid = (ax + px) / 2;
+    } else {
+      [xsel, xa, xad].forEach(e => e.setAttribute('visibility', 'hidden'));
+      tip.innerHTML = `<b>${fmtV(p.v)}</b><span>${fmtT(p.t)}</span>`;
+    }
     const tw = tip.offsetWidth;
-    tip.style.left = Math.min(Math.max(0, (px / W) * r.width - tw / 2), r.width - tw) + 'px';
+    tip.style.left = Math.min(Math.max(0, (mid / W) * r.width - tw / 2), r.width - tw) + 'px';
   };
-  const hide = () => { xh.setAttribute('visibility', 'hidden'); xd.setAttribute('visibility', 'hidden'); tip.hidden = true; };
-  svg.addEventListener('pointermove', (e) => show(e.clientX));
-  svg.addEventListener('pointerdown', (e) => show(e.clientX));
+  const hide = () => { anchor = null; dragging = false; [xh, xd, xsel, xa, xad].forEach(e => e.setAttribute('visibility', 'hidden')); tip.hidden = true; };
+  svg.addEventListener('pointermove', (e) => { if (anchor && Math.abs(e.clientX - downX) > 4) dragging = true; show(e.clientX); });
+  svg.addEventListener('pointerdown', (e) => { try { svg.setPointerCapture(e.pointerId); } catch {} anchor = nearest(e.clientX); downX = e.clientX; dragging = false; show(e.clientX); });
   svg.addEventListener('pointerleave', hide);
-  svg.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') setTimeout(hide, 1500); });
+  svg.addEventListener('pointerup', (e) => { anchor = null; dragging = false; if (e.pointerType !== 'mouse') setTimeout(hide, 1500); else show(e.clientX); });
   zoomPill(el);
 }
 
@@ -225,7 +245,7 @@ function etToday(h, m) {
   return d.getTime() + off;
 }
 function rhChart(el, args) {
-  let { pts, base, color, height = 80, tEnd, regular, even, minSpan = 0, fmtT, onScrub } = args;
+  let { pts, base, color, height = 80, tEnd, regular, even, minSpan = 0, fmtT, onScrub, onRange } = args;
   if (!args.noZoom) { const zm = zoomPts(el, pts, args, rhChart); if (zm) { pts = zm.pts; base = null; tEnd = null; minSpan *= Math.sqrt(zm.frac); } }
   const W = Math.max(200, el.clientWidth || 340), H = height, padT = 14, padB = 6, n = pts.length;
   const vals = pts.map(p => p.v);
@@ -251,32 +271,56 @@ function rhChart(el, args) {
     <g class="rh-dim" opacity="0">${runs.map(r => `<path d="${r.d}" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}</g>
     <g clip-path="url(#${cid})">${runs.map(r => `<path d="${r.d}" fill="none" stroke="${color}" stroke-opacity="${r.ext ? .5 : 1}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}</g>
     <g class="rh-live"><circle cx="${lx}" cy="${ly}" r="4" fill="${color}" class="rh-pulse"/><circle cx="${lx}" cy="${ly}" r="3.5" fill="${color}"/></g>
+    <rect class="rh-sel" x="0" y="${padT - 2}" width="0" height="${H - padT + 2}" fill="rgba(255,255,255,.07)" visibility="hidden"/>
+    <line class="rh-a" x1="0" x2="0" y1="${padT - 2}" y2="${H}" stroke="rgba(255,255,255,.55)" stroke-width="1" visibility="hidden"/>
+    <circle class="rh-ad" r="4" fill="#fff" stroke="#000" stroke-width="2" visibility="hidden"/>
     <line class="rh-x" x1="0" x2="0" y1="${padT - 2}" y2="${H}" stroke="rgba(255,255,255,.55)" stroke-width="1" visibility="hidden"/>
     <circle class="rh-d" r="4.5" fill="${color}" stroke="#000" stroke-width="2" visibility="hidden"/>
     <text class="rh-t" x="0" y="9" text-anchor="middle" visibility="hidden"></text>
   </svg>`;
   const svg = el.querySelector('svg'), xl = svg.querySelector('.rh-x'), dot = svg.querySelector('.rh-d'), tt = svg.querySelector('.rh-t'),
-    clip = svg.querySelector('.rh-clip'), dim = svg.querySelector('.rh-dim'), live = svg.querySelector('.rh-live');
-  const show = (clientX) => {
+    clip = svg.querySelector('.rh-clip'), dim = svg.querySelector('.rh-dim'), live = svg.querySelector('.rh-live'),
+    sel = svg.querySelector('.rh-sel'), al = svg.querySelector('.rh-a'), ad = svg.querySelector('.rh-ad');
+  const nearest = (clientX) => {
     const r = svg.getBoundingClientRect(), x = ((clientX - r.left) / r.width) * W;
     let lo = 0, hi = n - 1;
     if (x >= xs[hi]) lo = hi; else while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xs[m] < x) lo = m; else hi = m; }
-    const i = Math.abs(xs[lo] - x) <= Math.abs(xs[hi] - x) ? lo : hi, p = pts[i], px = xs[i];
+    return Math.abs(xs[lo] - x) <= Math.abs(xs[hi] - x) ? lo : hi;
+  };
+  // click and drag: compare two points (the % change from where you pressed to where the pointer is)
+  let anchor = null, downX = 0, dragging = false;
+  const show = (clientX) => {
+    const i = nearest(clientX), p = pts[i], px = xs[i];
     xl.setAttribute('x1', px); xl.setAttribute('x2', px); xl.setAttribute('visibility', 'visible');
     dot.setAttribute('cx', px); dot.setAttribute('cy', Y(p.v)); dot.setAttribute('visibility', 'visible');
+    live.setAttribute('visibility', 'hidden');
+    if (dragging && anchor != null) {
+      const a = pts[anchor], axp = xs[anchor], lo = Math.min(axp, px);
+      sel.setAttribute('x', lo); sel.setAttribute('width', Math.abs(px - axp)); sel.setAttribute('visibility', 'visible');
+      al.setAttribute('x1', axp); al.setAttribute('x2', axp); al.setAttribute('visibility', 'visible');
+      ad.setAttribute('cx', axp); ad.setAttribute('cy', Y(a.v)); ad.setAttribute('visibility', 'visible');
+      const [from, to] = anchor <= i ? [a, p] : [p, a];
+      tt.textContent = `${fmtT(from.t)} → ${fmtT(to.t)}`;
+      tt.setAttribute('x', Math.min(Math.max((axp + px) / 2, 60), W - 60)); tt.setAttribute('visibility', 'visible');
+      clip.setAttribute('width', W); dim.setAttribute('opacity', '0');
+      onRange ? onRange(from, to) : onScrub && onScrub(p);
+      return;
+    }
+    [sel, al, ad].forEach(e => e.setAttribute('visibility', 'hidden'));
     tt.textContent = fmtT(p.t); tt.setAttribute('x', Math.min(Math.max(px, 30), W - 30)); tt.setAttribute('visibility', 'visible');
-    clip.setAttribute('width', px); dim.setAttribute('opacity', '1'); live.setAttribute('visibility', 'hidden');
+    clip.setAttribute('width', px); dim.setAttribute('opacity', '1');
     onScrub && onScrub(p);
   };
   const hide = () => {
-    [xl, dot, tt].forEach(e => e.setAttribute('visibility', 'hidden'));
+    anchor = null; dragging = false;
+    [xl, dot, tt, sel, al, ad].forEach(e => e.setAttribute('visibility', 'hidden'));
     clip.setAttribute('width', W); dim.setAttribute('opacity', '0'); live.setAttribute('visibility', 'visible');
     onScrub && onScrub(null);
   };
-  svg.addEventListener('pointermove', (e) => show(e.clientX));
-  svg.addEventListener('pointerdown', (e) => { try { svg.setPointerCapture(e.pointerId); } catch {} show(e.clientX); });
+  svg.addEventListener('pointermove', (e) => { if (anchor != null && Math.abs(e.clientX - downX) > 4) dragging = true; show(e.clientX); });
+  svg.addEventListener('pointerdown', (e) => { try { svg.setPointerCapture(e.pointerId); } catch {} anchor = nearest(e.clientX); downX = e.clientX; dragging = false; show(e.clientX); });
   svg.addEventListener('pointerleave', hide);
-  svg.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') hide(); });
+  svg.addEventListener('pointerup', (e) => { anchor = null; dragging = false; if (e.pointerType !== 'mouse') hide(); else show(e.clientX); });
   svg.addEventListener('pointercancel', hide);
   if (!args.noZoom) zoomPill(el);
 }
@@ -405,6 +449,8 @@ async function renderPChart() {
     const label = (v) => { const c = v - first, pc = first ? c / first : 0;
       return `<span class="muted">Total</span> <span style="color:${c >= 0 ? RH_UP : RH_DOWN}">${fmtSigned(c)} (${fmtPct(pc)})</span>`; };
     const setLabel = (p) => { $('pcChg').innerHTML = p ? `<b class="pc-v">${fmtMoney(p.v)}</b> ` + label(p.v) : label(last); };
+    const setRange = (a, b) => { const c = b.v - a.v, pc = a.v ? c / a.v : 0;
+      $('pcChg').innerHTML = `<b class="pc-v">${fmtMoney(a.v)} → ${fmtMoney(b.v)}</b> <span style="color:${c >= 0 ? RH_UP : RH_DOWN}">${fmtSigned(c)} (${fmtPct(pc)})</span>`; };
     setLabel(null);
     $('pcChg').title = `Both accounts combined, ${PC_LBL[range]}`;
     $('pchart').style.setProperty('--rh', color);
@@ -415,7 +461,7 @@ async function renderPChart() {
     const open = etToday(9, 30), close = etToday(16, 0), lastT = pts[pts.length - 1].t;
     const tEnd = range === '1d' && lastT >= pts[0].t ? (lastT < close ? close : etToday(20, 0)) : null;   // 1H already spans exactly 60 minutes
     const minSpan = first * ({ '1h': 0.003, '1d': 0.008, '1w': 0.02, '1m': 0.04, '3m': 0.06, '1y': 0.12, '5y': 0.25 })[range];
-    rhChart($('pcPlot'), { zoomKey: range, pts, base: range === '1d' ? first : null, color, height: 80, fmtT, onScrub: setLabel, minSpan, even: !!PC_LONG[range],
+    rhChart($('pcPlot'), { zoomKey: range, pts, base: range === '1d' ? first : null, color, height: 80, fmtT, onScrub: setLabel, onRange: setRange, minSpan, even: !!PC_LONG[range],
       tEnd: tEnd && tEnd > lastT && tEnd - lastT < 18 * 3600e3 ? tEnd : null, regular: range === '1d' ? [open, close] : null });
   } catch (e) { $('pcChg').textContent = 'Chart unavailable'; }
   finally { pcBusy = false; }
