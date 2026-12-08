@@ -306,6 +306,7 @@ function render() {
   $('list').hidden = view !== 'list';
   $('alloc').hidden = view !== 'alloc' || emptyNow;
   $('hist').hidden = view !== 'hist' || emptyNow;
+  $('night').hidden = view !== 'night' || emptyNow;
 
   if (view === 'list') {
     if (isWatchTab()) {
@@ -327,6 +328,8 @@ function render() {
     renderAlloc(list, ta);
   } else if (view === 'hist' && !emptyNow) {
     renderHist(false);
+  } else if (view === 'night' && !emptyNow) {
+    renderNight(list);
   }
 
   if (overlay === 'detail') updateDetail();
@@ -368,6 +371,58 @@ function renderAlloc(list, ta) {
       </div>
     </div>
     <p class="alloc-note">${top.value / ta.value > 0.3 ? `⚠ ${esc(top.label)} is ${(top.value / ta.value * 100).toFixed(0)}% of this account.` : `Largest position: ${esc(top.label)} at ${(top.value / ta.value * 100).toFixed(0)}%.`}</p>`;
+}
+
+// ---------- overnight moves view (moon button) ----------
+function untilOvernight() {
+  // minutes until the next overnight session opens (8 PM ET, Sun-Thu)
+  for (let m = 1; m <= 7 * 1440; m += 1) {
+    const d = new Date(Date.now() + m * 60000);
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: 'numeric', hour12: false }).formatToParts(d);
+    const get = (t) => (parts.find(x => x.type === t) || {}).value;
+    const mins = (+get('hour') % 24) * 60 + +get('minute'), wd = get('weekday');
+    if (mins === 1200 && !['Fri', 'Sat'].includes(wd)) return m;
+  }
+  return null;
+}
+function renderNight(list) {
+  const el = $('night');
+  const rows = list.map(h => {
+    const q = quotes[h.symbol];
+    if (!q || q.price == null || q.extSession !== 'overnight' || q.extPrice == null) return { h, q, on: null };
+    const sh = +h.shares || 0, chg = q.extPrice - q.price;
+    return { h, q, on: { price: q.extPrice, chg, pct: q.price ? chg / q.price : 0, gain: sh * chg, base: sh * q.price } };
+  });
+  const have = rows.filter(r => r.on);
+  if (!have.length) {
+    let why;
+    if (!store.hasAlpaca) why = 'To see overnight moves, add your free Alpaca keys in <b>Edit Holdings → Overnight prices</b>.';
+    else if (clockSession() !== 'overnight') {
+      const m = untilOvernight();
+      why = `Overnight trading runs Sunday 8 PM to Friday 4 AM ET.${m ? ` Next session opens in <b>${m >= 1440 ? Math.floor(m / 1440) + 'd ' : ''}${Math.floor(m % 1440 / 60)}h ${m % 60}m</b>.` : ''}`;
+    } else why = overnightError ? '⚠ ' + esc(overnightError) : 'Waiting for overnight prices…';
+    el.innerHTML = `<div class="night-empty">🌙<p>${why}</p></div>`;
+    return;
+  }
+  const gain = have.reduce((a, r) => a + r.on.gain, 0), base = have.reduce((a, r) => a + r.on.base, 0);
+  have.sort((a, b) => b.on.gain - a.on.gain);
+  const missing = rows.filter(r => !r.on).map(r => r.h.symbol);
+  const asOf = Math.max(...have.map(r => r.q.extTime || 0));
+  el.innerHTML = `
+    <div class="night-sum">
+      <div><span class="k">Overnight · ${esc(ACCT_LABEL[store.activeAccount])}</span>
+        <b class="${cls(gain)}">${fmtSigned(gain)}</b> <span class="${cls(gain)}">${fmtArrowPct(base ? gain / base : 0)}</span></div>
+      <span class="night-asof">vs 4 PM close${asOf ? ' · ' + new Date(asOf).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''}</span>
+    </div>
+    <div class="night-head"><span>Stock</span><span>Overnight</span><span>Per share</span><span>Your shares</span></div>
+    ${have.map(r => `
+      <div class="night-row tap" data-sym="${esc(r.h.symbol)}">
+        <span class="n-sym">${esc(r.h.symbol)}</span>
+        <span class="n-px">${fmtMoney(r.on.price)}</span>
+        <span class="${cls(r.on.chg)}">${fmtSigned(r.on.chg)}<small>${fmtPct(r.on.pct)}</small></span>
+        <b class="${cls(r.on.gain)}">${fmtSigned(r.on.gain)}</b>
+      </div>`).join('')}
+    ${missing.length ? `<p class="alloc-note">No overnight trading for: ${missing.map(esc).join(', ')}.</p>` : ''}`;
 }
 
 // ---------- portfolio history ----------
@@ -510,6 +565,7 @@ function clockSession() {
 }
 function currentSession() {
   const qs = Object.values(quotes);
+  if (store.hasAlpaca && clockSession() === 'overnight') return 'overnight';
   for (const s of ['open', 'pre', 'post']) if (qs.some(q => q.session === s)) return s;
   const c = clockSession();
   if (c === 'overnight' && !store.hasAlpaca) return 'closed';   // no overnight data source set up
