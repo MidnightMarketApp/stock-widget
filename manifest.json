@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 9,
   "files": [
     {
       "path": "assets/icon.png",
@@ -15,7 +15,7 @@
     },
     {
       "path": "package.json",
-      "sha256": "36f6e0e22d0a728cb760a663305e04a34f64502463579044ad13f915cfc0f479"
+      "sha256": "f19b7f819aee0841df8a48cb55c70a8464fd6f6009b4dcbc3ba0b9e376d7fbc7"
     },
     {
       "path": "preload.js",
@@ -27,7 +27,7 @@
     },
     {
       "path": "src/renderer.js",
-      "sha256": "de4c6b72ee26434c9488ea3343edbf0ae82f3d861fd4dcdd39a99ab02f7e6258"
+      "sha256": "c89a4a309b58e2e5e7b7eb34c052060c910eaec7e64195918de01858be088e53"
     },
     {
       "path": "src/styles.css",

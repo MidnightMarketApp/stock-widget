@@ -296,7 +296,7 @@ function render() {
     $('holdCount').innerHTML = `<b>${ACCT_LABEL[acct]}</b> · ${list.length} holding${list.length === 1 ? '' : 's'}` +
       (ta.any ? ` · ${fmtMoney(ta.value)} <span class="${cls(ta.dayGain)}">${fmtSigned(ta.dayGain)}</span>` : '');
   }
-  const emptyNow = isWatchTab() ? !watchlist().length : !list.length;
+  const emptyNow = isWatchTab() ? !watchlist().length : view === 'night' ? !allHoldings().length : !list.length;
   $('empty').hidden = !emptyNow;
   $('emptyText').textContent = isWatchTab()
     ? 'Add stocks you want to keep an eye on. They show live prices but don\'t count toward your totals.'
@@ -329,7 +329,7 @@ function render() {
   } else if (view === 'hist' && !emptyNow) {
     renderHist(false);
   } else if (view === 'night' && !emptyNow) {
-    renderNight(list);
+    renderNight(mergeHoldings(allHoldings(), []));   // overnight view: both accounts combined
   }
 
   if (overlay === 'detail') updateDetail();
@@ -410,7 +410,7 @@ function renderNight(list) {
   const asOf = Math.max(...have.map(r => r.q.extTime || 0));
   el.innerHTML = `
     <div class="night-sum">
-      <div><span class="k">Overnight · ${esc(ACCT_LABEL[store.activeAccount])}</span>
+      <div><span class="k">Overnight · Individual + Roth IRA</span>
         <b class="${cls(gain)}">${fmtSigned(gain)}</b> <span class="${cls(gain)}">${fmtArrowPct(base ? gain / base : 0)}</span></div>
       <span class="night-asof">vs 4 PM close${asOf ? ' · ' + new Date(asOf).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''}</span>
     </div>
