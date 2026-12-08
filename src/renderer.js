@@ -441,26 +441,33 @@ function sharesOverTime(scope, current) {
     at: (sym, t) => { let n = current[sym] || 0; for (const x of by.get(sym) || []) if (x.t > t) n -= x.q; return n > 1e-9 ? n : 0; }
   };
 }
-// Returns the way Fidelity counts them (time-weighted): money you add or take out by buying and selling isn't a gain.
-// For each point: mkt = dollars gained from the market since the start, ret = % return since the start,
-// line = the value with deposits taken out, so the chart doesn't jump up every time you buy.
+// Returns the way Fidelity's Performance page counts them: a money-weighted "personal rate of return" (Modified Dietz).
+// Money you add or take out by buying and selling isn't a gain, but money added before a rally counts toward it,
+// so the % always has the same sign as the dollar gain. For each point: mkt = dollars gained since the start,
+// ret = % return since the start, line = the start value grown by that return (so buys don't make the line jump).
 function flowAdjust(scope, pts) {
-  // reinvested dividends aren't new money (Fidelity counts them as part of your return); Fidelity's Amount includes fees
+  // reinvested dividends aren't new money (they're part of your return); Fidelity's Amount includes fees
   const tr = tradesFor(scope).filter(x => !/reinvest/i.test(x.act || '') && (x.amt != null || x.price != null))
     .map(x => ({ t: Date.parse(x.d + 'T09:30:00-05:00'), amt: x.amt != null ? -x.amt : x.qty * x.price })).sort((a, b) => a.t - b.t);
-  const n = pts.length, mkt = new Array(n), ret = new Array(n), line = new Array(n);
-  let k = 0; while (k < tr.length && tr[k].t <= pts[0].t) k++;
-  let flows = 0, g = 1, base = null, hasFlow = false;
+  const n = pts.length, mkt = new Array(n), ret = new Array(n), line = new Array(n), t0 = pts[0].t, v0 = pts[0].v;
+  let k = 0; while (k < tr.length && tr[k].t <= t0) k++;
+  const first = k;
+  let s1 = 0, s2 = 0, hasFlow = false;          // sum of flows, and sum of flow × time (for the time weighting)
   for (let i = 0; i < n; i++) {
-    let f = 0;
-    if (i) while (k < tr.length && tr[k].t <= pts[i].t) { f += tr[k].amt; k++; }
-    if (f) hasFlow = true;
-    flows += f;
-    if (i && pts[i - 1].v > 0) g *= (pts[i].v - f) / pts[i - 1].v;
-    if (base == null && pts[i].v > 0) base = pts[i].v / g;
-    mkt[i] = pts[i].v - pts[0].v - flows; ret[i] = g - 1; line[i] = { t: pts[i].t, v: (base || pts[i].v) * g };
+    if (i) while (k < tr.length && tr[k].t <= pts[i].t) { s1 += tr[k].amt; s2 += tr[k].amt * tr[k].t; hasFlow = true; k++; }
+    mkt[i] = pts[i].v - v0 - s1;
+    const span = pts[i].t - t0, invested = v0 + (span > 0 ? (pts[i].t * s1 - s2) / span : 0);   // flows weighted by how long they were invested
+    ret[i] = invested > 0 ? mkt[i] / invested : 0;
+    line[i] = { t: pts[i].t, v: (v0 || invested || 1) * (1 + ret[i]) };
   }
-  return { mkt, ret, line, hasFlow };
+  // return between any two points (for click and drag)
+  const between = (a, b) => {
+    const ta = pts[a].t, tb = pts[b].t; let f = 0, w = 0;
+    for (let q = first; q < tr.length && tr[q].t <= tb; q++) if (tr[q].t > ta) { f += tr[q].amt; w += tr[q].amt * (tb - tr[q].t) / ((tb - ta) || 1); }
+    const gain = pts[b].v - pts[a].v - f, inv = pts[a].v + w;
+    return [gain, inv > 0 ? gain / inv : 0];
+  };
+  return { mkt, ret, line, hasFlow, between };
 }
 
 const SPAN_MS = { '1h': 864e5, '1d': 864e5, '1w': 7 * 864e5, '1m': 31 * 864e5, '3m': 92 * 864e5, '1y': 366 * 864e5, '5y': 1830 * 864e5 };
@@ -531,12 +538,12 @@ async function renderPChart() {
       return `<span class="muted">Total</span> <span style="color:${c >= 0 ? RH_UP : RH_DOWN}">${fmtSigned(c)} (${fmtPct(pc)})</span>`; };
     const setLabel = (p) => { $('pcChg').innerHTML = p ? `<b class="pc-v">${fmtMoney(pts[at(p)].v)}</b> ` + label(at(p)) : label(pts.length - 1); };
     const setRange = (a, b) => { const i = at(a), j = at(b);
-      const c = adj ? A.mkt[j] - A.mkt[i] : pts[j].v - pts[i].v, pc = adj ? (1 + A.ret[j]) / (1 + A.ret[i]) - 1 : (pts[i].v ? c / pts[i].v : 0);
+      const [c, pc] = adj ? A.between(i, j) : [pts[j].v - pts[i].v, pts[i].v ? (pts[j].v - pts[i].v) / pts[i].v : 0];
       $('pcChg').innerHTML = `<b class="pc-v">${fmtMoney(pts[i].v)} → ${fmtMoney(pts[j].v)}</b> ` + (adj
         ? `<span class="muted">Return</span> <span style="color:${pc >= 0 ? RH_UP : RH_DOWN}">${fmtPct(pc)}</span>`
         : `<span style="color:${c >= 0 ? RH_UP : RH_DOWN}">${fmtSigned(c)} (${fmtPct(pc)})</span>`); };
     setLabel(null);
-    $('pcChg').title = `Both accounts combined, ${PC_LBL[range]}` + (adj ? '. Returns leave out money you added or took out, like Fidelity.' : '');
+    $('pcChg').title = `Both accounts combined, ${PC_LBL[range]}` + (adj ? '. Returns are money-weighted like Fidelity\'s rate of return: money you add isn\'t a gain.' : '');
     $('pchart').style.setProperty('--rh', color);
     const fmtT = (t) => new Date(t).toLocaleString('en-US', range === '1w' ? { weekday: 'short', hour: 'numeric', minute: '2-digit' }
       : range === '1m' || range === '3m' ? { month: 'short', day: 'numeric', hour: 'numeric' }
@@ -937,7 +944,7 @@ async function renderHist(force) {
       </div>
       <div class="hist-chg">${esc(scopeName)}: ${tradesFor(scope).length ? `return <b class="${cls(chgPct)}">${fmtPct(chgPct)}</b>` : `<b class="${cls(chg)}">${fmtSigned(chg)} (${fmtPct(chgPct)})</b>`} over ${{ '1mo': '1 month', '3mo': '3 months', '1y': '1 year', '5y': '5 years' }[range]}</div>
       <div class="hist-chart d-chart"></div>
-      <p class="alloc-note">${firstRec ? `Recorded daily since ${new Date(firstRec + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}. ` : ''}${tradesFor(scope).length ? `Uses your imported Fidelity buys and sells (${tradesFor(scope).length}). Return leaves out money you added or took out, like Fidelity's Returns chart.` : (!firstRec || firstRec > cutoff ? 'Earlier values are estimated from your current shares. Import your Fidelity history in Settings → Holdings for exact values.' : '')}</p>`;
+      <p class="alloc-note">${firstRec ? `Recorded daily since ${new Date(firstRec + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}. ` : ''}${tradesFor(scope).length ? `Uses your imported Fidelity buys and sells (${tradesFor(scope).length}). Return is money-weighted like Fidelity's rate of return.` : (!firstRec || firstRec > cutoff ? 'Earlier values are estimated from your current shares. Import your Fidelity history in Settings → Holdings for exact values.' : '')}</p>`;
     el.querySelectorAll('#hScope button').forEach(b => {
       b.classList.toggle('on', (b.dataset.s === 'total') === (scope === 'total'));
       b.onclick = async () => { store = await api.setStore({ histScope: b.dataset.s }); renderHist(true); };

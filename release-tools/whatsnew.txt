@@ -1,1 +1,1 @@
-- Stock charts show a separate cost line for your Roth IRA and Individual positions
+- Returns now use the same money-weighted rate of return as Fidelity's Performance page, so the % matches Fidelity and always agrees with your dollar gain
