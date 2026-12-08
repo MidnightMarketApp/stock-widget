@@ -28,6 +28,8 @@
     fetchChart: (symbol, range) => call('chart', { symbol, range }),
     setAlpaca: async (id, secret) => { store = await call('alpacaSet', { id, secret }); return store; },
     fetchOvernight: (symbols) => call('overnight', { symbols }),
+    kvGet: (key) => call('kvGet', { key }),
+    kvSet: (key, value) => call('kvSet', { key, value }),
     discordLink: async (code) => { const r = await call('discordLink', { code }); if (r && r.store) store = r.store; return r; },
     discordUnlink: async () => { store = await call('discordUnlink'); return store; },
     notify: (title, body) => { call('notify', { title, body }); },

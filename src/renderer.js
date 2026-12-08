@@ -249,9 +249,15 @@ function prevCloseTotal() {
   }
   return v || null;
 }
-// live samples of your total, recorded every refresh (keeps 1H dense even after hours / overnight)
-let pcSamples = [], pcSampleKey = '', pcSavedAt = 0;
+// live samples of your total, recorded every refresh (keeps 1H dense after hours / overnight).
+// Saved to disk for the whole trading day (8 PM to 8 PM New York time, when overnight trading starts),
+// so quitting or restarting the app doesn't reset the hour. The iPhone home screen widget adds samples too.
+let pcSamples = [], pcSampleKey = '', pcSavedAt = 0, pcLoad = null, pcDay = '';
 const pcHoldKey = () => mergeHoldings(store.accounts.individual || [], store.accounts.roth || []).map(h => h.symbol + ':' + h.shares).join(',');
+// trading day id: the New York date four hours from now (so it rolls over at 8 PM, when overnight trading opens)
+const tradeDay = (t = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(t + 4 * 3600e3));
+const kvGet = async (k) => { if (api.kvGet) return api.kvGet(k); try { return JSON.parse(localStorage.getItem('mm-' + k) || 'null'); } catch { return null; } };
+const kvSet = async (k, v) => { if (api.kvSet) return api.kvSet(k, v); try { localStorage.setItem('mm-' + k, JSON.stringify(v)); } catch {} };
 function livePortfolioValue() {
   let v = 0;
   for (const h of mergeHoldings(store.accounts.individual || [], store.accounts.roth || [])) {
@@ -261,17 +267,39 @@ function livePortfolioValue() {
   }
   return v || null;
 }
+// keep every sample for the last hour, one per minute before that (plenty for the 1H chart, small on disk)
+function thinSamples(list, now) {
+  const out = [], seen = new Set();
+  for (const p of list.sort((a, b) => a.t - b.t)) {
+    if (now - p.t < 3600e3) { out.push(p); continue; }
+    const m = Math.floor(p.t / 60e3); if (seen.has(m)) { out[out.length - 1] = p; continue; } seen.add(m); out.push(p);
+  }
+  return out;
+}
+async function loadSamples(key, day) {
+  const j = await kvGet('pc-samples').catch(() => null);
+  const saved = j && j.key === key && j.day === day ? (j.s || []) : [];
+  const have = new Set(pcSamples.map(p => p.t));
+  pcSamples = thinSamples([...saved.filter(p => !have.has(p.t)), ...pcSamples], Date.now());
+}
 function recordSample() {
-  const key = pcHoldKey();
-  if (key !== pcSampleKey) {   // holdings changed: old samples no longer describe this portfolio
-    pcSampleKey = key; pcSamples = [];
-    try { const j = JSON.parse(localStorage.getItem('mm-pc-samples') || 'null'); if (j && j.key === key) pcSamples = j.s || []; } catch {}
+  const key = pcHoldKey(), day = tradeDay(), now = Date.now();
+  if (key !== pcSampleKey || day !== pcDay) {   // new trading day or different holdings: start fresh, then pick up what's saved
+    pcSampleKey = key; pcDay = day; pcSamples = [];
+    pcLoad = loadSamples(key, day);
   }
   const v = livePortfolioValue(); if (v == null) return;
-  const now = Date.now();
   pcSamples.push({ t: now, v });
-  pcSamples = pcSamples.filter(p => now - p.t < 3 * 3600e3);
-  if (now - pcSavedAt > 30e3) { pcSavedAt = now; try { localStorage.setItem('mm-pc-samples', JSON.stringify({ key, s: pcSamples })); } catch {} }
+  if (now - pcSavedAt > 30e3) {
+    pcSavedAt = now;
+    Promise.resolve(pcLoad).then(async () => {
+      // merge with anything the iPhone widget saved meanwhile, then save
+      const j = await kvGet('pc-samples').catch(() => null);
+      if (j && j.key === key && j.day === day) { const have = new Set(pcSamples.map(p => p.t)); pcSamples.push(...(j.s || []).filter(p => !have.has(p.t))); }
+      pcSamples = thinSamples(pcSamples, Date.now());
+      kvSet('pc-samples', { key, day, s: pcSamples });
+    });
+  }
 }
 async function portfolioSeries(range) {
   const hold = mergeHoldings(store.accounts.individual || [], store.accounts.roth || []).filter(h => h.shares > 0);

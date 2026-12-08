@@ -1,4 +1,3 @@
-- iPhone home screen widget has the new look: the Robinhood-style portfolio line, mini charts, 52-week lines and your value under each stock, following your Appearance settings
-- iPhone widgets now switch to Overnight prices on their own at night (with Alpaca keys added in Settings, Overnight Prices), and show Pre-Market and After Hours at the right times
-- The lock screen widget shows your live total including after-hours and overnight prices
-- New version numbers: this is Midnight Market 1.0.1. Small fixes bump the last number, new features bump the middle one
+- The 1H portfolio chart now keeps your whole trading day, starting at 8 PM when overnight trading opens
+- It's saved as it goes, so restarting the app on PC or closing the iPhone app no longer resets the hour
+- The iPhone home screen widget adds to the 1H chart in the background, so it keeps filling in while the app is closed

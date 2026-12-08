@@ -33,6 +33,10 @@ const DEFAULTS = {
 // ---------- storage (on this iPhone only) ----------
 const fm = FileManager.local();
 const DATA = fm.joinPath(fm.documentsDirectory(), 'stock-widget-data.json');
+// small saved caches shared by the app and the widgets (like the portfolio chart's live samples)
+const kvFile = (k) => /^[a-z0-9-]{1,40}$/.test(String(k)) ? fm.joinPath(fm.documentsDirectory(), 'stock-widget-cache-' + k + '.json') : null;
+function kvRead(k) { const f = kvFile(k); try { return f && fm.fileExists(f) ? JSON.parse(fm.readString(f)) : null; } catch (e) { return null; } }
+function kvWrite(k, v) { const f = kvFile(k); if (!f) return false; try { fm.writeString(f, JSON.stringify(v)); return true; } catch (e) { return false; } }
 function loadStore() {
   try {
     const d = { ...DEFAULTS, ...JSON.parse(fm.readString(DATA)) };
@@ -314,6 +318,8 @@ async function runApp() {
       else if (m.type === 'chart') res = await fetchChart(m.symbol, m.range);
       else if (m.type === 'notify') { notifyNow(m.title, m.body); res = true; }
       else if (m.type === 'overnight') res = await fetchOvernight(m.symbols || []);
+      else if (m.type === 'kvGet') res = kvRead(m.key);
+      else if (m.type === 'kvSet') res = kvWrite(m.key, m.value);
       else if (m.type === 'alpacaSet') {
         const id = String(m.id || '').trim(), secret = String(m.secret || '').trim();
         if (!id) { try { Keychain.remove(KC_ID); } catch (e) {} try { Keychain.remove(KC_SECRET); } catch (e) {} store.alpacaKeyId = null; }
@@ -570,6 +576,16 @@ async function buildWidget() {
   const { sess, ext } = await applySession(quotes, holdings.map(h => h.symbol));
   checkAlertsBackground(store, quotes);
   const t = computeTotals(holdings, quotes);
+  if (!only && t.any) {   // add a sample to the app's 1H chart, so it keeps filling in while the app is closed
+    try {
+      const key = mergeBySymbol([...store.accounts.individual, ...store.accounts.roth]).map(h => h.symbol + ':' + h.shares).join(',');
+      const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(Date.now() + 4 * 3600e3));
+      const j = kvRead('pc-samples');
+      const list = j && j.key === key && j.day === day ? (j.s || []) : [];
+      list.push({ t: Date.now(), v: t.value + (t.extGain || 0) });
+      kvWrite('pc-samples', { key, day, s: list.slice(-4000) });
+    } catch (e) {}
+  }
   // ask iOS to refresh as often as it allows while anything is trading (iOS decides the real timing)
   const busy = sess !== 'closed';
   if (family.startsWith('accessory')) {

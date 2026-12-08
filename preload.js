@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('widget', {
   setEditing: (v) => ipcRenderer.send('ui:editing', v),
   openMenu: () => ipcRenderer.send('win:menu'),
   version: () => ipcRenderer.invoke('app:version'),
+  kvGet: (k) => ipcRenderer.invoke('kv:get', k),
+  kvSet: (k, v) => ipcRenderer.invoke('kv:set', k, v),
   checkUpdates: () => ipcRenderer.send('app:checkUpdates'),
   hide: () => ipcRenderer.send('win:hide'),
   quit: () => ipcRenderer.send('app:quit'),

@@ -731,6 +731,10 @@ async function checkForUpdates(manual) {
   } finally { updating = false; }
 }
 ipcMain.handle('app:version', () => localVersionName());
+// small saved caches (like the portfolio chart's live samples) so they survive restarts
+const kvPath = (k) => /^[a-z0-9-]{1,40}$/.test(String(k)) ? path.join(app.getPath('userData'), 'cache-' + k + '.json') : null;
+ipcMain.handle('kv:get', (_e, k) => { const p = kvPath(k); if (!p) return null; try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } });
+ipcMain.handle('kv:set', (_e, k, v) => { const p = kvPath(k); if (!p) return false; try { fs.writeFileSync(p, JSON.stringify(v)); return true; } catch { return false; } });
 ipcMain.on('app:checkUpdates', () => checkForUpdates(true));
 
 // ---------- live updates: reload when files in this folder change ----------
