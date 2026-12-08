@@ -35,6 +35,7 @@ Stock details
 Discord
 - Link your widget to the Midnight Market Discord and get pinged when news breaks for your stocks
 - Pick stocks with /stocks or /follow, see headlines with /news
+- Live news from Yahoo Finance, SEC filings and popular Reddit posts, plus market open and close recaps and big move alerts
 
 Alerts and importing
 - Price alerts with Windows and iPhone notifications

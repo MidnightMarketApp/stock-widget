@@ -1,5 +1,5 @@
 // Midnight Market Discord bot. Runs inside Midnight Market on the host PC (main process).
-// News sources: Alpaca/Benzinga news stream, SEC EDGAR filings, X recent search (optional, capped).
+// News sources: Alpaca/Benzinga news stream, SEC EDGAR filings, Yahoo Finance, Reddit, X (optional, capped), price recaps and big moves.
 const WSLite = require('./ws-lite');
 const crypto = require('crypto');
 
@@ -294,9 +294,9 @@ function createBot(opts) {
   }
 
   // ---------- posting ----------
-  async function post(tickers, embed) {
+  async function post(tickers, embed, quiet) {
     if (!st.channels.news) return;
-    const m = mentionFor(tickers);
+    const m = quiet ? { allowed_mentions: { parse: [] } } : mentionFor(tickers);
     await api('POST', `/channels/${st.channels.news}/messages`, { ...m, embeds: [embed] });
     status.lastPost = Date.now();
     setStatus({});
@@ -390,6 +390,12 @@ function createBot(opts) {
 
   // ---------- source 3: Yahoo Finance headlines (free RSS) ----------
   st.yahooSeen = st.yahooSeen || {};
+  if (st.catchupV !== 1) { st.yahooSeen = {}; st.catchupV = 1; }   // re-run first look once so the channel gets the latest story per stock
+  const cleanText = (x) => String(x || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"');
+  const yahooEmbed = (t, i, date) => ({ title: cleanText(i.title).slice(0, 250), url: i.link,
+    description: cleanText(i.desc).slice(0, 300) || undefined,
+    color: 0x7b1fa2, author: { name: '📈 Yahoo Finance' }, fields: [{ name: 'Stock', value: '$' + t, inline: true }],
+    timestamp: date ? new Date(date).toISOString() : undefined });
   async function pollYahoo() {
     if (stopped) return;
     try {
@@ -403,7 +409,14 @@ function createBot(opts) {
             desc: g(/<description>([\s\S]*?)<\/description>/), date: g(/<pubDate>([\s\S]*?)<\/pubDate>/) };
         }).filter(i => i.id && i.title);
         const seen = st.yahooSeen[t];
-        if (!seen) { st.yahooSeen[t] = items.map(i => i.id).slice(0, 60); items.forEach(i => seenTitle(i.title)); opts.save(); await sleep(300); continue; }
+        if (!seen) {
+          // first look at this stock: remember everything, but post the newest story from the last 24 hours so it doesn't start silent
+          st.yahooSeen[t] = items.map(i => i.id).slice(0, 60); opts.save();
+          const fresh = items.map(i => ({ i, d: Date.parse(i.date) || 0 })).filter(x => Date.now() - x.d < 24 * 3600e3).sort((a, b) => b.d - a.d)[0];
+          items.forEach(i => { if (!fresh || i !== fresh.i) seenTitle(i.title); });
+          if (fresh && !seenTitle(fresh.i.title)) await post([t], yahooEmbed(t, fresh.i, fresh.d), true).catch(e => log('post', e.message));
+          await sleep(300); continue;
+        }
         for (const i of items.reverse()) {
           if (seen.includes(i.id)) continue;
           seen.push(i.id); if (seen.length > 80) seen.splice(0, 20);
@@ -411,10 +424,7 @@ function createBot(opts) {
           if (seenTitle(i.title)) continue;   // same story already posted from Benzinga
           const date = Date.parse(i.date);
           if (date && Date.now() - date > 6 * 3600e3) continue;   // skip old stories that resurfaced
-          await post([t], { title: i.title.replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').slice(0, 250), url: i.link,
-            description: i.desc.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').slice(0, 300) || undefined,
-            color: 0x7b1fa2, author: { name: '📈 Yahoo Finance' }, fields: [{ name: 'Stock', value: '$' + t, inline: true }],
-            timestamp: date ? new Date(date).toISOString() : undefined });
+          await post([t], yahooEmbed(t, i, date));
         }
         await sleep(300);
       }
@@ -422,6 +432,56 @@ function createBot(opts) {
     } catch (e) { status.sources.yahoo = 'error: ' + e.message; log('yahoo', e.message); }
     setStatus({});
     if (!stopped) setTimeout(pollYahoo, 120000);
+  }
+
+  // ---------- source 6: prices (open/close recap, big moves) ----------
+  st.recap = st.recap || {};   // { open: 'YYYY-MM-DD', close: 'YYYY-MM-DD', moves: { 'YYYY-MM-DD': { TICKER: level } } }
+  const etNow = () => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short' }).formatToParts(new Date()).map(x => [x.type, x.value]));
+    return { day: `${p.year}-${p.month}-${p.day}`, mins: (+p.hour) * 60 + (+p.minute), weekend: p.weekday === 'Sat' || p.weekday === 'Sun' };
+  };
+  const pct = (q) => q && q.price != null && q.prevClose ? (q.price / q.prevClose - 1) * 100 : null;
+  const fmt = (n) => (n >= 0 ? '+' : '') + n.toFixed(2) + '%';
+  async function quotesFor(list) {
+    const out = [];
+    for (const t of list) { try { const q = await opts.getQuote(t); if (q && pct(q) != null) out.push({ t, q, p: pct(q) }); } catch {} await sleep(120); }
+    return out;
+  }
+  async function recap(kind) {
+    const qs = await quotesFor([...followed()].sort());
+    if (!qs.length) return;
+    qs.sort((a, b) => b.p - a.p);
+    const line = (x) => `${x.p >= 0 ? '🟢' : '🔴'} **$${x.t}** $${x.q.price.toFixed(2)}  ${fmt(x.p)}`;
+    const up = qs.filter(x => x.p >= 0).length;
+    await post([], { title: kind === 'open' ? '🔔 Market open' : '🌙 Market close', color: up >= qs.length / 2 ? COLORS.green : COLORS.red,
+      description: qs.map(line).join('\n').slice(0, 4000),
+      footer: { text: `${up} up, ${qs.length - up} down${kind === 'open' ? ' since yesterday\'s close' : ' today'}` }, timestamp: new Date().toISOString() }, true);
+  }
+  async function pollPrices() {
+    if (stopped || !opts.getQuote) return;
+    try {
+      const n = etNow();
+      if (!n.weekend && st.channels.news && followed().size) {
+        if (n.mins >= 9 * 60 + 31 && n.mins < 10 * 60 + 30 && st.recap.open !== n.day) { st.recap.open = n.day; opts.save(); await recap('open'); }
+        if (n.mins >= 16 * 60 + 1 && n.mins < 17 * 60 && st.recap.close !== n.day) { st.recap.close = n.day; opts.save(); await recap('close'); }
+        if (n.mins >= 9 * 60 + 35 && n.mins < 16 * 60) {
+          st.recap.moves = { [n.day]: (st.recap.moves || {})[n.day] || {} };
+          const done = st.recap.moves[n.day];
+          for (const x of await quotesFor([...followed()])) {
+            const level = Math.floor(Math.abs(x.p) / 5) * 5;   // alert at 5%, 10%, 15%...
+            if (level >= 5 && level > (done[x.t] || 0)) {
+              done[x.t] = level; opts.save();
+              await post([x.t], { title: `${x.p >= 0 ? '🚀' : '📉'} $${x.t} is ${x.p >= 0 ? 'up' : 'down'} ${Math.abs(x.p).toFixed(1)}% today`,
+                description: `Now $${x.q.price.toFixed(2)} (yesterday's close $${x.q.prevClose.toFixed(2)})`, color: x.p >= 0 ? COLORS.green : COLORS.red,
+                author: { name: '⚡ Big move' }, timestamp: new Date().toISOString() });
+            }
+          }
+        }
+      }
+      status.sources.prices = 'live';
+    } catch (e) { status.sources.prices = 'error: ' + e.message; log('prices', e.message); }
+    setStatus({});
+    if (!stopped) setTimeout(pollPrices, 5 * 60 * 1000);
   }
 
   // ---------- source 4: Reddit (free; popular posts that mention followed stocks) ----------
@@ -559,6 +619,7 @@ function createBot(opts) {
   setTimeout(pollX, 30000);
   setTimeout(pollYahoo, 25000);
   setTimeout(pollReddit, 40000);
+  setTimeout(pollPrices, 50000);
   const ownerTimer = setInterval(syncOwner, 10 * 60 * 1000);
 
   return {

@@ -1,2 +1,3 @@
-- The Midnight Market Discord bot has a new look: a moonlit chart profile picture, banner and bio
-- The bot now shows in purple at the top of the member list, above everyone else
+- The Discord bot now posts the latest headline for each stock as soon as it starts watching it, so #stock-news is never empty
+- New market open and close recaps in #stock-news showing every followed stock's price and move for the day
+- Big move alerts when a followed stock is up or down 5%, 10% or more during the day

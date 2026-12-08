@@ -383,6 +383,16 @@ function decSecret(v) {
 let bot = null, botStatus = { state: 'off' };
 const BOT_PERMS = (268435456n | 16n | 536870912n | 1024n | 2048n | 16384n | 65536n | 131072n | 8192n | 274877906944n).toString();
 function ownTickers() { return [...new Set(Object.values(data.accounts || {}).flat().map(h => String(h.symbol).toUpperCase()))]; }
+// bot status on disk (no secrets) so the owner, or Claude, can check it's posting
+let botStatusAt = 0;
+function writeBotStatus(st) {
+  if (Date.now() - botStatusAt < 15000) return; botStatusAt = Date.now();
+  const b = data.botState || {};
+  const out = { at: new Date().toISOString(), state: st.state, error: st.error || null, user: st.user || null, guild: st.guild || null,
+    lastPost: st.lastPost ? new Date(st.lastPost).toISOString() : null, sources: st.sources || {},
+    newsChannel: !!(b.channels && b.channels.news), followed: [...new Set(Object.values(b.subs || {}).flatMap(u => [...(u.manual || []), ...(u.auto || [])]))].sort() };
+  try { fs.writeFileSync(path.join(process.resourcesPath, 'bot-status.json'), JSON.stringify(out, null, 2)); } catch {}
+}
 function startBot() {
   if (bot) { try { bot.stop(); } catch {} bot = null; }
   const token = decSecret(data.botTokenEnc);
@@ -396,10 +406,11 @@ function startBot() {
       xAccounts: data.xAccounts || [],
       xDailyCap: data.xDailyCap || 200,
       getOwnTickers: ownTickers,
+      getQuote: fetchQuote,
       state: data.botState,
       save,
       log: (...a) => console.log(...a),
-      onStatus: (st) => { botStatus = st; send('ui:bot', withInvite(st)); }
+      onStatus: (st) => { botStatus = st; send('ui:bot', withInvite(st)); writeBotStatus(st); }
     });
   } catch (e) { botStatus = { state: 'error', error: e.message }; send('ui:bot', botStatus); }
 }
