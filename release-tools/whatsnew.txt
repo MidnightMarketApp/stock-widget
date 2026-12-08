@@ -1,4 +1,3 @@
-- The portfolio chart now has the Robinhood look: a clean line, dotted line at yesterday's close, and a live pulsing dot
-- 1D spans the whole trading day, with pre-market and after-hours drawn lighter
-- Drag across the chart to see your value at any moment; the rest of the line fades while you scrub
-- The chart now shows only on the main list, not on Allocation, History, Overnight or Watchlist
+- Portfolio chart is less zoomed in, so small moves no longer look like big swings
+- 1H always shows a full hour with a value for every minute, even after hours and overnight
+- Much more detail: the widget records your total every few seconds, 1D has a point every minute, and 1W uses 5-minute data with overnight and weekend gaps removed

@@ -177,22 +177,25 @@ function etToday(h, m) {
   const d = new Date(ny); d.setHours(h, m, 0, 0);
   return d.getTime() + off;
 }
-function rhChart(el, { pts, base, color, height = 80, tEnd, regular, fmtT, onScrub }) {
-  const W = Math.max(200, el.clientWidth || 340), H = height, padT = 14, padB = 6;
-  const vals = pts.map(p => p.v); let min = Math.min(...vals, base ?? Infinity), max = Math.max(...vals, base ?? -Infinity);
-  const span = (max - min) || Math.abs(max) * 0.002 || 1;
-  const t0 = pts[0].t, t1 = Math.max(tEnd || 0, pts[pts.length - 1].t), tspan = (t1 - t0) || 1;
-  const X = (t) => ((t - t0) / tspan) * (W - 6) + 1;
+function rhChart(el, { pts, base, color, height = 80, tEnd, regular, even, minSpan = 0, fmtT, onScrub }) {
+  const W = Math.max(200, el.clientWidth || 340), H = height, padT = 14, padB = 6, n = pts.length;
+  const vals = pts.map(p => p.v);
+  let min = Math.min(...vals, base ?? Infinity), max = Math.max(...vals, base ?? -Infinity);
+  // not too zoomed in: leave room around the line, and never squeeze tiny moves into the full height
+  const want = Math.max((max - min) * 1.35, minSpan, Math.abs(max) * 0.0005);
+  const mid = (max + min) / 2; min = mid - want / 2; max = mid + want / 2;
+  const span = max - min || 1;
+  const t0 = pts[0].t, t1 = Math.max(tEnd || 0, pts[n - 1].t), tspan = (t1 - t0) || 1;
+  const xs = pts.map((p, i) => even ? (i / Math.max(1, n - 1)) * (W - 6) + 1 : ((p.t - t0) / tspan) * (W - 6) + 1);
   const Y = (v) => padT + (1 - (v - min) / span) * (H - padT - padB);
   const isExt = (t) => regular && (t < regular[0] || t > regular[1]);
-  // split into runs so pre/after-hours parts can be drawn fainter
   const runs = []; let cur = null;
   pts.forEach((p, i) => {
-    const ext = isExt(p.t);
-    if (!cur || cur.ext !== ext) { if (cur) cur.d += ` L${X(p.t).toFixed(1)} ${Y(p.v).toFixed(1)}`; cur = { ext, d: `M${X(p.t).toFixed(1)} ${Y(p.v).toFixed(1)}` }; runs.push(cur); }
-    else cur.d += ` L${X(p.t).toFixed(1)} ${Y(p.v).toFixed(1)}`;
+    const ext = isExt(p.t), seg = `${xs[i].toFixed(1)} ${Y(p.v).toFixed(1)}`;
+    if (!cur || cur.ext !== ext) { if (cur) cur.d += ` L${seg}`; cur = { ext, d: `M${seg}` }; runs.push(cur); }
+    else cur.d += ` L${seg}`;
   });
-  const last = pts[pts.length - 1], lx = X(last.t), ly = Y(last.v), cid = 'rc' + (++chartSeq);
+  const lx = xs[n - 1], ly = Y(pts[n - 1].v), cid = 'rc' + (++chartSeq);
   el.innerHTML = `<svg class="rh-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
     <defs><clipPath id="${cid}"><rect class="rh-clip" x="0" y="0" width="${W}" height="${H}"/></clipPath></defs>
     ${base != null ? `<line x1="0" x2="${W}" y1="${Y(base).toFixed(1)}" y2="${Y(base).toFixed(1)}" stroke="rgba(255,255,255,.32)" stroke-width="1.2" stroke-dasharray="1 4" stroke-linecap="round"/>` : ''}
@@ -207,14 +210,12 @@ function rhChart(el, { pts, base, color, height = 80, tEnd, regular, fmtT, onScr
     clip = svg.querySelector('.rh-clip'), dim = svg.querySelector('.rh-dim'), live = svg.querySelector('.rh-live');
   const show = (clientX) => {
     const r = svg.getBoundingClientRect(), x = ((clientX - r.left) / r.width) * W;
-    const t = t0 + ((x - 1) / (W - 6)) * tspan;
-    let lo = 0, hi = pts.length - 1;
-    if (t >= last.t) lo = hi; else while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (pts[mid].t < t) lo = mid; else hi = mid; }
-    const p = Math.abs(pts[lo].t - t) <= Math.abs(pts[hi].t - t) ? pts[lo] : pts[hi];
-    const px = X(p.t);
+    let lo = 0, hi = n - 1;
+    if (x >= xs[hi]) lo = hi; else while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xs[m] < x) lo = m; else hi = m; }
+    const i = Math.abs(xs[lo] - x) <= Math.abs(xs[hi] - x) ? lo : hi, p = pts[i], px = xs[i];
     xl.setAttribute('x1', px); xl.setAttribute('x2', px); xl.setAttribute('visibility', 'visible');
     dot.setAttribute('cx', px); dot.setAttribute('cy', Y(p.v)); dot.setAttribute('visibility', 'visible');
-    tt.textContent = fmtT(p.t); tt.setAttribute('x', Math.min(Math.max(px, 26), W - 26)); tt.setAttribute('visibility', 'visible');
+    tt.textContent = fmtT(p.t); tt.setAttribute('x', Math.min(Math.max(px, 30), W - 30)); tt.setAttribute('visibility', 'visible');
     clip.setAttribute('width', px); dim.setAttribute('opacity', '1'); live.setAttribute('visibility', 'hidden');
     onScrub && onScrub(p);
   };
@@ -244,36 +245,65 @@ function prevCloseTotal() {
   }
   return v || null;
 }
+// live samples of your total, recorded every refresh (keeps 1H dense even after hours / overnight)
+let pcSamples = [], pcSampleKey = '', pcSavedAt = 0;
+const pcHoldKey = () => mergeHoldings(store.accounts.individual || [], store.accounts.roth || []).map(h => h.symbol + ':' + h.shares).join(',');
+function livePortfolioValue() {
+  let v = 0;
+  for (const h of mergeHoldings(store.accounts.individual || [], store.accounts.roth || [])) {
+    if (!(h.shares > 0)) continue;
+    const q = quotes[h.symbol]; if (!q || q.price == null) return null;
+    v += h.shares * (q.extPrice ?? q.price);
+  }
+  return v || null;
+}
+function recordSample() {
+  const key = pcHoldKey();
+  if (key !== pcSampleKey) {   // holdings changed: old samples no longer describe this portfolio
+    pcSampleKey = key; pcSamples = [];
+    try { const j = JSON.parse(localStorage.getItem('mm-pc-samples') || 'null'); if (j && j.key === key) pcSamples = j.s || []; } catch {}
+  }
+  const v = livePortfolioValue(); if (v == null) return;
+  const now = Date.now();
+  pcSamples.push({ t: now, v });
+  pcSamples = pcSamples.filter(p => now - p.t < 3 * 3600e3);
+  if (now - pcSavedAt > 30e3) { pcSavedAt = now; try { localStorage.setItem('mm-pc-samples', JSON.stringify({ key, s: pcSamples })); } catch {} }
+}
 async function portfolioSeries(range) {
   const hold = mergeHoldings(store.accounts.individual || [], store.accounts.roth || []).filter(h => h.shares > 0);
   if (!hold.length) return null;
-  const src = range === '1w' ? '5d' : 'live';
-  const charts = await Promise.all(hold.map(h => getChart(h.symbol, src, range === '1w' ? 10 * 60e3 : 55e3).catch(() => null)));
-  const times = new Set(), step = range === '1w' ? 15 * 60e3 : 60e3;   // line every stock up on the same minute
+  const step = range === '1w' ? 5 * 60e3 : 60e3;
+  const charts = await Promise.all(hold.map(h => getChart(h.symbol, range === '1w' ? 'week' : 'live', range === '1w' ? 5 * 60e3 : 50e3).catch(() => null)));
   const lines = hold.map((h, k) => {
     const pts = ((charts[k] && charts[k].points) || []).map(p => ({ t: Math.round(p.t / step) * step, v: p.v }));
-    pts.forEach(p => times.add(p.t));
     const q = quotes[h.symbol];
     return { sh: h.shares, pts, i: 0, last: pts.length ? pts[0].v : (q && (q.prevClose ?? q.price)) };
   });
-  if (!times.size) return null;
+  const all = lines.flatMap(L => L.pts.map(p => p.t));
+  if (!all.length) return null;
+  const tFirst = Math.min(...all), tLast = Math.max(...all);
+  const valueAt = (t) => { let v = 0; for (const L of lines) { while (L.i < L.pts.length && L.pts[L.i].t <= t) { L.last = L.pts[L.i].v; L.i++; } v += L.sh * (L.last || 0); } return v; };
+  const now = Date.now(), liveV = livePortfolioValue();
+
+  if (range === '1w') {
+    // every 5-minute bar any stock traded, overnight/weekend gaps removed (drawn evenly like Robinhood)
+    const out = [...new Set(all)].sort((a, b) => a - b).map(t => ({ t, v: valueAt(t) }));
+    if (liveV) out.push({ t: Math.max(now, tLast + 1), v: liveV });
+    return out;
+  }
+  // 1D / 1H: one point every minute with no gaps (quiet minutes keep the last price), plus live samples
+  const end = Math.floor(Math.max(range === '1h' ? now : tLast, tLast) / step) * step;
+  const start = range === '1h' ? end - 59 * step : tFirst;
   const out = [];
-  for (const t of [...times].sort((a, b) => a - b)) {
-    let v = 0;
-    for (const L of lines) {
-      while (L.i < L.pts.length && L.pts[L.i].t <= t) { L.last = L.pts[L.i].v; L.i++; }
-      v += L.sh * (L.last || 0);
-    }
-    out.push({ t, v });
+  for (let t = Math.min(start, tFirst); t <= end; t += step) { const v = valueAt(t); if (t >= start) out.push({ t, v }); }
+  // live samples are more precise than minute bars: use them where we have them
+  const samp = pcSamples.filter(p => p.t >= start);
+  if (samp.length) {
+    const byMin = new Map(); for (const p of samp) byMin.set(Math.floor(p.t / step) * step, true);
+    const merged = out.filter(p => !byMin.has(p.t)).concat(samp).sort((a, b) => a.t - b.t);
+    out.length = 0; out.push(...merged);
   }
-  // live point: the latest prices right now (after-hours / overnight price when there is one)
-  const now = hold.reduce((sum, h) => { const q = quotes[h.symbol]; const px = q ? (q.extPrice ?? q.price) : null; return sum + h.shares * (px ?? 0); }, 0);
-  if (now > 0 && hold.every(h => quotes[h.symbol] && quotes[h.symbol].price != null)) out.push({ t: Math.max(Date.now(), out[out.length - 1].t + 1), v: now });
-  if (range === '1h') {
-    const end = out[out.length - 1].t, cut = end - 3600e3;   // last hour of trading (works after the bell too)
-    const w = out.filter(p => p.t >= cut);
-    return w.length >= 2 ? w : out.slice(-2);
-  }
+  if (liveV) out.push({ t: Math.max(now, out.length ? out[out.length - 1].t + 1 : now), v: liveV });
   return out;
 }
 async function renderPChart() {
@@ -300,8 +330,9 @@ async function renderPChart() {
       ? { weekday: 'short', hour: 'numeric', minute: '2-digit' } : { hour: 'numeric', minute: '2-digit' });
     // 1D spans the whole trading day like Robinhood (line stops partway until the close); extended hours drawn fainter
     const open = etToday(9, 30), close = etToday(16, 0), lastT = pts[pts.length - 1].t;
-    const tEnd = range === '1d' && lastT >= pts[0].t ? (lastT < close ? close : etToday(20, 0)) : null;
-    rhChart($('pcPlot'), { pts, base: range === '1d' ? first : null, color, height: 80, fmtT, onScrub: setLabel,
+    const tEnd = range === '1d' && lastT >= pts[0].t ? (lastT < close ? close : etToday(20, 0)) : null;   // 1H already spans exactly 60 minutes
+    const minSpan = first * ({ '1h': 0.003, '1d': 0.008, '1w': 0.02 })[range];
+    rhChart($('pcPlot'), { pts, base: range === '1d' ? first : null, color, height: 80, fmtT, onScrub: setLabel, minSpan, even: range === '1w',
       tEnd: tEnd && tEnd > lastT && tEnd - lastT < 18 * 3600e3 ? tEnd : null, regular: range === '1d' ? [open, close] : null });
   } catch (e) { $('pcChg').textContent = 'Chart unavailable'; }
   finally { pcBusy = false; }
@@ -434,6 +465,7 @@ function flash(el, key, val) {
 function currentView() { return isWatchTab() ? 'list' : (store.view || 'list'); }
 
 function render() {
+  recordSample();
   renderPChart();
   const acct = store.activeAccount;
   const list = holdings();

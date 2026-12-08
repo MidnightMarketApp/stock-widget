@@ -32,7 +32,7 @@ MOCK = r"""
     setStore: async (patch) => { store = { ...store, ...patch }; return JSON.parse(JSON.stringify(store)); },
     fetchQuotes: async (syms) => syms.map(s => ({ symbol:s, ok:true, data:quote(s) })),
     fetchChart: async (s, range) => { const q = quote(s); const [p, c] = px[s] || [100, 99];
-      const n = range === 'live' ? 390 : range === '5d' ? 130 : 78, step = range === 'live' ? 60e3 : range === '5d' ? 900e3 * 3 : 300e3;
+      const n = range === 'live' ? 390 : range === 'week' ? 390 : range === '5d' ? 130 : 78, step = range === 'live' ? 60e3 : range === 'week' ? 5 * 60e3 : range === '5d' ? 900e3 * 3 : 300e3;
       const seed = s.charCodeAt(0) + s.length;
       const pts = Array.from({ length: n }, (_, i) => ({ t: Date.now() - (n - i) * step,
         v: c + (p - c) * (i / (n - 1)) + Math.sin(i / (7 + seed % 5) + seed) * p * 0.006 + Math.sin(i / 2.3 + seed) * p * 0.0015 }));
