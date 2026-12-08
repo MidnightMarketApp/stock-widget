@@ -1,2 +1,3 @@
-- Check for Updates now finds a new version the moment it's published, instead of up to 5 minutes later
-- New 52-week range line under each stock, showing where today's price sits between the year's low and high
+- After an update, Midnight Market now reopens itself on the new version automatically and shows "Updated to vN"
+- Check for Updates finds a new version the moment it's published
+- 52-week range line under each stock, showing where today's price sits between the year's low and high

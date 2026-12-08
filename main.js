@@ -73,6 +73,12 @@ function save() {
   }, 150);
 }
 
+function saveNow() {
+  clearTimeout(saveTimer);
+  try { fs.mkdirSync(path.dirname(storePath()), { recursive: true }); fs.writeFileSync(storePath(), JSON.stringify(data, null, 2)); }
+  catch (e) { console.error('save failed', e); }
+}
+
 // ---------- quotes (Yahoo Finance chart endpoint, no API key) ----------
 function period(m, name) {
   const tp = m.tradingPeriods?.[name];
@@ -599,6 +605,9 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
   win.webContents.on('did-finish-load', () => win.setTitle(APP_NAME));
   win.once('ready-to-show', () => { applySettings(); win.showInactive(); });
+  win.webContents.once('did-finish-load', () => {
+    if (data.updatedTo) { const v = data.updatedTo; delete data.updatedTo; save(); setTimeout(() => send('ui:toast', `Updated to v${v}`), 1200); }
+  });
 
   let t;
   const remember = () => {
@@ -645,7 +654,14 @@ function localVersion() {
   catch { return 0; }
 }
 
-let updating = false;
+let updating = false, selfUpdating = false;
+// quit and start the new version; the new copy waits for this one to finish closing (see the single-instance check)
+function restartApp() {
+  saveNow();
+  const args = process.argv.slice(1).filter(a => a !== '--after-update');
+  app.relaunch({ args: [...args, '--after-update'] });
+  app.exit(0);
+}
 async function checkForUpdates(manual) {
   if (updating) return;
   updating = true;
@@ -685,14 +701,22 @@ async function checkForUpdates(manual) {
       if (hash !== f.sha256) throw new Error('hash mismatch for ' + f.path);
       staged.push({ dest: path.join(__dirname, ...f.path.split('/')), buf });
     }
-    // then swap files in; the file watcher below reloads/restarts the widget
+    // then swap files in and reopen the widget on the new version ourselves
+    let oldHashes = {};
+    try { for (const f of JSON.parse(fs.readFileSync(path.join(__dirname, 'manifest.json'), 'utf8')).files || []) oldHashes[f.path] = f.sha256; } catch {}
+    const needsRestart = manifest.files.some(f => /^(main\.js|preload\.js|src\/bot\.js|src\/ws-lite\.js)$/.test(f.path) && oldHashes[f.path] !== f.sha256);
+    selfUpdating = true;
     for (const s of staged) {
       fs.mkdirSync(path.dirname(s.dest), { recursive: true });
       fs.writeFileSync(s.dest + '.new', s.buf);
       fs.renameSync(s.dest + '.new', s.dest);
     }
     fs.writeFileSync(path.join(__dirname, 'manifest.json'), JSON.stringify(manifest, null, 2));
-    send('ui:toast', `Updated to v${manifest.version}`);
+    data.updatedTo = manifest.version; saveNow();          // the reopened widget shows "Updated to vN"
+    setTimeout(() => {
+      if (needsRestart) restartApp();
+      else if (win) { win.webContents.reloadIgnoringCache(); setTimeout(() => { selfUpdating = false; }, 3000); }
+    }, 400);
   } catch (e) {
     console.error('update check failed', e);
     if (manual) send('ui:toast', 'Update check failed: ' + e.message);
@@ -707,7 +731,8 @@ function watchForUpdates() {
     restart = restart || needsRestart;
     clearTimeout(t);
     t = setTimeout(() => {
-      if (restart) { app.relaunch(); app.exit(0); }
+      if (selfUpdating) { restart = false; return; }   // the updater reopens the widget itself
+      if (restart) restartApp();
       else if (win) win.webContents.reloadIgnoringCache();
       restart = false;
     }, 900);
@@ -720,7 +745,18 @@ function watchForUpdates() {
   } catch (e) { console.error('watch failed', e); }
 }
 
-if (!app.requestSingleInstanceLock()) {
+function gotLock() {
+  if (app.requestSingleInstanceLock()) return true;
+  if (!process.argv.includes('--after-update')) return false;
+  // just relaunched after an update: the old copy may still be closing, so keep trying for a few seconds
+  const until = Date.now() + 8000;
+  while (Date.now() < until) {
+    const t = Date.now() + 250; while (Date.now() < t) {}   // short wait (main process, before anything is loaded)
+    if (app.requestSingleInstanceLock()) return true;
+  }
+  return false;
+}
+if (!gotLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => { if (win) { win.show(); win.focus(); } });

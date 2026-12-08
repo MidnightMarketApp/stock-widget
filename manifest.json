@@ -1,5 +1,5 @@
 {
-  "version": 26,
+  "version": 27,
   "files": [
     {
       "path": "assets/bot-avatar.png",
@@ -19,11 +19,11 @@
     },
     {
       "path": "main.js",
-      "sha256": "7909ef005f03587c75362514931d103f2eefe482c66ebd7adaa216082d9d82bd"
+      "sha256": "6c334f9d8b508d6caaa370312993a4574e7ac834ee1c12adc0257147934065a6"
     },
     {
       "path": "package.json",
-      "sha256": "88ccf0de41d4103a7e42e4cebc80679a951f8b1272dae8007fe5547363baaa6f"
+      "sha256": "f7b09d2375b3afc2025c8dd897838eda1ed8c916ac8c295055c2c73964f20859"
     },
     {
       "path": "preload.js",
