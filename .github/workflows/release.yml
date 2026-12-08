@@ -21,6 +21,8 @@ jobs:
       DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - uses: actions/setup-node@v4
         with:
@@ -59,8 +61,18 @@ jobs:
             if [ "$t" != "v$V" ]; then gh release delete "$t" --yes --cleanup-tag; fi
           done
 
+      - name: Decide whether to announce
+        run: |
+          # Announce only real widget updates. Skip when only the Discord bot changed or the release is marked bot-only.
+          CHANGED=$(git diff --name-only HEAD~1 HEAD -- . ':!manifest.json' ':!release-tools' ':!.github' ':!README.md' | grep -v -E '^(src/bot\.js|src/ws-lite\.js|assets/bot-.*)$' || true)
+          if [ "$(cat release-tools/announce.txt 2>/dev/null)" = "no" ] || [ -z "$CHANGED" ]; then
+            echo "ANNOUNCE=no" >> "$GITHUB_ENV"; echo "Bot-only or quiet release, not announcing"
+          else
+            echo "ANNOUNCE=yes" >> "$GITHUB_ENV"; echo "Widget files changed:"; echo "$CHANGED"
+          fi
+
       - name: Announce on Discord
-        if: env.DISCORD_WEBHOOK != ''
+        if: env.DISCORD_WEBHOOK != '' && env.ANNOUNCE == 'yes'
         run: |
           set -e
           URL="https://github.com/${{ github.repository }}/releases/tag/v$V"

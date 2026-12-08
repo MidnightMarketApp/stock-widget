@@ -1,4 +1,6 @@
-- The Discord bot now posts the latest headline for each stock as soon as it starts watching it, so #stock-news is never empty
-- New market open and close recaps in #stock-news showing every followed stock's price and move for the day
-- Big move alerts when a followed stock is up or down 5%, 10% or more during the day
-- SEC filing alerts work again, and when Reddit blocks the bot it falls back to Reddit trend alerts when a followed stock suddenly gets talked about
+- A cleaner #stock-news feed: stories are grouped into one tidy news update every 20 minutes instead of a post per story
+- Only stories that are actually about the company are posted, each stock gets at most 4 stories a day, and video clips and repeats are skipped
+- Overnight stories wait for one morning summary at 7 AM Eastern instead of posting through the night
+- Market open and close recaps and big move alerts (5%, 10% and up) for followed stocks
+- SEC filings only for meaningful forms (earnings reports, major events, insider trades), and Reddit trend alerts when a stock suddenly gets talked about
+- #announcements now only gets a post when the widget itself is updated

@@ -304,6 +304,97 @@ function createBot(opts) {
     setStatus({});
   }
 
+  // ---------- tidy feed ----------
+  // News is collected into a queue and posted as one neat digest message (up to 8 stories) at most every 20 minutes.
+  // Overnight (9 PM to 7 AM Eastern) stories wait for a single morning digest. Each stock gets at most 4 stories a day,
+  // stories must actually be about the company, and repeats from other sources are dropped.
+  st.names = st.names || {};          // TICKER -> company name
+  st.daily = st.daily || {};          // { day, counts: { TICKER: n } }
+  st.queue = st.queue || [];
+  const DIGEST_EVERY = 20 * 60 * 1000, PER_DIGEST = 8, PER_STOCK_DAY = 4;
+  const GENERIC = new Set(['advanced', 'general', 'united', 'american', 'first', 'international', 'national', 'global', 'the', 'new']);
+  const SUFFIX = /\b(incorporated|inc|corp|corporation|company|co|holdings?|group|ltd|plc|sa|nv|ag|class [a-z]|common stock|\.com)\b\.?/gi;
+  async function nameOf(t) {
+    if (st.names[t] !== undefined) return st.names[t];
+    try { const q = opts.getQuote && await opts.getQuote(t); st.names[t] = (q && q.name && q.name !== t) ? q.name : ''; opts.save(); } catch { return ''; }
+    return st.names[t];
+  }
+  async function about(t, text) {
+    const x = ' ' + String(text || '') + ' ';
+    if (new RegExp('(^|[^A-Za-z])\\$?' + t.replace('.', '\\.') + '(?![A-Za-z])').test(x) && (t.length >= 3 || x.includes('$' + t))) return true;
+    const words = (await nameOf(t)).replace(SUFFIX, ' ').replace(/[^A-Za-z0-9& ]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return false;
+    const key = (GENERIC.has(words[0].toLowerCase()) && words[1]) ? words[0] + ' ' + words[1] : words[0];
+    return key.length >= 3 && new RegExp('\\b' + key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(x);
+  }
+  const etParts = () => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short' }).formatToParts(new Date()).map(x => [x.type, x.value]));
+    return { day: `${p.year}-${p.month}-${p.day}`, mins: (+p.hour) * 60 + (+p.minute), weekend: p.weekday === 'Sat' || p.weekday === 'Sun' };
+  };
+  const quiet = () => { const m = etParts().mins; return m >= 21 * 60 || m < 7 * 60; };
+  const SRC = { yahoo: ['📈', 'Yahoo Finance', 0x7b1fa2], benzinga: ['📰', 'Benzinga', COLORS.blue], sec: ['🏛', 'SEC filing', COLORS.gold],
+    reddit: ['👽', 'Reddit', 0xff4500], x: ['𝕏', 'X', 0x1d9bf0] };
+  const tidy = (x, n) => { x = String(x || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#39;|&#x27;|’/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
+    return x.length > n ? x.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : x; };
+  // add a story to the queue (relevance and duplicate checks happen here)
+  async function queue(item) {
+    // item: { tickers, title, url, summary, source, time, check: true to require the story be about the company }
+    if (!item.title || seenTitle(item.title)) return;
+    let tickers = item.tickers;
+    if (item.check !== false) {
+      const keep = [];
+      for (const t of tickers) if (await about(t, item.title + ' ' + (item.summary || '').slice(0, 300))) keep.push(t);
+      tickers = keep;
+    }
+    if (!tickers.length) return;
+    for (const t of tickers) await nameOf(t);
+    st.queue.push({ ...item, tickers, at: Date.now() });
+    if (st.queue.length > 40) st.queue.splice(0, st.queue.length - 40);
+    opts.save();
+  }
+  function storyEmbed(it) {
+    const [icon, name, color] = SRC[it.source] || ['📰', it.source || 'News', COLORS.purple];
+    const who = it.tickers.map(t => '$' + t + (st.names[t] ? ' · ' + tidy(st.names[t].replace(SUFFIX, ''), 28).replace(/[ ,]+$/, '') : '')).join('   ');
+    return { author: { name: who.slice(0, 250) }, title: tidy(it.title, 200), url: it.url || undefined,
+      description: it.summary ? tidy(it.summary, 180) : undefined, color,
+      footer: { text: `${icon} ${it.sourceName || name}${it.extra ? '  ·  ' + it.extra : ''}` }, timestamp: it.time || new Date(it.at).toISOString() };
+  }
+  let lastDigest = st.lastDigest || 0;
+  async function flush(force) {
+    if (!st.channels.news || !st.queue.length) return;
+    const now = etParts();
+    if (!force && quiet()) return;                                    // hold overnight
+    if (!force && Date.now() - lastDigest < DIGEST_EVERY) return;
+    if (st.daily.day !== now.day) st.daily = { day: now.day, counts: {} };
+    const morning = st.queue.some(q => q.held);
+    // newest first, one story per stock per digest, daily cap per stock
+    const pick = [], used = new Set();
+    for (const it of [...st.queue].sort((a, b) => (Date.parse(b.time) || b.at) - (Date.parse(a.time) || a.at))) {
+      if (pick.length >= PER_DIGEST) break;
+      if (it.tickers.some(t => used.has(t))) continue;
+      if (it.tickers.every(t => (st.daily.counts[t] || 0) >= PER_STOCK_DAY)) continue;
+      pick.push(it); it.tickers.forEach(t => used.add(t));
+    }
+    st.queue = st.queue.filter(it => !pick.includes(it) && Date.now() - it.at < 12 * 3600e3 && !it.tickers.every(t => (st.daily.counts[t] || 0) >= PER_STOCK_DAY));
+    if (!pick.length) { opts.save(); return; }
+    pick.forEach(it => it.tickers.forEach(t => st.daily.counts[t] = (st.daily.counts[t] || 0) + 1));
+    lastDigest = st.lastDigest = Date.now(); opts.save();
+    const tick = [...new Set(pick.flatMap(it => it.tickers))].sort();
+    const m = mentionFor(tick);
+    const head = morning ? '☀️ **Overnight news**' : `🗞 **News update**`;
+    await api('POST', `/channels/${st.channels.news}/messages`, { content: head + (m.content ? '  ' + m.content : ''), allowed_mentions: m.allowed_mentions,
+      embeds: pick.sort((a, b) => a.tickers[0].localeCompare(b.tickers[0])).map(storyEmbed) });
+    status.lastPost = Date.now(); setStatus({});
+  }
+  let flushTimer = null;
+  function flushLoop() {
+    if (stopped) return;
+    if (quiet()) st.queue.forEach(q => q.held = true);
+    const m = etParts().mins;
+    flush(m >= 7 * 60 && m < 7 * 60 + 5 && st.queue.some(q => q.held)).catch(e => log('digest', e.message));
+    flushTimer = setTimeout(flushLoop, 60 * 1000);
+  }
+
   // ---------- source 1: Alpaca / Benzinga real-time news ----------
   let newsWs = null;
   function startNews() {
@@ -331,14 +422,8 @@ function createBot(opts) {
     const f = followed();
     const hit = (n.symbols || []).filter(s => f.has(s));
     if (!hit.length) return;
-    if (seenTitle(n.headline)) return;   // same story already posted from another source
-    post(hit, {
-      title: String(n.headline || 'News').slice(0, 250), url: n.url || undefined,
-      description: String(n.summary || '').replace(/<[^>]+>/g, '').slice(0, 350) || undefined,
-      color: COLORS.blue, author: { name: '📰 ' + (n.source || 'Benzinga') },
-      fields: [{ name: 'Stocks', value: hit.map(t => '$' + t).join(' '), inline: true }],
-      timestamp: n.created_at || new Date().toISOString()
-    }).catch(e => log('post news', e.message));
+    queue({ tickers: hit, title: n.headline, url: n.url, summary: n.summary, source: 'benzinga', sourceName: n.source && n.source !== 'benzinga' ? n.source : 'Benzinga',
+      time: n.created_at }).catch(e => log('queue', e.message));
   }
   async function alpacaNews(ticker, limit) {
     const a = opts.getAlpaca(); if (!a) return [];
@@ -380,8 +465,8 @@ function createBot(opts) {
           if (seen.includes(e.id)) continue;
           seen.push(e.id); if (seen.length > 60) seen.splice(0, 20);
           opts.save();
-          await post([t], { title: `$${t} filed a ${e.form}: ${FORM_LABEL[e.form] || 'SEC filing'}`, url: e.link,
-            description: (e.title || '').replace(/&amp;/g, '&').slice(0, 200), color: COLORS.gold, author: { name: '🏛 SEC filing' }, timestamp: e.updated });
+          if (!FORM_LABEL[e.form]) continue;   // skip routine paperwork (bond prospectuses and the like)
+          await queue({ tickers: [t], title: `${FORM_LABEL[e.form]} (Form ${e.form})`, url: e.link, source: 'sec', time: e.updated, check: false });
         }
         await sleep(150);
       }
@@ -416,17 +501,17 @@ function createBot(opts) {
           st.yahooSeen[t] = items.map(i => i.id).slice(0, 60); opts.save();
           const fresh = items.map(i => ({ i, d: Date.parse(i.date) || 0 })).filter(x => Date.now() - x.d < 24 * 3600e3).sort((a, b) => b.d - a.d)[0];
           items.forEach(i => { if (!fresh || i !== fresh.i) seenTitle(i.title); });
-          if (fresh && !seenTitle(fresh.i.title)) await post([t], yahooEmbed(t, fresh.i, fresh.d), true).catch(e => log('post', e.message));
+          if (fresh && !/\/video\//.test(fresh.i.link)) await queue({ tickers: [t], title: fresh.i.title, url: fresh.i.link, summary: fresh.i.desc, source: 'yahoo', time: new Date(fresh.d).toISOString() });
           await sleep(300); continue;
         }
         for (const i of items.reverse()) {
           if (seen.includes(i.id)) continue;
           seen.push(i.id); if (seen.length > 80) seen.splice(0, 20);
           opts.save();
-          if (seenTitle(i.title)) continue;   // same story already posted from Benzinga
           const date = Date.parse(i.date);
           if (date && Date.now() - date > 6 * 3600e3) continue;   // skip old stories that resurfaced
-          await post([t], yahooEmbed(t, i, date));
+          if (/\/video\//.test(i.link)) continue;                 // skip video clips
+          await queue({ tickers: [t], title: i.title, url: i.link, summary: i.desc, source: 'yahoo', time: date ? new Date(date).toISOString() : undefined });
         }
         await sleep(300);
       }
@@ -438,7 +523,7 @@ function createBot(opts) {
 
   // ---------- source 6: prices (open/close recap, big moves) ----------
   st.recap = st.recap || {};   // { open: 'YYYY-MM-DD', close: 'YYYY-MM-DD', moves: { 'YYYY-MM-DD': { TICKER: level } } }
-  const etNow = () => {
+  const etNowOld = () => {
     const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short' }).formatToParts(new Date()).map(x => [x.type, x.value]));
     return { day: `${p.year}-${p.month}-${p.day}`, mins: (+p.hour) * 60 + (+p.minute), weekend: p.weekday === 'Sat' || p.weekday === 'Sun' };
   };
@@ -453,7 +538,7 @@ function createBot(opts) {
     const qs = await quotesFor([...followed()].sort());
     if (!qs.length) return;
     qs.sort((a, b) => b.p - a.p);
-    const line = (x) => `${x.p >= 0 ? '🟢' : '🔴'} **$${x.t}** $${x.q.price.toFixed(2)}  ${fmt(x.p)}`;
+    const line = (x) => `${x.p >= 0 ? '🟢' : '🔴'} \`${('$' + x.t).padEnd(7)}${('$' + x.q.price.toFixed(2)).padStart(10)}  ${fmt(x.p).padStart(8)}\``;
     const up = qs.filter(x => x.p >= 0).length;
     await post([], { title: kind === 'open' ? '🔔 Market open' : '🌙 Market close', color: up >= qs.length / 2 ? COLORS.green : COLORS.red,
       description: qs.map(line).join('\n').slice(0, 4000),
@@ -462,7 +547,7 @@ function createBot(opts) {
   async function pollPrices() {
     if (stopped || !opts.getQuote) return;
     try {
-      const n = etNow();
+      const n = etParts();
       if (!n.weekend && st.channels.news && followed().size) {
         if (n.mins >= 9 * 60 + 31 && n.mins < 10 * 60 + 30 && st.recap.open !== n.day) { st.recap.open = n.day; opts.save(); await recap('open'); }
         if (n.mins >= 16 * 60 + 1 && n.mins < 17 * 60 && st.recap.close !== n.day) { st.recap.close = n.day; opts.save(); await recap('close'); }
@@ -507,10 +592,8 @@ function createBot(opts) {
             if (!hit.length) continue;
             st.redditSeen.push(p.id); if (st.redditSeen.length > 400) st.redditSeen.splice(0, 100);
             opts.save();
-            await post(hit, { title: String(p.title).slice(0, 250), url: 'https://www.reddit.com' + p.permalink,
-              description: (p.selftext || '').slice(0, 280) || undefined, color: 0xff4500,
-              author: { name: `👽 r/${sub}` }, fields: [{ name: 'Upvotes', value: String(p.score), inline: true }, { name: 'Stocks', value: hit.map(t => '$' + t).join(' '), inline: true }],
-              timestamp: new Date(p.created_utc * 1000).toISOString() });
+            await queue({ tickers: hit, title: p.title, url: 'https://www.reddit.com' + p.permalink, summary: p.selftext, source: 'reddit', sourceName: 'r/' + sub,
+              extra: p.score + ' upvotes', time: new Date(p.created_utc * 1000).toISOString(), check: false });
           }
           await sleep(2500);
         }
@@ -538,9 +621,8 @@ function createBot(opts) {
         const now = +x.mentions || 0, before = +x.mentions_24h_ago || 0;
         if (now < 40 || now < before * 2.5) continue;   // only real spikes
         st.trendSeen[t] = today; opts.save();
-        await post([t], { title: `🔥 $${t} is trending on Reddit`, url: `https://apewisdom.io/stocks/${t}/`,
-          description: `${now} mentions in the last 24 hours, up from ${before} the day before. Now #${x.rank} most talked-about stock.`,
-          color: 0xff4500, author: { name: '👽 Reddit buzz' }, timestamp: new Date().toISOString() });
+        await queue({ tickers: [t], title: `🔥 Trending on Reddit: ${now} mentions today, up from ${before}`, url: `https://apewisdom.io/stocks/${t}/`,
+          summary: `Now the #${x.rank} most talked-about stock on Reddit.`, source: 'reddit', sourceName: 'Reddit buzz', check: false });
       }
       status.sources.trends = 'live';
     } catch (e) { status.sources.trends = 'error: ' + e.message; }
@@ -648,14 +730,16 @@ function createBot(opts) {
   setTimeout(pollYahoo, 25000);
   setTimeout(pollReddit, 40000);
   setTimeout(pollPrices, 50000);
+  setTimeout(flushLoop, 45000);
   const ownerTimer = setInterval(syncOwner, 10 * 60 * 1000);
 
   return {
     status: () => ({ ...status }),
+    _test: { queue, flush, about, storyEmbed },
     syncOwner,
     update(o) { Object.assign(opts, o); },
     stop() {
-      stopped = true; clearInterval(hbTimer); clearInterval(ownerTimer);
+      stopped = true; clearInterval(hbTimer); clearInterval(ownerTimer); clearTimeout(flushTimer);
       try { ws && ws.close(1000); } catch {} try { newsWs && newsWs.close(1000); } catch {}
       setStatus({ state: 'stopped' });
     }
