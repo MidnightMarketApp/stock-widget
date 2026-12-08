@@ -1,2 +1,1 @@
-- With imported history, the chart shows your value and % return like Fidelity's Returns chart
-- Reinvested dividends now count as gains, and trades use Fidelity's exact amounts (re-import your history once)
+- Stock charts show a separate cost line for your Roth IRA and Individual positions

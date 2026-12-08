@@ -180,8 +180,10 @@ function drawChart(el, args) {
   const gid = 'g' + (++chartSeq);
   const refSvg = [
     base != null ? `<line x1="0" x2="${W}" y1="${Y(base)}" y2="${Y(base)}" stroke="rgba(255,255,255,.28)" stroke-dasharray="3 3"/>` : '',
-    ...shownRefs.map(r => `<line x1="0" x2="${W}" y1="${Y(r.v)}" y2="${Y(r.v)}" stroke="${r.color}" stroke-dasharray="5 4" stroke-width="1.2"/>
-      <text x="${W - 4}" y="${Y(r.v) - 4}" text-anchor="end" class="ref-lbl" fill="${r.color}">${esc(r.label)}</text>`)
+    ...(() => { const used = [];   // two lines close together: put the second label on the left so they don't overlap
+      return shownRefs.map(r => { const y = Y(r.v), left = used.some(u => Math.abs(u - y) < 14); if (!left) used.push(y);
+        return `<line x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="${r.color}" stroke-dasharray="5 4" stroke-width="1.2"/>
+      <text x="${left ? 4 : W - 4}" y="${y - 4}" text-anchor="${left ? 'start' : 'end'}" class="ref-lbl" fill="${r.color}">${esc(r.label)}</text>`; }); })()
   ].join('');
   el.innerHTML = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
       <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
@@ -1196,9 +1198,11 @@ async function loadDetailChart() {
     const base = range === '1d' ? (data.prevClose ?? q?.prevClose) : null;
     const first = base ?? (pts[0] && pts[0].v);
     const up = pts.length ? pts[pts.length - 1].v >= first : true;
-    const cost = avgCostFor(sym);
+    // one cost line per account (Roth and Individual keep their own cost)
     const refs = [];
-    if (cost != null) refs.push({ v: cost, label: 'Your cost ' + fmtMoney(cost), color: '#ffd60a' });
+    const costs = positionsFor(sym).filter(p => p.h.cost != null && p.h.cost !== '' && +p.h.shares > 0);
+    const COST_COLOR = { individual: '#ffd60a', roth: '#64d2ff' };
+    for (const p of costs) refs.push({ v: +p.h.cost, label: (costs.length > 1 ? ACCT_LABEL[p.acct] + ' cost ' : 'Your cost ') + fmtMoney(+p.h.cost), color: COST_COLOR[p.acct] || '#ffd60a' });
     for (const a of activeAlerts(sym)) if (a.type !== 'move') refs.push({ v: a.value, label: '🔔 ' + fmtMoney(a.value), color: '#bf8cff' });
     const intraday = range === '1d' || range === '5d';
     drawChart(el, {
