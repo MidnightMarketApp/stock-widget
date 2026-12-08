@@ -289,12 +289,16 @@ function createBot(opts) {
     newsWs.on('close', () => { status.sources.news = 'reconnecting'; if (!stopped) setTimeout(startNews, 5000); });
     newsWs.on('error', (e) => log('news ws', e.message));
   }
+  const recentTitles = [];
+  const normTitle = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 70);
+  const seenTitle = (t) => { const k = normTitle(t); if (!k) return false; if (recentTitles.includes(k)) return true; recentTitles.push(k); if (recentTitles.length > 400) recentTitles.splice(0, 100); return false; };
   function onNews(n) {
     if (st.newsSeen.includes(n.id)) return;
     st.newsSeen.push(n.id); if (st.newsSeen.length > 500) st.newsSeen.splice(0, 100);
     const f = followed();
     const hit = (n.symbols || []).filter(s => f.has(s));
     if (!hit.length) return;
+    if (seenTitle(n.headline)) return;   // same story already posted from another source
     post(hit, {
       title: String(n.headline || 'News').slice(0, 250), url: n.url || undefined,
       description: String(n.summary || '').replace(/<[^>]+>/g, '').slice(0, 350) || undefined,
@@ -353,11 +357,81 @@ function createBot(opts) {
     if (!stopped) setTimeout(pollSec, 60000);
   }
 
-  // ---------- source 3: X (pay-per-use; only followed tickers from chosen accounts, daily cap) ----------
+  // ---------- source 3: Yahoo Finance headlines (free RSS) ----------
+  st.yahooSeen = st.yahooSeen || {};
+  async function pollYahoo() {
+    if (stopped) return;
+    try {
+      for (const t of followed()) {
+        const r = await fetch(`https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(t)}&region=US&lang=en-US`, { headers: { 'User-Agent': 'Mozilla/5.0 MidnightMarket' } });
+        if (!r.ok) { await sleep(300); continue; }
+        const xml = await r.text();
+        const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map(m => {
+          const e = m[1], g = (re) => ((e.match(re) || [])[1] || '').replace(/<!\[CDATA\[|\]\]>/g, '').trim();
+          return { id: g(/<guid[^>]*>([\s\S]*?)<\/guid>/) || g(/<link>([\s\S]*?)<\/link>/), title: g(/<title>([\s\S]*?)<\/title>/), link: g(/<link>([\s\S]*?)<\/link>/),
+            desc: g(/<description>([\s\S]*?)<\/description>/), date: g(/<pubDate>([\s\S]*?)<\/pubDate>/) };
+        }).filter(i => i.id && i.title);
+        const seen = st.yahooSeen[t];
+        if (!seen) { st.yahooSeen[t] = items.map(i => i.id).slice(0, 60); items.forEach(i => seenTitle(i.title)); opts.save(); await sleep(300); continue; }
+        for (const i of items.reverse()) {
+          if (seen.includes(i.id)) continue;
+          seen.push(i.id); if (seen.length > 80) seen.splice(0, 20);
+          opts.save();
+          if (seenTitle(i.title)) continue;   // same story already posted from Benzinga
+          const date = Date.parse(i.date);
+          if (date && Date.now() - date > 6 * 3600e3) continue;   // skip old stories that resurfaced
+          await post([t], { title: i.title.replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').slice(0, 250), url: i.link,
+            description: i.desc.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').slice(0, 300) || undefined,
+            color: 0x7b1fa2, author: { name: '📈 Yahoo Finance' }, fields: [{ name: 'Stock', value: '$' + t, inline: true }],
+            timestamp: date ? new Date(date).toISOString() : undefined });
+        }
+        await sleep(300);
+      }
+      status.sources.yahoo = 'live';
+    } catch (e) { status.sources.yahoo = 'error: ' + e.message; log('yahoo', e.message); }
+    setStatus({});
+    if (!stopped) setTimeout(pollYahoo, 120000);
+  }
+
+  // ---------- source 4: Reddit (free; popular posts that mention followed stocks) ----------
+  const SUBS = ['wallstreetbets', 'stocks', 'investing'];
+  const MIN_UPVOTES = 200;
+  st.redditSeen = st.redditSeen || [];
+  async function pollReddit() {
+    if (stopped) return;
+    try {
+      const f = [...followed()];
+      if (f.length) {
+        for (const sub of SUBS) {
+          const r = await fetch(`https://www.reddit.com/r/${sub}/hot.json?limit=50&raw_json=1`, { headers: { 'User-Agent': 'windows:midnight-market:1.0 (portfolio widget)' } });
+          if (!r.ok) { status.sources.reddit = 'limited (' + r.status + ')'; await sleep(2000); continue; }
+          const posts = (((await r.json()).data || {}).children || []).map(c => c.data).filter(p => p && !p.stickied && p.score >= MIN_UPVOTES);
+          for (const p of posts) {
+            if (st.redditSeen.includes(p.id)) continue;
+            const text = `${p.title} ${p.selftext || ''}`;
+            const hit = f.filter(t => new RegExp((t.length <= 2 ? '\\$' : '(^|[^A-Za-z$])\\$?') + t.replace('.', '\\.') + '(?![A-Za-z])').test(text));
+            if (!hit.length) continue;
+            st.redditSeen.push(p.id); if (st.redditSeen.length > 400) st.redditSeen.splice(0, 100);
+            opts.save();
+            await post(hit, { title: String(p.title).slice(0, 250), url: 'https://www.reddit.com' + p.permalink,
+              description: (p.selftext || '').slice(0, 280) || undefined, color: 0xff4500,
+              author: { name: `👽 r/${sub}` }, fields: [{ name: 'Upvotes', value: String(p.score), inline: true }, { name: 'Stocks', value: hit.map(t => '$' + t).join(' '), inline: true }],
+              timestamp: new Date(p.created_utc * 1000).toISOString() });
+          }
+          await sleep(2500);
+        }
+        if (!/limited/.test(status.sources.reddit || '')) status.sources.reddit = 'live';
+      }
+    } catch (e) { status.sources.reddit = 'error: ' + e.message; log('reddit', e.message); }
+    setStatus({});
+    if (!stopped) setTimeout(pollReddit, 120000);
+  }
+
+  // ---------- source 5: X (pay-per-use; only followed tickers from chosen accounts, daily cap) ----------
   async function pollX() {
     if (stopped) return;
     const accounts = (opts.xAccounts || []).map(a => a.replace(/^@/, '').trim()).filter(a => /^\w{1,15}$/.test(a));
-    if (!opts.xBearer || !accounts.length) { status.sources.x = opts.xBearer ? 'no accounts set' : 'off'; setTimeout(pollX, 60000); return; }
+    if (!opts.xBearer || !accounts.length) { status.sources.x = opts.xBearer ? 'no accounts set' : 'off (add a token later)'; setTimeout(pollX, 60000); return; }
     const today = new Date().toISOString().slice(0, 10);
     if (st.x.day !== today) { st.x.day = today; st.x.count = 0; }
     const cap = +opts.xDailyCap || 200;
@@ -452,6 +526,8 @@ function createBot(opts) {
   startNews();
   setTimeout(pollSec, 20000);
   setTimeout(pollX, 30000);
+  setTimeout(pollYahoo, 25000);
+  setTimeout(pollReddit, 40000);
   const ownerTimer = setInterval(syncOwner, 10 * 60 * 1000);
 
   return {

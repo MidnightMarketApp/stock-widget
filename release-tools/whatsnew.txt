@@ -1,3 +1,2 @@
-- The Discord bot settings now show an "Add the bot to your server" button as soon as the bot is online
-- Links open in your normal web browser
-- Pasting a bot token into the link-code box now tells you where it goes
+- The Discord bot now pulls from four free sources: Benzinga news, SEC filings, Yahoo Finance headlines, and popular Reddit posts (r/wallstreetbets, r/stocks, r/investing) that mention your stocks
+- Duplicate stories from different sources are only posted once

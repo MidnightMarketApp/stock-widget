@@ -1164,7 +1164,7 @@ function botStatusHtml(st) {
   if (st.error) h += `<br>⚠ ${esc(st.error)}`;
   if (st.invite && st.state !== 'online') h += `<br><a class="invite-btn" href="${esc(st.invite)}" target="_blank">➕ Add the bot to your server</a>`;
   const src = st.sources || {};
-  if (Object.keys(src).length) h += `<br>News: ${esc(src.news || '…')} · SEC: ${esc(src.sec || '…')} · X: ${esc(src.x || 'off')}`;
+  if (Object.keys(src).length) h += `<br>Benzinga: ${esc(src.news || '…')} · SEC: ${esc(src.sec || '…')} · Yahoo: ${esc(src.yahoo || '…')} · Reddit: ${esc(src.reddit || '…')} · X: ${esc(src.x || 'off')}`;
   if (st.lastPost) h += `<br>Last post ${new Date(st.lastPost).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
   return h;
 }
