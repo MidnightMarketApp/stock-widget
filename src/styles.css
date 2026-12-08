@@ -387,3 +387,5 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .theme-oled .num-in { background: #141414; }
 #botStatus a, #discState a { color: var(--accent); }
 .bot-src { display: block; }
+
+.invite-btn { display: inline-block; margin-top: 6px; background: #5865f2; color: #fff !important; border-radius: 999px; padding: 4px 12px; font-weight: 600; text-decoration: none; }

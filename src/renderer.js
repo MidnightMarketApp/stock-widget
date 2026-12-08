@@ -1135,8 +1135,15 @@ function renderDiscord() {
   $('discUnlink').hidden = !store.discordLinked;
 }
 $('discLink').onclick = async () => {
-  const msg = $('discMsg'); msg.className = 'alp-msg'; msg.textContent = 'Linking…';
-  const r = await api.discordLink($('discCode').value.trim());
+  const msg = $('discMsg'); msg.className = 'alp-msg';
+  const code = $('discCode').value.trim();
+  if (/^[\w-]{20,}\.[\w-]{4,}\.[\w-]{20,}$/.test(code)) {   // looks like a Discord bot token, not a link code
+    $('discCode').value = '';
+    msg.textContent = '⚠ That\'s a bot token, not a link code. Paste it in "Bot token" under Discord bot below.';
+    return;
+  }
+  msg.textContent = 'Linking…';
+  const r = await api.discordLink(code);
   if (!r || !r.ok) { msg.textContent = '⚠ ' + ((r && r.error) || 'Couldn\'t link'); return; }
   store = r.store; $('discCode').value = '';
   msg.className = 'alp-msg ok'; msg.textContent = `Linked ✓ ${r.count} stocks shared`;
@@ -1155,7 +1162,7 @@ function botStatusHtml(st) {
   const color = st.state === 'online' ? 'up' : st.state === 'error' ? 'down' : '';
   let h = `<span class="${color}">● ${esc(label)}</span>` + (st.user ? ` as <b>${esc(st.user)}</b>` : '') + (st.guild ? ` in <b>${esc(st.guild)}</b>` : '');
   if (st.error) h += `<br>⚠ ${esc(st.error)}`;
-  if (st.invite && st.state !== 'online') h += `<br>Add it to your server: <a href="${esc(st.invite)}" target="_blank">invite link</a>`;
+  if (st.invite && st.state !== 'online') h += `<br><a class="invite-btn" href="${esc(st.invite)}" target="_blank">➕ Add the bot to your server</a>`;
   const src = st.sources || {};
   if (Object.keys(src).length) h += `<br>News: ${esc(src.news || '…')} · SEC: ${esc(src.sec || '…')} · X: ${esc(src.x || 'off')}`;
   if (st.lastPost) h += `<br>Last post ${new Date(st.lastPost).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;

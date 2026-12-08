@@ -1,5 +1,5 @@
 {
-  "version": 12,
+  "version": 13,
   "files": [
     {
       "path": "assets/icon.png",
@@ -11,11 +11,11 @@
     },
     {
       "path": "main.js",
-      "sha256": "cb738219ff7943c8e101f983eb93360a19f67691db692769664d0a641c0e28a3"
+      "sha256": "a3fbcc5d48298f7c3cf3609d0b2ed7d6a4158da06f4c14bad0648edb13079408"
     },
     {
       "path": "package.json",
-      "sha256": "c687b9734fa5b10daf74690d525c9ff54bffe3393256bc09b1cfc9369c0f099f"
+      "sha256": "805e5fcd0978f4907bb34a385ded8d7574432049aee43a63b19b5f260249f6a1"
     },
     {
       "path": "preload.js",
@@ -31,11 +31,11 @@
     },
     {
       "path": "src/renderer.js",
-      "sha256": "b43c2549cc276c1c6956faa051d0ae91a6da795e14aca1f2fb2e5ae650b665c9"
+      "sha256": "f8d11c868a80345ea0731e70ee990806eb3f03f33369dcc3d33adfb83f176cbc"
     },
     {
       "path": "src/styles.css",
-      "sha256": "c547b23cfdd424ee53290e1de674f32f081eb05214a5ec46f574698bbaaac678"
+      "sha256": "ffd31bb25fd0460b6c946af1ae3ed5a99c46f87300f4fab239f645a3d8a6b348"
     },
     {
       "path": "src/ws-lite.js",

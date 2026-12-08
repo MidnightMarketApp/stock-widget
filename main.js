@@ -399,7 +399,7 @@ function startBot() {
       state: data.botState,
       save,
       log: (...a) => console.log(...a),
-      onStatus: (st) => { botStatus = st; send('ui:bot', st); }
+      onStatus: (st) => { botStatus = st; send('ui:bot', withInvite(st)); }
     });
   } catch (e) { botStatus = { state: 'error', error: e.message }; send('ui:bot', botStatus); }
 }
@@ -415,11 +415,11 @@ ipcMain.handle('bot:set', (_e, o) => {
   startBot();
   return publicData();
 });
-ipcMain.handle('bot:status', () => {
-  const st = bot ? bot.status() : botStatus;
-  const appId = data.botState && data.botState.appId;
-  return { ...st, invite: st.userId || appId ? `https://discord.com/oauth2/authorize?client_id=${st.userId || appId}&scope=bot%20applications.commands&permissions=${BOT_PERMS}` : null };
-});
+function withInvite(st) {
+  const id = st.userId || (data.botState && data.botState.appId);
+  return { ...st, invite: id ? `https://discord.com/oauth2/authorize?client_id=${id}&scope=bot%20applications.commands&permissions=${BOT_PERMS}` : null };
+}
+ipcMain.handle('bot:status', () => withInvite(bot ? bot.status() : botStatus));
 
 // ---------- link this widget to the Midnight Market Discord (tickers only) ----------
 let lastSync = { key: null, at: 0 };
@@ -578,6 +578,11 @@ function createWindow() {
     }
   });
 
+  // links (like the Discord invite) open in the normal web browser
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//.test(url)) require('electron').shell.openExternal(url);
+    return { action: 'deny' };
+  });
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
   win.webContents.on('did-finish-load', () => win.setTitle(APP_NAME));
   win.once('ready-to-show', () => { applySettings(); win.showInactive(); });
