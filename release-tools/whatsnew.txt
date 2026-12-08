@@ -1,3 +1,3 @@
-- Portfolio chart is less zoomed in, so small moves no longer look like big swings
-- 1H always shows a full hour with a value for every minute, even after hours and overnight
-- Much more detail: the widget records your total every few seconds, 1D has a point every minute, and 1W uses 5-minute data with overnight and weekend gaps removed
+- Portfolio chart now has 1M, 3M, 1Y and 5Y on top of 1H, 1D and 1W
+- The range buttons moved under the chart, like Robinhood
+- Longer ranges show what the stocks you own today would have been worth over that time

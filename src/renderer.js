@@ -233,9 +233,12 @@ function rhChart(el, { pts, base, color, height = 80, tEnd, regular, even, minSp
 
 // ---------- live portfolio chart (both accounts) under the view bar ----------
 const showPChart = () => store.showPChart !== false;
-const pcRange = () => ['1h', '1d', '1w'].includes(store.pcRange) ? store.pcRange : '1d';
+const PC_RANGES = ['1h', '1d', '1w', '1m', '3m', '1y', '5y'];
+const pcRange = () => PC_RANGES.includes(store.pcRange) ? store.pcRange : '1d';
 let pcHover = false, pcBusy = false, pcSeqKey = '';
-const PC_LBL = { '1h': 'past hour', '1d': 'today', '1w': 'past week' };
+const PC_LBL = { '1h': 'past hour', '1d': 'today', '1w': 'past week', '1m': 'past month', '3m': 'past 3 months', '1y': 'past year', '5y': 'past 5 years' };
+// longer ranges: [chart range, bucket size, cache time]
+const PC_LONG = { '1w': ['week', 5 * 60e3, 5 * 60e3], '1m': ['pm1', 3600e3, 15 * 60e3], '3m': ['pm3', 3600e3, 15 * 60e3], '1y': ['py1', 864e5, 60 * 60e3], '5y': ['py5', 864e5, 60 * 60e3] };
 // yesterday's close for both accounts together (so 1D matches the Today number at the top)
 function prevCloseTotal() {
   let v = 0;
@@ -272,10 +275,11 @@ function recordSample() {
 async function portfolioSeries(range) {
   const hold = mergeHoldings(store.accounts.individual || [], store.accounts.roth || []).filter(h => h.shares > 0);
   if (!hold.length) return null;
-  const step = range === '1w' ? 5 * 60e3 : 60e3;
-  const charts = await Promise.all(hold.map(h => getChart(h.symbol, range === '1w' ? 'week' : 'live', range === '1w' ? 5 * 60e3 : 50e3).catch(() => null)));
+  const long = PC_LONG[range];
+  const step = long ? long[1] : 60e3;
+  const charts = await Promise.all(hold.map(h => getChart(h.symbol, long ? long[0] : 'live', long ? long[2] : 50e3).catch(() => null)));
   const lines = hold.map((h, k) => {
-    const pts = ((charts[k] && charts[k].points) || []).map(p => ({ t: Math.round(p.t / step) * step, v: p.v }));
+    const pts = ((charts[k] && charts[k].points) || []).map(p => ({ t: (step >= 864e5 ? Math.floor : Math.round)(p.t / step) * step, v: p.v }));
     const q = quotes[h.symbol];
     return { sh: h.shares, pts, i: 0, last: pts.length ? pts[0].v : (q && (q.prevClose ?? q.price)) };
   });
@@ -285,8 +289,8 @@ async function portfolioSeries(range) {
   const valueAt = (t) => { let v = 0; for (const L of lines) { while (L.i < L.pts.length && L.pts[L.i].t <= t) { L.last = L.pts[L.i].v; L.i++; } v += L.sh * (L.last || 0); } return v; };
   const now = Date.now(), liveV = livePortfolioValue();
 
-  if (range === '1w') {
-    // every 5-minute bar any stock traded, overnight/weekend gaps removed (drawn evenly like Robinhood)
+  if (long) {
+    // every bar any stock traded (5-minute, hourly or daily), overnight/weekend gaps removed (drawn evenly like Robinhood)
     const out = [...new Set(all)].sort((a, b) => a - b).map(t => ({ t, v: valueAt(t) }));
     if (liveV) out.push({ t: Math.max(now, tLast + 1), v: liveV });
     return out;
@@ -326,13 +330,14 @@ async function renderPChart() {
     setLabel(null);
     $('pcChg').title = `Both accounts combined, ${PC_LBL[range]}`;
     $('pchart').style.setProperty('--rh', color);
-    const fmtT = (t) => new Date(t).toLocaleString('en-US', range === '1w'
-      ? { weekday: 'short', hour: 'numeric', minute: '2-digit' } : { hour: 'numeric', minute: '2-digit' });
+    const fmtT = (t) => new Date(t).toLocaleString('en-US', range === '1w' ? { weekday: 'short', hour: 'numeric', minute: '2-digit' }
+      : range === '1m' || range === '3m' ? { month: 'short', day: 'numeric', hour: 'numeric' }
+      : range === '1y' || range === '5y' ? { month: 'short', day: 'numeric', year: 'numeric' } : { hour: 'numeric', minute: '2-digit' });
     // 1D spans the whole trading day like Robinhood (line stops partway until the close); extended hours drawn fainter
     const open = etToday(9, 30), close = etToday(16, 0), lastT = pts[pts.length - 1].t;
     const tEnd = range === '1d' && lastT >= pts[0].t ? (lastT < close ? close : etToday(20, 0)) : null;   // 1H already spans exactly 60 minutes
-    const minSpan = first * ({ '1h': 0.003, '1d': 0.008, '1w': 0.02 })[range];
-    rhChart($('pcPlot'), { pts, base: range === '1d' ? first : null, color, height: 80, fmtT, onScrub: setLabel, minSpan, even: range === '1w',
+    const minSpan = first * ({ '1h': 0.003, '1d': 0.008, '1w': 0.02, '1m': 0.04, '3m': 0.06, '1y': 0.12, '5y': 0.25 })[range];
+    rhChart($('pcPlot'), { pts, base: range === '1d' ? first : null, color, height: 80, fmtT, onScrub: setLabel, minSpan, even: !!PC_LONG[range],
       tEnd: tEnd && tEnd > lastT && tEnd - lastT < 18 * 3600e3 ? tEnd : null, regular: range === '1d' ? [open, close] : null });
   } catch (e) { $('pcChg').textContent = 'Chart unavailable'; }
   finally { pcBusy = false; }

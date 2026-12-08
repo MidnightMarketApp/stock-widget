@@ -167,14 +167,14 @@ ipcMain.handle('quotes:fetch', async (_e, symbols) => {
 });
 
 // ---------- charts for the detail / history views ----------
-const CHART_RANGES = { live: '1m', week: '5m', '1d': '5m', '5d': '15m', '1mo': '1d', '3mo': '1d', '6mo': '1d', '1y': '1d', '5y': '1wk' };
+const CHART_RANGES = { live: '1m', week: '5m', pm1: '60m', pm3: '60m', py1: '1d', py5: '1d', '1d': '5m', '5d': '15m', '1mo': '1d', '3mo': '1d', '6mo': '1d', '1y': '1d', '5y': '1wk' };
 async function fetchChart(symbol, range) {
   const interval = CHART_RANGES[range];
   if (!interval) throw new Error('bad range');
   let lastErr;
   for (const host of ['query1.finance.yahoo.com', 'query2.finance.yahoo.com']) {
     try {
-      const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range === 'live' ? '1d' : range === 'week' ? '5d' : range}&interval=${interval}&includePrePost=${range === 'live'}&_=${Date.now()}`;
+      const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${({ live: '1d', week: '5d', pm1: '1mo', pm3: '3mo', py1: '1y', py5: '5y' })[range] || range}&interval=${interval}&includePrePost=${range === 'live'}&_=${Date.now()}`;
       const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, cache: 'no-store' });
       const j = await r.json().catch(() => null);
       const res = j?.chart?.result?.[0];
