@@ -1026,7 +1026,7 @@ async function fetchChart(symbol, range) {
   let lastErr;
   for (const host of ['query1.finance.yahoo.com', 'query2.finance.yahoo.com']) {
     try {
-      const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${({ live: '1d', week: '5d', pm1: '1mo', pm3: '3mo', py1: '1y', py5: '5y' })[range] || range}&interval=${interval}&includePrePost=${range === 'live'}&_=${Date.now()}`;
+      const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${({ live: '1d', week: '5d', pm1: '1mo', pm3: '3mo', py1: '1y', py5: '5y' })[range] || range}&interval=${interval}&includePrePost=${range === 'live' || range === '1d' || range === '5d'}&_=${Date.now()}`;
       const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, cache: 'no-store' });
       const j = await r.json().catch(() => null);
       const res = j?.chart?.result?.[0];
@@ -1280,14 +1280,15 @@ async function fetchOvernight(symbols) {
 
 ipcMain.handle('overnight:fetch', (_e, symbols) => fetchOvernight(symbols));
 
-async function fetchOvernightBars(symbols, sinceMs) {
+async function fetchOvernightBars(symbols, sinceMs, timeframe) {
   const c = alpacaCreds();
   if (!c || !symbols.length) return {};
-  const start = new Date(Math.max(+sinceMs || 0, Date.now() - 864e5)).toISOString();
+  const tf = ['1Min', '5Min', '15Min'].includes(timeframe) ? timeframe : '1Min';
+  const start = new Date(Math.max(+sinceMs || 0, Date.now() - 8 * 864e5)).toISOString();
   const out = {};
   let token = '';
   for (let page = 0; page < 5; page++) {
-    const url = `https://data.alpaca.markets/v2/stocks/bars?symbols=${encodeURIComponent(symbols.join(','))}&timeframe=1Min&start=${encodeURIComponent(start)}&limit=10000&feed=overnight${token ? '&page_token=' + encodeURIComponent(token) : ''}`;
+    const url = `https://data.alpaca.markets/v2/stocks/bars?symbols=${encodeURIComponent(symbols.join(','))}&timeframe=${tf}&start=${encodeURIComponent(start)}&limit=10000&feed=overnight${token ? '&page_token=' + encodeURIComponent(token) : ''}`;
     const r = await fetch(url, { headers: { 'APCA-API-KEY-ID': c.id, 'APCA-API-SECRET-KEY': c.secret, Accept: 'application/json' }, cache: 'no-store' });
     if (!r.ok) break;
     const j = await r.json();
@@ -1300,7 +1301,7 @@ async function fetchOvernightBars(symbols, sinceMs) {
   return out;
 }
 
-ipcMain.handle('overnight:bars', (_e, symbols, sinceMs) => fetchOvernightBars(symbols || [], sinceMs).catch(() => ({})));
+ipcMain.handle('overnight:bars', (_e, symbols, sinceMs, timeframe) => fetchOvernightBars(symbols || [], sinceMs, timeframe).catch(() => ({})));
 
 function ownTickers() { return [...new Set(Object.values(data.accounts || {}).flat().map(h => String(h.symbol).toUpperCase()))]; }
 
@@ -1467,11 +1468,11 @@ ipcMain.handle('store:set', (_e, patch) => {
     fetchChart: (sym, range) => invoke('chart:fetch', sym, range),
     setAlpaca: (id, secret) => invoke('alpaca:set', { id, secret }),
     fetchOvernight: (s) => invoke('overnight:fetch', s),
-    overnightBars: (s, since) => invoke('overnight:bars', s, since),
+    overnightBars: (s, since, tf) => invoke('overnight:bars', s, since, tf),
     discordLink: (code) => invoke('discord:link', code),
     discordUnlink: () => invoke('discord:unlink'),
     notify: (title, body) => { nativeCall('notify', { title, body }); },
-    version: async () => 'v' + (await nativeCall('version')) + ' (screens 54)',
+    version: async () => 'v' + (await nativeCall('version')) + ' (screens 55)',
     checkUpdates: () => { nativeCall('checkUpdates'); },
     kvGet: (k) => nativeCall('kvGet', { key: String(k) }).then(v => v == null ? null : JSON.parse(v)).catch(() => null),
     kvSet: (k, v) => nativeCall('kvSet', { key: String(k), value: JSON.stringify(v) }),
@@ -2115,6 +2116,23 @@ async function overnightBars(syms) {
   if (Date.now() - since > 8 * 3600e3 + 60 * 60e3) return {};   // overnight session (plus an hour after it) only
   try { nightCache = { at: Date.now(), key, data: (await api.overnightBars(syms, since)) || {} }; } catch {}
   return nightCache.data;
+}
+const detNight = {};
+async function withOvernight(sym, range, pts) {
+  if (!store.hasAlpaca || !api.overnightBars) return pts;
+  const k = sym + '|' + range, c = detNight[k];
+  let bars = c && Date.now() - c.at < (range === '1d' ? 60e3 : 300e3) ? c.bars : null;
+  if (!bars) {
+    const since = pts[0].t - (range === '1d' ? 8 * 3600e3 : 0);
+    try { bars = ((await api.overnightBars([sym], since, range === '1d' ? '5Min' : '15Min')) || {})[sym] || []; } catch { bars = []; }
+    detNight[k] = { at: Date.now(), bars };
+  }
+  if (!bars.length) return pts;
+  // keep Yahoo's 4 AM to 8 PM prices; add the overnight ones that fall in the gaps between them
+  const ny = (t) => { const d = new Date(new Date(t).toLocaleString('en-US', { timeZone: 'America/New_York' })); return d.getHours() * 60 + d.getMinutes(); };
+  const from = pts[0].t - (range === '1d' ? 8 * 3600e3 : 0);
+  const night = bars.filter(b => { if (b.t < from) return false; const m = ny(b.t); return m >= 20 * 60 || m < 4 * 60; });
+  return pts.concat(night).sort((a, b) => a.t - b.t);
 }
 async function getChart(sym, range, maxAgeMs) {
   const k = sym + '|' + range, c = chartCache[k];
@@ -2806,7 +2824,10 @@ async function loadDetailChart() {
     const data = await getChart(sym, range, range === '1d' ? 30000 : range === '5d' ? 120000 : 600000);
     if (overlay !== 'detail' || sym !== detailSym || range !== detailRange) return;
     detailChartAt = Date.now();
-    const pts = data.points.slice();
+    let pts = data.points.slice();
+    // 8 PM to 4 AM: overnight prices from Alpaca, so the line follows the price all night instead of jumping straight across
+    if ((range === '1d' || range === '5d') && pts.length) pts = await withOvernight(sym, range, pts);
+    if (overlay !== 'detail' || sym !== detailSym || range !== detailRange) return;
     const q = quotes[sym];
     if (range === '1d' && q && q.price != null && pts.length && pts[pts.length - 1].v !== q.price) pts.push({ t: Date.now(), v: q.price });
     const base = range === '1d' ? (data.prevClose ?? q?.prevClose) : null;

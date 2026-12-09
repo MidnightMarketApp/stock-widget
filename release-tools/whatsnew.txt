@@ -1,1 +1,1 @@
-- iPhone Duo: the menu button and top cards now move out from under the status bar and camera, so you can open Settings again. Everything else still fills the screen.
+- Stock charts (1D and 5D) now follow the price through pre-market, after-hours and overnight, instead of a straight line from 4 PM to 9:30 AM. Overnight prices need your free Alpaca keys (Settings, Overnight Prices). Suggested by ant.

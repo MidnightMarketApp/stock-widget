@@ -175,7 +175,7 @@ async function fetchChart(symbol, range) {
   let lastErr;
   for (const host of ['query1.finance.yahoo.com', 'query2.finance.yahoo.com']) {
     try {
-      const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${({ live: '1d', week: '5d', pm1: '1mo', pm3: '3mo', py1: '1y', py5: '5y' })[range] || range}&interval=${interval}&includePrePost=${range === 'live'}&_=${Date.now()}`;
+      const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${({ live: '1d', week: '5d', pm1: '1mo', pm3: '3mo', py1: '1y', py5: '5y' })[range] || range}&interval=${interval}&includePrePost=${range === 'live' || range === '1d' || range === '5d'}&_=${Date.now()}`;
       const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, cache: 'no-store' });
       const j = await r.json().catch(() => null);
       const res = j?.chart?.result?.[0];
@@ -491,14 +491,15 @@ async function fetchOvernight(symbols) {
 }
 ipcMain.handle('overnight:fetch', (_e, symbols) => fetchOvernight(symbols));
 // minute bars from the overnight session (8 PM to 4 AM New York time), so charts have no holes for the minutes the app wasn't open
-async function fetchOvernightBars(symbols, sinceMs) {
+async function fetchOvernightBars(symbols, sinceMs, timeframe) {
   const c = alpacaCreds();
   if (!c || !symbols.length) return {};
-  const start = new Date(Math.max(+sinceMs || 0, Date.now() - 864e5)).toISOString();
+  const tf = ['1Min', '5Min', '15Min'].includes(timeframe) ? timeframe : '1Min';
+  const start = new Date(Math.max(+sinceMs || 0, Date.now() - 8 * 864e5)).toISOString();
   const out = {};
   let token = '';
   for (let page = 0; page < 5; page++) {
-    const url = `https://data.alpaca.markets/v2/stocks/bars?symbols=${encodeURIComponent(symbols.join(','))}&timeframe=1Min&start=${encodeURIComponent(start)}&limit=10000&feed=overnight${token ? '&page_token=' + encodeURIComponent(token) : ''}`;
+    const url = `https://data.alpaca.markets/v2/stocks/bars?symbols=${encodeURIComponent(symbols.join(','))}&timeframe=${tf}&start=${encodeURIComponent(start)}&limit=10000&feed=overnight${token ? '&page_token=' + encodeURIComponent(token) : ''}`;
     const r = await fetch(url, { headers: { 'APCA-API-KEY-ID': c.id, 'APCA-API-SECRET-KEY': c.secret, Accept: 'application/json' }, cache: 'no-store' });
     if (!r.ok) break;
     const j = await r.json();
@@ -510,7 +511,7 @@ async function fetchOvernightBars(symbols, sinceMs) {
   }
   return out;
 }
-ipcMain.handle('overnight:bars', (_e, symbols, sinceMs) => fetchOvernightBars(symbols || [], sinceMs).catch(() => ({})));
+ipcMain.handle('overnight:bars', (_e, symbols, sinceMs, timeframe) => fetchOvernightBars(symbols || [], sinceMs, timeframe).catch(() => ({})));
 
 // ---------- encrypted secrets (Windows DPAPI via safeStorage) ----------
 function encSecret(v) {

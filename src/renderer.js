@@ -626,6 +626,23 @@ async function overnightBars(syms) {
   try { nightCache = { at: Date.now(), key, data: (await api.overnightBars(syms, since)) || {} }; } catch {}
   return nightCache.data;
 }
+const detNight = {};
+async function withOvernight(sym, range, pts) {
+  if (!store.hasAlpaca || !api.overnightBars) return pts;
+  const k = sym + '|' + range, c = detNight[k];
+  let bars = c && Date.now() - c.at < (range === '1d' ? 60e3 : 300e3) ? c.bars : null;
+  if (!bars) {
+    const since = pts[0].t - (range === '1d' ? 8 * 3600e3 : 0);
+    try { bars = ((await api.overnightBars([sym], since, range === '1d' ? '5Min' : '15Min')) || {})[sym] || []; } catch { bars = []; }
+    detNight[k] = { at: Date.now(), bars };
+  }
+  if (!bars.length) return pts;
+  // keep Yahoo's 4 AM to 8 PM prices; add the overnight ones that fall in the gaps between them
+  const ny = (t) => { const d = new Date(new Date(t).toLocaleString('en-US', { timeZone: 'America/New_York' })); return d.getHours() * 60 + d.getMinutes(); };
+  const from = pts[0].t - (range === '1d' ? 8 * 3600e3 : 0);
+  const night = bars.filter(b => { if (b.t < from) return false; const m = ny(b.t); return m >= 20 * 60 || m < 4 * 60; });
+  return pts.concat(night).sort((a, b) => a.t - b.t);
+}
 async function getChart(sym, range, maxAgeMs) {
   const k = sym + '|' + range, c = chartCache[k];
   if (c && Date.now() - c.at < maxAgeMs) return c.data;
@@ -1316,7 +1333,10 @@ async function loadDetailChart() {
     const data = await getChart(sym, range, range === '1d' ? 30000 : range === '5d' ? 120000 : 600000);
     if (overlay !== 'detail' || sym !== detailSym || range !== detailRange) return;
     detailChartAt = Date.now();
-    const pts = data.points.slice();
+    let pts = data.points.slice();
+    // 8 PM to 4 AM: overnight prices from Alpaca, so the line follows the price all night instead of jumping straight across
+    if ((range === '1d' || range === '5d') && pts.length) pts = await withOvernight(sym, range, pts);
+    if (overlay !== 'detail' || sym !== detailSym || range !== detailRange) return;
     const q = quotes[sym];
     if (range === '1d' && q && q.price != null && pts.length && pts[pts.length - 1].v !== q.price) pts.push({ t: Date.now(), v: q.price });
     const base = range === '1d' ? (data.prevClose ?? q?.prevClose) : null;

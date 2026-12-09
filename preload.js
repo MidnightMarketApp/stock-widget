@@ -12,7 +12,7 @@ contextBridge.exposeInMainWorld('widget', {
   fetchChart: (symbol, range) => ipcRenderer.invoke('chart:fetch', symbol, range),
   setAlpaca: (id, secret) => ipcRenderer.invoke('alpaca:set', { id, secret }),
   fetchOvernight: (symbols) => ipcRenderer.invoke('overnight:fetch', symbols),
-  overnightBars: (symbols, sinceMs) => ipcRenderer.invoke('overnight:bars', symbols, sinceMs),
+  overnightBars: (symbols, sinceMs, timeframe) => ipcRenderer.invoke('overnight:bars', symbols, sinceMs, timeframe),
   setBot: (o) => ipcRenderer.invoke('bot:set', o),
   botStatus: () => ipcRenderer.invoke('bot:status'),
   discordLink: (code) => ipcRenderer.invoke('discord:link', code),

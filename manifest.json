@@ -1,6 +1,6 @@
 {
-  "version": 54,
-  "name": "1.6.1",
+  "version": 55,
+  "name": "1.6.2",
   "files": [
     {
       "path": "assets/bot-avatar.png",
@@ -24,15 +24,15 @@
     },
     {
       "path": "main.js",
-      "sha256": "ad464dffefc6c8ae7ffb33be139c5636f4ccbadc9be757261f28f6f1db1753e1"
+      "sha256": "51367d2481aceda1809290acbb29cf8921f64ee3693152c30d295e2cb6c5ec9f"
     },
     {
       "path": "package.json",
-      "sha256": "f7047e12b2f6a4df8f4768c72010a672cb68f105215f1ef3aec00868abbb009e"
+      "sha256": "704d95223a75a36dfdb5068303dac5fa760b66ec827c6cdf7722cfd7e70c3e64"
     },
     {
       "path": "preload.js",
-      "sha256": "29f3f43a216e42b0ee92ed07aae9121b29121ce0d004ee791c582655a959a31f"
+      "sha256": "f728a2f14175524cf8c91fcf5faedbbc36354d16c3cba60bf59b9e1ab5f838c8"
     },
     {
       "path": "src/bot-extras.js",
@@ -48,7 +48,7 @@
     },
     {
       "path": "src/renderer.js",
-      "sha256": "635d781650a0b168d3e53f787062f3c733a5195569fd650cf9645f5ac20c764c"
+      "sha256": "6700d55df4f06adf3618fe5bd477737046ec30d0e9b7ab48baae56789cc6a5c8"
     },
     {
       "path": "src/styles.css",

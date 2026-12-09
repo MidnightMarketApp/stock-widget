@@ -76,7 +76,7 @@
     fetchChart: (sym, range) => invoke('chart:fetch', sym, range),
     setAlpaca: (id, secret) => invoke('alpaca:set', { id, secret }),
     fetchOvernight: (s) => invoke('overnight:fetch', s),
-    overnightBars: (s, since) => invoke('overnight:bars', s, since),
+    overnightBars: (s, since, tf) => invoke('overnight:bars', s, since, tf),
     discordLink: (code) => invoke('discord:link', code),
     discordUnlink: () => invoke('discord:unlink'),
     notify: (title, body) => { nativeCall('notify', { title, body }); },
