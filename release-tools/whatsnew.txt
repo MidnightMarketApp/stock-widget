@@ -1,2 +1,1 @@
-- Midnight Market is now a real iPhone app with everything from the PC version, plus home and lock screen widgets. Free to install with a Mac and Xcode: get the "iphone-app" download on GitHub.
-- 1H chart: no more jumps overnight. Minutes the app wasn't open are filled in from your overnight prices.
+- iPhone Duo: the menu button and top cards now move out from under the status bar and camera, so you can open Settings again. Everything else still fills the screen.

@@ -580,6 +580,8 @@ html.mobile .n-sym { font-size: 15px; }
 /* iPhone app tweaks on top of the desktop + mobile styles */
 html.ios-app, html.ios-app body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 html.ios-app input, html.ios-app textarea { -webkit-user-select: text; user-select: text; }
+/* iPhone Duo: the status bar + camera sit in a column at the top right. Only the header steps around it; everything below uses the full width */
+html.ios-app .hdr { padding-right: max(18px, env(safe-area-inset-right, 0px)); }
 
 </style>
 </head>
@@ -1469,7 +1471,7 @@ ipcMain.handle('store:set', (_e, patch) => {
     discordLink: (code) => invoke('discord:link', code),
     discordUnlink: () => invoke('discord:unlink'),
     notify: (title, body) => { nativeCall('notify', { title, body }); },
-    version: async () => 'v' + (await nativeCall('version')) + ' (screens 53)',
+    version: async () => 'v' + (await nativeCall('version')) + ' (screens 54)',
     checkUpdates: () => { nativeCall('checkUpdates'); },
     kvGet: (k) => nativeCall('kvGet', { key: String(k) }).then(v => v == null ? null : JSON.parse(v)).catch(() => null),
     kvSet: (k, v) => nativeCall('kvSet', { key: String(k), value: JSON.stringify(v) }),

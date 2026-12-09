@@ -1,6 +1,6 @@
 {
-  "version": 53,
-  "name": "1.6.0",
+  "version": 54,
+  "name": "1.6.1",
   "files": [
     {
       "path": "assets/bot-avatar.png",
@@ -28,7 +28,7 @@
     },
     {
       "path": "package.json",
-      "sha256": "060c578fbaa23d29bcc1d449a4e95f138c937b63c2b79c3db290034693e55a41"
+      "sha256": "f7047e12b2f6a4df8f4768c72010a672cb68f105215f1ef3aec00868abbb009e"
     },
     {
       "path": "preload.js",
