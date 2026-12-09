@@ -626,16 +626,30 @@ async function overnightBars(syms) {
   try { nightCache = { at: Date.now(), key, data: (await api.overnightBars(syms, since)) || {} }; } catch {}
   return nightCache.data;
 }
+// every overnight price the app sees is kept (one per 2 minutes, 8 days), so overnight charts fill in even where Alpaca has no history
+let nightLog = null, nightSaveAt = 0;
+async function loadNightLog() { if (!nightLog) nightLog = (await kvGet('night-log').catch(() => null)) || {}; return nightLog; }
+async function logNight(sym, v) {
+  const L = await loadNightLog(), now = Date.now(), a = L[sym] = L[sym] || [];
+  if (a.length && now - a[a.length - 1].t < 120e3) a[a.length - 1].v = v; else a.push({ t: now, v });
+  if (now - nightSaveAt > 60e3) {
+    nightSaveAt = now;
+    for (const k of Object.keys(L)) { L[k] = L[k].filter(p => now - p.t < 8 * 864e5); if (!L[k].length) delete L[k]; }
+    kvSet('night-log', L);
+  }
+}
 const detNight = {};
 async function withOvernight(sym, range, pts) {
-  if (!store.hasAlpaca || !api.overnightBars) return pts;
+  if (!store.hasAlpaca) return pts;
   const k = sym + '|' + range, c = detNight[k];
   let bars = c && Date.now() - c.at < (range === '1d' ? 60e3 : 300e3) ? c.bars : null;
   if (!bars) {
     const since = pts[0].t - (range === '1d' ? 8 * 3600e3 : 0);
-    try { bars = ((await api.overnightBars([sym], since, range === '1d' ? '5Min' : '15Min')) || {})[sym] || []; } catch { bars = []; }
+    try { bars = api.overnightBars ? ((await api.overnightBars([sym], since, range === '1d' ? '5Min' : '15Min')) || {})[sym] || [] : []; } catch { bars = []; }
     detNight[k] = { at: Date.now(), bars };
   }
+  const own = ((await loadNightLog())[sym] || []);
+  if (own.length) { const lastBar = bars.length ? bars[bars.length - 1].t : 0; bars = bars.concat(own.filter(p => p.t > lastBar)); }
   if (!bars.length) return pts;
   // keep Yahoo's 4 AM to 8 PM prices; add the overnight ones that fall in the gaps between them
   const ny = (t) => { const d = new Date(new Date(t).toLocaleString('en-US', { timeZone: 'America/New_York' })); return d.getHours() * 60 + d.getMinutes(); };
@@ -1416,6 +1430,7 @@ async function applyOvernight(syms) {
       const q = quotes[sym];
       if (!q || !o.price) continue;
       q.extPrice = o.price; q.extSession = 'overnight'; q.extTime = o.time; q.session = 'overnight';
+      logNight(sym, o.price);
     }
   } catch (e) { overnightError = e.message || String(e); }
 }

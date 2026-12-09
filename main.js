@@ -499,9 +499,9 @@ async function fetchOvernightBars(symbols, sinceMs, timeframe) {
   const out = {};
   let token = '';
   for (let page = 0; page < 5; page++) {
-    const url = `https://data.alpaca.markets/v2/stocks/bars?symbols=${encodeURIComponent(symbols.join(','))}&timeframe=${tf}&start=${encodeURIComponent(start)}&limit=10000&feed=overnight${token ? '&page_token=' + encodeURIComponent(token) : ''}`;
+    const url = `https://data.alpaca.markets/v2/stocks/bars?symbols=${encodeURIComponent(symbols.join(','))}&timeframe=${tf}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(new Date(Date.now() - 16 * 60e3).toISOString())}&limit=10000&feed=overnight${token ? '&page_token=' + encodeURIComponent(token) : ''}`;
     const r = await fetch(url, { headers: { 'APCA-API-KEY-ID': c.id, 'APCA-API-SECRET-KEY': c.secret, Accept: 'application/json' }, cache: 'no-store' });
-    if (!r.ok) break;
+    if (!r.ok) { console.error('overnight bars', r.status, (await r.text().catch(() => '')).slice(0, 200)); break; }
     const j = await r.json();
     for (const [sym, bars] of Object.entries(j.bars || {})) {
       for (const b of bars || []) { const t = Date.parse(b.t); if (t && +b.c > 0) (out[sym] = out[sym] || []).push({ t, v: +b.c }); }

@@ -1,1 +1,1 @@
-- Stock charts (1D and 5D) now follow the price through pre-market, after-hours and overnight, instead of a straight line from 4 PM to 9:30 AM. Overnight prices need your free Alpaca keys (Settings, Overnight Prices). Suggested by ant.
+- Overnight prices now fill in on stock charts every night: the widget saves the overnight prices it checks (kept 8 days), and also asks Alpaca for overnight history in a way free accounts allow.
