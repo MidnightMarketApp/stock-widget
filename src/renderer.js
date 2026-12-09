@@ -501,15 +501,23 @@ async function portfolioSeries(range) {
   const long = PC_LONG[range];
   const step = long ? long[1] : 60e3;
   const charts = await Promise.all(syms.map(s => getChart(s, long ? long[0] : 'live', long ? long[2] : 50e3).catch(() => null)));
+  // overnight (8 PM to 4 AM): minute bars from Alpaca fill the minutes the app wasn't open, so the line has no jumps back to the 8 PM price
+  const night = !long ? await overnightBars(syms) : {};
   const lines = syms.map((sym, k) => {
-    const pts = ((charts[k] && charts[k].points) || []).map(p => ({ t: (step >= 864e5 ? Math.floor : Math.round)(p.t / step) * step, v: p.v }));
+    let pts = ((charts[k] && charts[k].points) || []).map(p => ({ t: (step >= 864e5 ? Math.floor : Math.round)(p.t / step) * step, v: p.v }));
+    if (night[sym] && night[sym].length) {
+      const nb = night[sym].map(p => ({ t: Math.floor(p.t / step) * step, v: p.v }));
+      const have = new Set(nb.map(p => p.t));
+      pts = pts.filter(p => !have.has(p.t)).concat(nb).sort((a, b) => a.t - b.t);
+    }
     const q = quotes[sym];
     return { sym, pts, i: 0, last: pts.length ? pts[0].v : (q && (q.prevClose ?? q.price)) };
   });
   const all = lines.flatMap(L => L.pts.map(p => p.t));
   if (!all.length) return null;
   const tFirst = Math.min(...all), tLast = Math.max(...all);
-  const valueAt = (t) => { let v = 0; for (const L of lines) { while (L.i < L.pts.length && L.pts[L.i].t <= t) { L.last = L.pts[L.i].v; L.i++; } v += held.at(L.sym, t) * (L.last || 0); } return v; };
+  let dataT = 0;   // newest price behind the value just worked out
+  const valueAt = (t) => { let v = 0; dataT = 0; for (const L of lines) { while (L.i < L.pts.length && L.pts[L.i].t <= t) { L.last = L.pts[L.i].v; L.lt = L.pts[L.i].t; L.i++; } if (L.lt > dataT) dataT = L.lt; v += held.at(L.sym, t) * (L.last || 0); } return v; };
   const now = Date.now(), liveV = livePortfolioValue();
 
   if (long) {
@@ -524,13 +532,16 @@ async function portfolioSeries(range) {
   const end = Math.floor(Math.max(range === '1h' ? now : tLast, tLast) / step) * step;
   const start = range === '1h' ? end - 59 * step : tFirst;
   const out = [];
-  for (let t = Math.min(start, tFirst); t <= end; t += step) { const v = valueAt(t); if (t >= start) out.push({ t, v }); }
+  for (let t = Math.min(start, tFirst); t <= end; t += step) { const v = valueAt(t); if (t >= start) out.push({ t, v, d: dataT }); }
   // live samples are more precise than minute bars: use them where we have them
-  const samp = pcSamples.filter(p => p.t >= start);
+  const samp = pcSamples.filter(p => p.t >= start - 30 * 60e3);
   if (samp.length) {
     const byMin = new Map(); for (const p of samp) byMin.set(Math.floor(p.t / step) * step, true);
-    const merged = out.filter(p => !byMin.has(p.t)).concat(samp).sort((a, b) => a.t - b.t);
-    out.length = 0; out.push(...merged);
+    const merged = out.filter(p => !byMin.has(p.t)).concat(samp.map(p => ({ ...p, s: 1 }))).sort((a, b) => a.t - b.t);
+    // a minute with no newer price than the last live sample keeps that sample's value (no drop back to an older price)
+    let lastS = null;
+    for (const p of merged) { if (p.s) lastS = p; else if (lastS && p.d <= lastS.t) p.v = lastS.v; }
+    out.length = 0; out.push(...merged.filter(p => p.t >= start));
   }
   if (liveV) out.push({ t: Math.max(now, out.length ? out[out.length - 1].t + 1 : now), v: liveV });
   return out;
@@ -602,6 +613,19 @@ document.querySelectorAll('#pcSeg button').forEach(b => b.onclick = async () => 
 $('pcPlot').addEventListener('pointerenter', () => { pcHover = true; });
 $('pcPlot').addEventListener('pointerleave', () => { pcHover = false; });
 
+let nightCache = { at: 0, key: '', data: {} };
+async function overnightBars(syms) {
+  if (!store.hasAlpaca || !api.overnightBars) return {};
+  const key = syms.join(',');
+  if (nightCache.key === key && Date.now() - nightCache.at < 60e3) return nightCache.data;
+  // since the latest 8 PM New York time
+  const ny = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' })), off = Date.now() - ny.getTime();
+  const eight = new Date(ny); eight.setHours(20, 0, 0, 0); if (eight > ny) eight.setDate(eight.getDate() - 1);
+  const since = eight.getTime() + off;
+  if (Date.now() - since > 8 * 3600e3 + 60 * 60e3) return {};   // overnight session (plus an hour after it) only
+  try { nightCache = { at: Date.now(), key, data: (await api.overnightBars(syms, since)) || {} }; } catch {}
+  return nightCache.data;
+}
 async function getChart(sym, range, maxAgeMs) {
   const k = sym + '|' + range, c = chartCache[k];
   if (c && Date.now() - c.at < maxAgeMs) return c.data;

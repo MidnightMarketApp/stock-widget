@@ -1,4 +1,2 @@
-- Compare your portfolio to the S&P 500 right on the chart (turn it off in Settings → Appearance)
-- Earnings badges on stocks reporting this week
-- Allocation by sector, plus a dividend tracker with upcoming payouts
-- Importing your Fidelity history now updates your share counts too
+- Midnight Market is now a real iPhone app with everything from the PC version, plus home and lock screen widgets. Free to install with a Mac and Xcode: get the "iphone-app" download on GitHub.
+- 1H chart: no more jumps overnight. Minutes the app wasn't open are filled in from your overnight prices.

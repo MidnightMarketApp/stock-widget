@@ -490,6 +490,27 @@ async function fetchOvernight(symbols) {
   return out;
 }
 ipcMain.handle('overnight:fetch', (_e, symbols) => fetchOvernight(symbols));
+// minute bars from the overnight session (8 PM to 4 AM New York time), so charts have no holes for the minutes the app wasn't open
+async function fetchOvernightBars(symbols, sinceMs) {
+  const c = alpacaCreds();
+  if (!c || !symbols.length) return {};
+  const start = new Date(Math.max(+sinceMs || 0, Date.now() - 864e5)).toISOString();
+  const out = {};
+  let token = '';
+  for (let page = 0; page < 5; page++) {
+    const url = `https://data.alpaca.markets/v2/stocks/bars?symbols=${encodeURIComponent(symbols.join(','))}&timeframe=1Min&start=${encodeURIComponent(start)}&limit=10000&feed=overnight${token ? '&page_token=' + encodeURIComponent(token) : ''}`;
+    const r = await fetch(url, { headers: { 'APCA-API-KEY-ID': c.id, 'APCA-API-SECRET-KEY': c.secret, Accept: 'application/json' }, cache: 'no-store' });
+    if (!r.ok) break;
+    const j = await r.json();
+    for (const [sym, bars] of Object.entries(j.bars || {})) {
+      for (const b of bars || []) { const t = Date.parse(b.t); if (t && +b.c > 0) (out[sym] = out[sym] || []).push({ t, v: +b.c }); }
+    }
+    if (!j.next_page_token) break;
+    token = j.next_page_token;
+  }
+  return out;
+}
+ipcMain.handle('overnight:bars', (_e, symbols, sinceMs) => fetchOvernightBars(symbols || [], sinceMs).catch(() => ({})));
 
 // ---------- encrypted secrets (Windows DPAPI via safeStorage) ----------
 function encSecret(v) {
