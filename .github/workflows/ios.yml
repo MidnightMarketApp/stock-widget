@@ -1,0 +1,35 @@
+name: iPhone app
+on:
+  push:
+    branches: [main]
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate the Xcode project
+        run: brew install xcodegen && cd ios && xcodegen generate
+      - name: Compile for the iPhone simulator (checks the code; no signing)
+        run: |
+          cd ios
+          set -o pipefail
+          xcodebuild -project MidnightMarket.xcodeproj -scheme MidnightMarket -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee /tmp/build.log | grep -E "error:|warning: .*deprecated|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" /tmp/build.log
+      - name: Show errors
+        if: failure()
+        run: grep -E "error:" -A3 /tmp/build.log | head -80 || true
+      - name: Publish the Xcode project download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -rf ios/build
+          zip -qr Midnight-Market-iPhone-Xcode.zip ios -x 'ios/build/*'
+          gh release delete iphone-app --yes --cleanup-tag || true
+          gh release create iphone-app Midnight-Market-iPhone-Xcode.zip --prerelease \
+            --title "Midnight Market for iPhone (Xcode project)" \
+            --notes "Unzip, open ios/MidnightMarket.xcodeproj in Xcode on a Mac, pick your Apple ID team, plug in your iPhone and press Run. See ios/README.md."

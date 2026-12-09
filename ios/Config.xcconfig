@@ -1,0 +1,3 @@
+// Change this to something unique to you (letters, numbers and dots only), e.g. com.nick.midnightmarket.
+// Free Apple accounts need an app ID nobody else has used.
+BUNDLE_ID = com.nickwilder.midnightmarket

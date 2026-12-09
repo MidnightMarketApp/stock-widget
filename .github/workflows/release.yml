@@ -91,6 +91,7 @@ jobs:
             --title "Midnight Market for Windows v$V" --notes-file /tmp/notes-windows.md --latest
           # remove every older release and its tag
           for t in $(gh release list --limit 100 --json tagName -q '.[].tagName'); do
+            case "$t" in iphone-app*) continue;; esac   # the iPhone app's Xcode download stays
             if [ "$t" != "windows-v$V" ] && [ "$t" != "mac-v$V" ]; then gh release delete "$t" --yes --cleanup-tag; fi
           done
 

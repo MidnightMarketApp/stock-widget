@@ -1,0 +1,61 @@
+name: MidnightMarket
+options:
+  bundleIdPrefix: com.midnightmarket
+  deploymentTarget:
+    iOS: "17.0"
+configFiles:
+  Debug: Config.xcconfig
+  Release: Config.xcconfig
+targets:
+  MidnightMarket:
+    type: application
+    platform: iOS
+    sources: [App, Shared, Assets.xcassets]
+    entitlements:
+      path: App/MidnightMarket.entitlements
+      properties:
+        com.apple.security.application-groups: ["group.$(BUNDLE_ID).shared"]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Midnight Market
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIUserInterfaceStyle: Dark
+        NSAppTransportSecurity: {}
+        APP_GROUP: "group.$(BUNDLE_ID).shared"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+    dependencies:
+      - target: MidnightWidget
+    scheme: {}
+  MidnightWidget:
+    type: app-extension
+    platform: iOS
+    sources: [Widget, Shared]
+    entitlements:
+      path: Widget/MidnightWidget.entitlements
+      properties:
+        com.apple.security.application-groups: ["group.$(BUNDLE_ID).shared"]
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Midnight Market
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        APP_GROUP: "group.$(BUNDLE_ID).shared"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID).widget
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
