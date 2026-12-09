@@ -1,5 +1,5 @@
 /* iPhone app tweaks on top of the desktop + mobile styles */
 html.ios-app, html.ios-app body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 html.ios-app input, html.ios-app textarea { -webkit-user-select: text; user-select: text; }
-/* keep everything clear of side cutouts: iPhone Duo's status bar + camera column, and the notch in landscape */
-html.ios-app .widget { left: env(safe-area-inset-left, 0px); right: env(safe-area-inset-right, 0px); }
+/* iPhone Duo: the status bar + camera sit in a column at the top right. Only the header steps around it; everything below uses the full width */
+html.ios-app .hdr { padding-right: max(18px, env(safe-area-inset-right, 0px)); }
