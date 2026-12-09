@@ -10,7 +10,14 @@ targets:
   MidnightMarket:
     type: application
     platform: iOS
-    sources: [App, Shared, Assets.xcassets]
+    sources:
+      - App
+      - Shared
+      - Assets.xcassets
+      - path: Web/index.html
+        buildPhase: resources
+      - path: Web/version.txt
+        buildPhase: resources
     entitlements:
       path: App/MidnightMarket.entitlements
       properties:
@@ -31,7 +38,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
-        MARKETING_VERSION: "1.0"
+        MARKETING_VERSION: "2.0"
         CURRENT_PROJECT_VERSION: "1"
     dependencies:
       - target: MidnightWidget

@@ -1,0 +1,3 @@
+/* iPhone app tweaks on top of the desktop + mobile styles */
+html.ios-app, html.ios-app body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+html.ios-app input, html.ios-app textarea { -webkit-user-select: text; user-select: text; }

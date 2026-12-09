@@ -1,22 +1,29 @@
 import SwiftUI
 import WidgetKit
+import UserNotifications
 
 @main
 struct MidnightMarketApp: App {
-    @StateObject private var model = PortfolioModel()
-    @Environment(\.scenePhase) private var phase
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
         WindowGroup {
-            PortfolioView()
-                .environmentObject(model)
+            // the same screens as the PC version (built from the desktop app's source)
+            WebHostView()
+                .ignoresSafeArea()
+                .background(Color.black)
                 .preferredColorScheme(.dark)
-                .tint(.brand)
-        }
-        .onChange(of: phase) { _, p in
-            if p == .active { model.startLive() } else { model.stopLive(); WidgetCenter.shared.reloadAllTimelines() }
         }
     }
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_ app: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+    // show price alerts even while the app is open
+    func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .sound] }
 }
 
 @MainActor
