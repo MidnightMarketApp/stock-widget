@@ -270,7 +270,8 @@ function parseFidelityActivity(text) {
   const iDate = col(/^run date$/), iAct = col(/^action$/), iSym = col(/^symbol$/), iQty = col(/^quantity$/),
         iPrice = col(/^price( \(\$\))?$/), iAcct = col(/^account( name)?$/), iNum = col(/^account number$/), iDesc = col(/description/), iAmt = col(/^amount( \(\$\))?$/);
   if (iQty < 0 || iSym < 0) throw new Error('No "Symbol" or "Quantity" column found.');
-  const out = [];
+  const out = [], divs = [];
+  out.divs = divs;
   for (const r of rows.slice(hi + 1)) {
     const m = String(r[iDate] || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
     if (!m) continue;                                                          // footer text
@@ -280,7 +281,12 @@ function parseFidelityActivity(text) {
     if (/money market|core position/i.test(act + ' ' + (iDesc >= 0 ? r[iDesc] : '')) || /^[A-Z]{3}XX$/.test(sym)) continue;   // cash sweep (SPAXX etc.)
     if (/split/i.test(act)) continue;                                          // chart prices are already split-adjusted
     let qty = num(r[iQty]);
-    if (!qty) continue;                                                        // dividends, fees, interest
+    if (/dividend received|interest earned|cap gain/i.test(act) && iAmt >= 0 && num(r[iAmt]) > 0) {   // cash dividends, for the dividend tracker
+      divs.push({ d: `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`, sym, amt: num(r[iAmt]),
+        acct: [iAcct >= 0 ? r[iAcct] : '', iNum >= 0 ? r[iNum] : ''].join(' ').trim(), num: iNum >= 0 ? String(r[iNum] || '').trim() : '' });
+      continue;
+    }
+    if (!qty) continue;                                                        // fees, interest
     if (/\bsold\b|\bsell\b|redemption/i.test(act)) qty = -Math.abs(qty);   // some exports list sells as positive
     else if (/\bbought\b|\bbuy\b|reinvest/i.test(act)) qty = Math.abs(qty);
     out.push({ d: `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`, sym, qty: +qty.toFixed(6), price: iPrice >= 0 ? num(r[iPrice]) : null,
@@ -302,9 +308,36 @@ function applyTrades(list, fallback) {
   const keep = (data.trades || []).filter(t => !(span[t.a] && t.d >= span[t.a].lo && t.d <= span[t.a].hi))
     .filter(t => !(nums[t.a] && !nums[t.a].has(t.n || '')));
   data.trades = [...keep, ...add].sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
+  // dividends from the same file (same replace-by-dates rule)
+  const dAdd = (list.divs || []).map(t => ({ d: t.d, sym: t.sym, amt: t.amt, n: t.num || '', a: bucket(t.acct) }));
+  data.dividends = [...(data.dividends || []).filter(t => !(span[t.a] && t.d >= span[t.a].lo && t.d <= span[t.a].hi)).filter(t => !(nums[t.a] && !nums[t.a].has(t.n || ''))), ...dAdd]
+    .sort((a, b) => a.d < b.d ? -1 : 1);
+  // buys and sells newer than your last positions update change your share counts (so the history file alone keeps you current)
+  const changed = [];
+  for (const a of Object.keys(span)) {
+    const asOf = (data.holdingsAsOf || {})[a];
+    if (!asOf) { (data.holdingsAsOf = data.holdingsAsOf || {})[a] = span[a].hi; continue; }   // first import: assume positions are current
+    const newer = add.filter(t => t.a === a && t.d > asOf);
+    if (!newer.length) continue;
+    const list2 = (data.accounts[a] || []).map(h => ({ ...h }));
+    for (const t of newer) {
+      let h = list2.find(x => x.symbol === t.sym);
+      if (!h) { h = { symbol: t.sym, shares: 0, cost: null }; list2.push(h); }
+      const before = +h.shares || 0, after = Math.max(0, +(before + t.qty).toFixed(6));
+      if (t.qty > 0 && h.cost != null && h.cost !== '' && after > 0 && !/reinvest/i.test(t.act || ''))   // re-average a cost you typed in
+        h.cost = +(((+h.cost) * before + (t.amt != null ? -t.amt : t.qty * (+t.price || 0))) / after).toFixed(4);
+      h.shares = after;
+      changed.push(`${t.qty > 0 ? '+' : ''}${t.qty} ${t.sym}`);
+    }
+    data.accounts[a] = list2.filter(h => h.shares > 0);
+    data.holdingsAsOf[a] = newer.reduce((m, t) => t.d > m ? t.d : m, asOf);
+  }
   save();
+  if (changed.length) { syncDiscord(false).catch(() => {}); if (bot) bot.syncOwner(); }
   const lo = add.reduce((m, t) => t.d < m ? t.d : m, add[0].d);
   const accts = Object.keys(span).map(a => a === 'roth' ? 'Roth IRA' : 'Individual').join(' and ');
+  if (changed.length) return `Updated your shares (${changed.slice(0, 4).join(', ')}${changed.length > 4 ? '…' : ''}) and imported ${add.length} buys and sells since`
+    + ` ${new Date(lo + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
   return `Imported ${add.length} buys and sells (${accts}) since ${new Date(lo + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
 }
 ipcMain.handle('import:activity', async (_e, fallback) => {
@@ -330,7 +363,7 @@ ipcMain.handle('import:activity', async (_e, fallback) => {
   const since = all.length ? new Date(all[0].d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
   return { summary: `Imported ${trades} buys and sells from ${files} file${files > 1 ? 's' : ''}. History now goes back to ${since}` + (bad.length ? ` (skipped ${bad.join(', ')})` : ''), store: publicData() };
 });
-ipcMain.handle('trades:clear', () => { data.trades = []; save(); return publicData(); });
+ipcMain.handle('trades:clear', () => { data.trades = []; data.dividends = []; data.holdingsAsOf = {}; save(); return publicData(); });
 
 ipcMain.handle('import:fidelity', async () => {
   const r = await dialog.showOpenDialog(win, {
@@ -390,6 +423,7 @@ function autoImportFile(full) {
     incoming[b] = mergeInto(incoming[b] || [], g.holdings);
   }
   data.accounts = { ...data.accounts, ...incoming };
+  data.holdingsAsOf = { ...(data.holdingsAsOf || {}) }; for (const b of Object.keys(incoming)) data.holdingsAsOf[b] = todayET();
   data.lastAutoImport = sig;
   save();
   const parts = Object.keys(incoming).map(b => `${incoming[b].length} ${b === 'roth' ? 'Roth IRA' : 'Individual'}`);
@@ -541,6 +575,64 @@ async function weeklyReturn() {
   return then > 0 ? +(now / then - 1).toFixed(5) : null;
 }
 
+// ---------- stock info from Nasdaq (sector, dividends) and the earnings calendar; cached ----------
+const todayET = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+async function nasdaq(p) {
+  const r = await require('electron').net.fetch('https://api.nasdaq.com' + p, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) MidnightMarket', Accept: 'application/json' } });
+  if (!r.ok) throw new Error('Nasdaq ' + r.status);
+  return r.json();
+}
+const mdY = (s) => { const m = String(s || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[1]}-${m[2]}` : null; };
+const infoCache = {};
+async function stockInfo(sym) {
+  const c = infoCache[sym] || (data.infoCache || {})[sym];
+  if (c && Date.now() - c.at < 12 * 3600e3) return c;
+  const out = { sym, at: Date.now(), sector: null, industry: null, fund: false, annualDiv: null, upcoming: [] };
+  for (const cls of ['stocks', 'etf', 'mutualfunds']) {
+    try {
+      const j = await nasdaq(`/api/quote/${encodeURIComponent(sym)}/summary?assetclass=${cls}`);
+      const sd = j && j.data && j.data.summaryData; if (!sd) continue;
+      out.fund = cls !== 'stocks';
+      out.sector = out.fund ? 'Funds & ETFs' : (sd.Sector && sd.Sector.value) || null;
+      out.industry = sd.Industry ? sd.Industry.value : null;
+      try {
+        const d = (await nasdaq(`/api/quote/${encodeURIComponent(sym)}/dividends?assetclass=${cls}`)).data || {};
+        const ad = parseFloat(String(d.annualizedDividend || '').replace(/[$,]/g, ''));
+        out.annualDiv = isFinite(ad) && ad > 0 ? ad : null;
+        const today = todayET();
+        out.upcoming = (((d.dividends || {}).rows) || []).map(r => ({ ex: mdY(r.exOrEffDate), pay: mdY(r.paymentDate), amt: parseFloat(String(r.amount || '').replace(/[$,]/g, '')) }))
+          .filter(r => r.ex && (r.ex >= today || (r.pay && r.pay >= today)) && isFinite(r.amt)).slice(0, 2);
+      } catch {}
+      break;
+    } catch {}
+  }
+  infoCache[sym] = out;
+  data.infoCache = { ...(data.infoCache || {}), [sym]: out };
+  return out;
+}
+ipcMain.handle('info:get', async (_e, syms) => {
+  const out = {};
+  for (const s of (syms || []).slice(0, 60)) { try { out[s] = await stockInfo(s); } catch {} }
+  save();
+  return out;
+});
+let earnCache = { at: 0, map: {} };
+ipcMain.handle('earnings:get', async () => {
+  if (Date.now() - earnCache.at < 6 * 3600e3) return earnCache.map;
+  const map = {}; const start = new Date(todayET() + 'T12:00:00Z');
+  for (let k = 0; k < 10; k++) {
+    const d = new Date(start); d.setUTCDate(d.getUTCDate() + k);
+    if (d.getUTCDay() === 0 || d.getUTCDay() === 6) continue;
+    const ds = d.toISOString().slice(0, 10);
+    try {
+      const rows = (((await nasdaq(`/api/calendar/earnings?date=${ds}`)).data || {}).rows) || [];
+      for (const r of rows) { const s = String(r.symbol || '').toUpperCase(); if (s && !map[s]) map[s] = { d: ds, time: /pre/i.test(r.time || '') ? 'before open' : /after/i.test(r.time || '') ? 'after close' : '' }; }
+    } catch {}
+  }
+  earnCache = { at: Date.now(), map };
+  return map;
+});
+
 // ---------- chart cards for the Discord bot: render HTML in a hidden window and capture it as a PNG ----------
 async function renderPng(html, w, h) {
   const { BrowserWindow: BW } = require('electron');
@@ -599,8 +691,13 @@ ipcMain.handle('store:set', (_e, patch) => {
   const { alpacaSecretEnc, alpacaSecretPlain, alpacaKeyId, hasAlpaca, botTokenEnc, xBearerEnc, discordLink, botState,
           botEnabled, botHasToken, botHasX, discordLinked, ...safe } = patch || {};  // secrets only via their own handlers
   const accountsChanged = safe.accounts && JSON.stringify(safe.accounts) !== JSON.stringify(data.accounts);
+  const prevAccounts = data.accounts || {};
   data = { ...data, ...safe };
-  if (accountsChanged) { syncDiscord(false).catch(() => {}); if (bot) bot.syncOwner(); }
+  if (accountsChanged) {
+    data.holdingsAsOf = { ...(data.holdingsAsOf || {}) };
+    for (const a of ACCOUNTS) if (JSON.stringify((safe.accounts || {})[a]) !== JSON.stringify(prevAccounts[a])) data.holdingsAsOf[a] = todayET();
+    syncDiscord(false).catch(() => {}); if (bot) bot.syncOwner();
+  }
   if ('discordShareReturns' in safe) syncDiscord(true).catch(() => {});
   applySettings();
   save();

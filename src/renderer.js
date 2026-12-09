@@ -297,11 +297,13 @@ function placeBracket(g, ax, bx, y, label, W) {
 }
 
 function rhChart(el, args) {
-  let { pts, base, color, height = 80, tEnd, regular, even, minSpan = 0, fmtT, onScrub, onRange } = args;
+  let { pts, base, color, height = 80, tEnd, regular, even, minSpan = 0, fmtT, onScrub, onRange, bench } = args;
   if (!args.noZoom) { const zm = zoomPts(el, pts, args, rhChart); if (zm) { pts = zm.pts; base = null; tEnd = null; minSpan *= Math.sqrt(zm.frac); } }
   const W = Math.max(200, el.clientWidth || 340), H = height, padT = 14, padB = 6, n = pts.length;
   const vals = pts.map(p => p.v);
-  let min = Math.min(...vals, base ?? Infinity), max = Math.max(...vals, base ?? -Infinity);
+  const bv = bench ? pts.map(p => bench.get(p.t)) : null;   // S&P 500 comparison, in the same units as the line
+  const bvals = bv ? bv.filter(v => v != null) : [];
+  let min = Math.min(...vals, ...bvals, base ?? Infinity), max = Math.max(...vals, ...bvals, base ?? -Infinity);
   // not too zoomed in: leave room around the line, and never squeeze tiny moves into the full height
   const want = Math.max((max - min) * 1.35, minSpan, Math.abs(max) * 0.0005);
   const mid = (max + min) / 2; min = mid - want / 2; max = mid + want / 2;
@@ -320,6 +322,7 @@ function rhChart(el, args) {
   el.innerHTML = `<svg class="rh-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
     <defs><clipPath id="${cid}"><rect class="rh-clip" x="0" y="0" width="${W}" height="${H}"/></clipPath></defs>
     ${base != null ? `<line x1="0" x2="${W}" y1="${Y(base).toFixed(1)}" y2="${Y(base).toFixed(1)}" stroke="rgba(255,255,255,.32)" stroke-width="1.2" stroke-dasharray="1 4" stroke-linecap="round"/>` : ''}
+    ${bv ? `<path d="${bv.map((v, i) => v == null ? '' : `${bv.slice(0, i).some(x => x != null) ? 'L' : 'M'}${xs[i].toFixed(1)} ${Y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="rgba(255,255,255,.38)" stroke-width="1.4" stroke-dasharray="3 3" stroke-linejoin="round"/>` : ''}
     <g class="rh-dim" opacity="0">${runs.map(r => `<path d="${r.d}" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}</g>
     <g clip-path="url(#${cid})">${runs.map(r => `<path d="${r.d}" fill="none" stroke="${color}" stroke-opacity="${r.ext ? .5 : 1}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}</g>
     <g class="rh-live"><circle cx="${lx}" cy="${ly}" r="4" fill="${color}" class="rh-pulse"/><circle cx="${lx}" cy="${ly}" r="3.5" fill="${color}"/></g>
@@ -547,6 +550,21 @@ async function renderPChart() {
     const first = (range === '1d' && prevCloseTotal()) || pts[0].v, last = pts[pts.length - 1].v;
     // with imported buys/sells in this range: Fidelity-style returns (deposits aren't gains), line drawn without the deposit jumps
     const A = flowAdjust('total', pts), adj = A.hasFlow;
+    // S&P 500 over the same period, scaled to start where your line starts
+    let bench = null, spAt = null;
+    if (store.showBench !== false) {
+      try {
+        const long = PC_LONG[range], spx = await getChart('SPY', long ? long[0] : 'live', long ? long[2] : 50e3);
+        const sp = ((spx && spx.points) || []).map(p => ({ t: (long && long[1] >= 864e5 ? Math.floor : Math.round)(p.t / (long ? long[1] : 60e3)) * (long ? long[1] : 60e3), v: p.v }));
+        if (sp.length > 1) {
+          let k = 0, last = null; const at = pts.map(p => { while (k < sp.length && sp[k].t <= p.t) { last = sp[k].v; k++; } return last; });
+          const i0 = at.findIndex(v => v != null), sp0 = i0 >= 0 ? at[i0] : null;
+          const line0 = (adj ? A.line : pts)[Math.max(0, i0)].v;
+          if (sp0) { bench = new Map(); spAt = new Map(); pts.forEach((p, i) => { if (at[i] != null) { bench.set((adj ? A.line : pts)[i].t, line0 * at[i] / sp0); spAt.set(p.t, at[i] / sp0 - 1); } }); }
+        }
+      } catch {}
+    }
+    const spTxt = (t) => { const v = spAt && (spAt.get(t) ?? [...spAt.values()].pop()); return v == null ? '' : ` <span class="muted pc-sp">· S&amp;P <span style="color:${v >= 0 ? RH_UP : RH_DOWN}">${fmtPct(v)}</span></span>`; };
     const idx = new Map(pts.map((p, i) => [p.t, i]));
     const at = (p) => idx.get(p.t) ?? pts.length - 1;
     const gainAt = (i) => adj ? [A.mkt[i], A.ret[i]] : [pts[i].v - first, first ? (pts[i].v - first) / first : 0];
@@ -556,7 +574,7 @@ async function renderPChart() {
       // with imported history: just the % return, like Fidelity's Returns chart (no $ next to it that could point the other way)
       if (adj) return `<span class="muted">Return</span> <span style="color:${pc >= 0 ? RH_UP : RH_DOWN}">${fmtPct(pc)}</span>`;
       return `<span class="muted">Total</span> <span style="color:${c >= 0 ? RH_UP : RH_DOWN}">${fmtSigned(c)} (${fmtPct(pc)})</span>`; };
-    const setLabel = (p) => { $('pcChg').innerHTML = p ? `<b class="pc-v">${fmtMoney(pts[at(p)].v)}</b> ` + label(at(p)) : label(pts.length - 1); };
+    const setLabel = (p) => { $('pcChg').innerHTML = (p ? `<b class="pc-v">${fmtMoney(pts[at(p)].v)}</b> ` + label(at(p)) : label(pts.length - 1)) + spTxt(p ? pts[at(p)].t : pts[pts.length - 1].t); };
     const setRange = (a, b) => { const i = at(a), j = at(b);
       const [c, pc] = adj ? A.between(i, j) : [pts[j].v - pts[i].v, pts[i].v ? (pts[j].v - pts[i].v) / pts[i].v : 0];
       $('pcChg').innerHTML = `<b class="pc-v">${fmtMoney(pts[i].v)} → ${fmtMoney(pts[j].v)}</b> ` + (adj
@@ -572,7 +590,7 @@ async function renderPChart() {
     const open = etToday(9, 30), close = etToday(16, 0), lastT = pts[pts.length - 1].t;
     const tEnd = range === '1d' && lastT >= pts[0].t ? (lastT < close ? close : etToday(20, 0)) : null;   // 1H already spans exactly 60 minutes
     const minSpan = first * ({ '1h': 0.003, '1d': 0.008, '1w': 0.02, '1m': 0.04, '3m': 0.06, '1y': 0.12, '5y': 0.25 })[range];
-    rhChart($('pcPlot'), { zoomKey: range, pts: adj ? A.line : pts, base: range === '1d' && !adj ? first : null, color, height: 80, fmtT, onScrub: setLabel, onRange: setRange, minSpan, even: !!PC_LONG[range],
+    rhChart($('pcPlot'), { zoomKey: range, bench, pts: adj ? A.line : pts, base: range === '1d' && !adj ? first : null, color, height: 80, fmtT, onScrub: setLabel, onRange: setRange, minSpan, even: !!PC_LONG[range],
       tEnd: tEnd && tEnd > lastT && tEnd - lastT < 18 * 3600e3 ? tEnd : null, regular: range === '1d' ? [open, close] : null });
   } catch (e) { $('pcChg').textContent = 'Chart unavailable'; }
   finally { pcBusy = false; }
@@ -646,6 +664,23 @@ function range52Bar(q) {
     <div class="r52-ends"><span>Low <b>${fmtMoney(r.lo)}</b></span><span class="r52-now">Now <b>${fmtMoney(q.price, q.currency)}</b></span><span>High <b>${fmtMoney(r.hi)}</b></span></div>
   </div>`;
 }
+// ---------- earnings badges and stock info (sector, dividends) from Nasdaq, refreshed every few hours ----------
+let earnMap = {}, infoMap = {}, extraAt = 0;
+async function loadExtras(force) {
+  if (!force && Date.now() - extraAt < 3 * 3600e3) return;
+  extraAt = Date.now();
+  try { if (api.earnings) earnMap = await api.earnings() || {}; } catch {}
+  try { const syms = allHoldings().map(h => h.symbol); if (api.stockInfo && syms.length) infoMap = { ...infoMap, ...(await api.stockInfo([...new Set(syms)]) || {}) }; } catch {}
+  render();
+}
+function earnBadge(sym) {
+  const e = earnMap[sym]; if (!e) return '';
+  const days = Math.round((Date.parse(e.d + 'T12:00:00Z') - Date.parse(etDate() + 'T12:00:00Z')) / 864e5);
+  if (days < 0 || days > 7) return '';
+  const when = days === 0 ? 'Today' : days === 1 ? 'Tmrw' : new Date(e.d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+  const t = e.time === 'before open' ? ' AM' : e.time === 'after close' ? ' PM' : '';
+  return ` <span class="earn" title="Earnings ${esc(new Date(e.d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' }))}${e.time ? ', ' + e.time : ''}">📅 ${when}${t}</span>`;
+}
 function holdingRow(h, s, acctTotal) {
   if (!s) {
     const err = errors[h.symbol];
@@ -659,7 +694,7 @@ function holdingRow(h, s, acctTotal) {
   const valLine = showValues()
     ? `<div class="pos-val"><b>${fmtMoney(s.value)}</b> · ${+s.shares.toFixed(4)} sh${share != null ? ` · ${share.toFixed(1)}%` : ''}</div>` : '';
   return `<div class="row tap" data-sym="${esc(h.symbol)}">
-    <div class="left"><div class="sym">${esc(h.symbol)}${bell(h.symbol)}</div><div class="sub">${esc(q.name)}</div>${valLine}${range52Line(q)}</div>
+    <div class="left"><div class="sym">${esc(h.symbol)}${bell(h.symbol)}${earnBadge(h.symbol)}</div><div class="sub">${esc(q.name)}</div>${valLine}${range52Line(q)}</div>
     ${sparkSvg(q)}
     <div class="right">
       <div class="price" data-k="p:${esc(h.symbol)}">${fmtMoney(q.price, q.currency)}</div>
@@ -678,7 +713,7 @@ function watchRow(sym) {
   const prev = q.prevClose ?? q.price, chg = q.price - prev, pct = prev ? chg / prev : 0;
   const text = store.displayMode === 1 ? fmtSigned(chg) : fmtPct(pct);
   return `<div class="row tap" data-sym="${esc(sym)}">
-    <div class="left"><div class="sym">${esc(sym)}${bell(sym)}</div><div class="sub">${esc(q.name)}</div>${range52Line(q)}</div>
+    <div class="left"><div class="sym">${esc(sym)}${bell(sym)}${earnBadge(sym)}</div><div class="sub">${esc(q.name)}</div>${range52Line(q)}</div>
     ${sparkSvg(q)}
     <div class="right">
       <div class="price" data-k="p:${esc(sym)}">${fmtMoney(q.price, q.currency)}</div>
@@ -788,10 +823,18 @@ function render() {
 
 // ---------- allocation donut ----------
 function renderAlloc(list, ta) {
-  const parts = list.map(h => ({ sym: h.symbol, s: positionStats(h) })).filter(p => p.s && p.s.value > 0)
+  let parts = list.map(h => ({ sym: h.symbol, s: positionStats(h) })).filter(p => p.s && p.s.value > 0)
     .sort((a, b) => b.s.value - a.s.value);
   if (!parts.length || !ta.value) { $('alloc').innerHTML = '<div class="chart-empty">Waiting for prices…</div>'; return; }
-  let slices = parts.slice(0, 9).map((p, i) => ({ label: p.sym, value: p.s.value, day: p.s.dayGain, color: PALETTE[i] }));
+  const bySector = store.allocBy === 'sector';
+  if (bySector) {   // group positions by sector (funds and ETFs together)
+    const g = new Map();
+    const SHORT = { 'Technology': 'Tech', 'Consumer Discretionary': 'Consumer', 'Consumer Staples': 'Staples', 'Health Care': 'Health', 'Telecommunications': 'Telecom',
+      'Basic Materials': 'Materials', 'Real Estate': 'Real Estate', 'Funds & ETFs': 'Funds', 'Industrials': 'Industrial', 'Utilities': 'Utilities', 'Energy': 'Energy', 'Finance': 'Finance' };
+    for (const p of parts) { const raw = (infoMap[p.sym] && infoMap[p.sym].sector) || 'Loading…', k = SHORT[raw] || raw.split(' ')[0]; const c = g.get(k) || { sym: k, s: { value: 0, dayGain: 0 }, members: [] }; c.s.value += p.s.value; c.s.dayGain += p.s.dayGain; c.members.push(p.sym); g.set(k, c); }
+    parts = [...g.values()].sort((a, b) => b.s.value - a.s.value);
+  }
+  let slices = parts.slice(0, 9).map((p, i) => ({ label: p.sym, value: p.s.value, day: p.s.dayGain, color: PALETTE[i], members: p.members }));
   if (parts.length > 9) {
     const rest = parts.slice(9);
     slices.push({ label: 'Other', value: rest.reduce((a, p) => a + p.s.value, 0), day: rest.reduce((a, p) => a + p.s.dayGain, 0), color: PALETTE[9] });
@@ -813,14 +856,43 @@ function renderAlloc(list, ta) {
         <text x="70" y="82" text-anchor="middle" class="donut-l">${esc(ACCT_LABEL[store.activeAccount])}</text>
       </svg>
       <div class="legend">${slices.map(s => `
-        <div class="lg-row tap" data-sym="${s.label === 'Other' ? '' : esc(s.label)}">
+        <div class="lg-row ${bySector ? '' : 'tap'}" data-sym="${s.label === 'Other' || bySector ? '' : esc(s.label)}" title="${bySector && s.members ? esc(s.members.join(', ')) : ''}">
           <i style="background:${s.color}"></i><span class="lg-sym">${esc(s.label)}</span>
           <span class="lg-pct">${(s.value / ta.value * 100).toFixed(1)}%</span>
           <span class="lg-val">${fmtMoney(s.value).replace(/\.\d\d$/, '')}</span>
         </div>`).join('')}
       </div>
     </div>
-    <p class="alloc-note">${top.value / ta.value > 0.3 ? `⚠ ${esc(top.label)} is ${(top.value / ta.value * 100).toFixed(0)}% of this account.` : `Largest position: ${esc(top.label)} at ${(top.value / ta.value * 100).toFixed(0)}%.`}</p>`;
+    <p class="alloc-note">${top.value / ta.value > (bySector ? 0.5 : 0.3) ? `⚠ ${esc(top.label)} is ${(top.value / ta.value * 100).toFixed(0)}% of this account.` : `Largest ${bySector ? 'sector' : 'position'}: ${esc(top.label)} at ${(top.value / ta.value * 100).toFixed(0)}%.`}</p>
+    ${dividendCard(list)}`;
+  $('alloc').insertAdjacentHTML('afterbegin', `<div class="seg sm alloc-by"><button data-by="stock" class="${bySector ? '' : 'on'}">By stock</button><button data-by="sector" class="${bySector ? 'on' : ''}">By sector</button></div>`);
+  $('alloc').querySelectorAll('.alloc-by button').forEach(b => b.onclick = async () => { store = await api.setStore({ allocBy: b.dataset.by }); render(); });
+}
+// dividends: received (from imported Fidelity history), estimated yearly income and upcoming payouts
+function dividendCard(list) {
+  const acct = store.activeAccount, yr = etDate().slice(0, 4), yearAgo = etDate(new Date(Date.now() - 365 * 864e5));
+  const recv = (store.dividends || []).filter(d => d.a === acct);
+  const ytd = recv.filter(d => d.d.startsWith(yr)).reduce((a, d) => a + d.amt, 0);
+  const ttm = recv.filter(d => d.d >= yearAgo).reduce((a, d) => a + d.amt, 0);
+  let income = 0, payers = 0; const up = [];
+  for (const h of list) {
+    const inf = infoMap[h.symbol], sh = +h.shares || 0; if (!inf || !sh) continue;
+    if (inf.annualDiv) { income += inf.annualDiv * sh; payers++; }
+    for (const u of inf.upcoming || []) up.push({ sym: h.symbol, ...u, est: u.amt * sh });
+  }
+  up.sort((a, b) => (a.pay || a.ex) < (b.pay || b.ex) ? -1 : 1);
+  const d = (x) => x ? new Date(x + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : '';
+  if (!recv.length && !payers && !up.length) return '';
+  return `<div class="div-card">
+    <div class="div-h">💵 Dividends</div>
+    <div class="div-stats">
+      <div><span class="k">This year</span><b>${recv.length ? fmtMoney(ytd) : '—'}</b></div>
+      <div><span class="k">Last 12 months</span><b>${recv.length ? fmtMoney(ttm) : '—'}</b></div>
+      <div><span class="k">Est. per year</span><b>${payers ? fmtMoney(income) : '—'}</b></div>
+    </div>
+    ${up.length ? `<div class="div-up">${up.slice(0, 4).map(u => `<div class="div-row"><span class="lg-sym">${esc(u.sym)}</span><span class="k">ex ${d(u.ex)}${u.pay ? ' · paid ' + d(u.pay) : ''}</span><b>~${fmtMoney(u.est)}</b></div>`).join('')}</div>` : ''}
+    ${!recv.length ? '<p class="alloc-note">Import your Fidelity history to see dividends you\'ve received.</p>' : ''}
+  </div>`;
 }
 
 // ---------- overnight moves view (moon button) ----------
@@ -1263,6 +1335,7 @@ $('dWatch').onclick = async () => {
 
 // ---------- polling ----------
 async function refresh() {
+  loadExtras().catch(() => {});
   clearTimeout(timer);
   if (fetching) return;
   fetching = true;
@@ -1439,6 +1512,7 @@ async function openEditor(tab, page) {
   $('setValues').checked = showValues();
   $('set52').checked = show52();
   $('setPChart').checked = showPChart();
+  $('setBench').checked = store.showBench !== false;
   $('setSpark').checked = showSpark();
   $('setExt').checked = showExt();
   if (api.version) api.version().then(v => { const t = /^v/.test(String(v)) ? v : 'v' + v; $('appVer').textContent = t; $('suVer').textContent = 'You have ' + t + ' · updates install by themselves'; }).catch(() => {});
@@ -1519,6 +1593,7 @@ async function closeEditor() {
     showValues: $('setValues').checked,
     show52: $('set52').checked,
     showPChart: $('setPChart').checked,
+    showBench: $('setBench').checked,
     showSpark: $('setSpark').checked,
     showExt: $('setExt').checked
   });

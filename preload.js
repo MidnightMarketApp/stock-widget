@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('widget', {
   importFidelity: () => ipcRenderer.invoke('import:fidelity'),
   importActivity: (acct) => ipcRenderer.invoke('import:activity', acct),
   clearTrades: () => ipcRenderer.invoke('trades:clear'),
+  stockInfo: (syms) => ipcRenderer.invoke('info:get', syms),
+  earnings: () => ipcRenderer.invoke('earnings:get'),
   fetchChart: (symbol, range) => ipcRenderer.invoke('chart:fetch', symbol, range),
   setAlpaca: (id, secret) => ipcRenderer.invoke('alpaca:set', { id, secret }),
   fetchOvernight: (symbols) => ipcRenderer.invoke('overnight:fetch', symbols),

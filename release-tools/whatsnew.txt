@@ -1,3 +1,4 @@
-- Discord upgrade: clickable #stock-tools with chart cards, price alerts, weekly picks and news (no typing needed)
-- Live market stats, an 8:30 AM briefing, weekly earnings and chart cards on big moves
-- Opt-in weekly leaderboard: turn on Share my weekly % in the widget's Discord settings (only the % is shared)
+- Compare your portfolio to the S&P 500 right on the chart (turn it off in Settings → Appearance)
+- Earnings badges on stocks reporting this week
+- Allocation by sector, plus a dividend tracker with upcoming payouts
+- Importing your Fidelity history now updates your share counts too
