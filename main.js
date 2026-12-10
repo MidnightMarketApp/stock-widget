@@ -168,7 +168,7 @@ ipcMain.handle('quotes:fetch', async (_e, symbols) => {
 });
 
 // ---------- charts for the detail / history views ----------
-const CHART_RANGES = { live: '1m', week: '5m', pm1: '60m', pm3: '60m', py1: '1d', py5: '1d', '1d': '5m', '5d': '15m', '1mo': '1d', '3mo': '1d', '6mo': '1d', '1y': '1d', '5y': '1wk' };
+const CHART_RANGES = { live: '1m', week: '5m', pm1: '60m', pm3: '60m', py1: '1d', py5: '1d', '1d': '5m', '5d': '15m', '1mo': '1d', '3mo': '1d', '6mo': '1d', '1y': '1d', '5y': '1wk', ytd: '1d' };
 async function fetchChart(symbol, range) {
   const interval = CHART_RANGES[range];
   if (!interval) throw new Error('bad range');

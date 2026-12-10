@@ -9,7 +9,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 const money = (v) => v == null || !isFinite(v) ? '—' : '$' + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const signed = (v) => (v >= 0 ? '+' : '−') + money(v);
 const pctS = (v) => v == null || !isFinite(v) ? '—' : (v >= 0 ? '+' : '−') + Math.abs(v * 100).toFixed(2) + '%';
-const RANGES = { '1D': ['1d', 'today'], '1W': ['5d', 'past week'], '1M': ['1mo', 'past month'], '3M': ['3mo', 'past 3 months'], '6M': ['6mo', 'past 6 months'], '1Y': ['1y', 'past year'], '5Y': ['5y', 'past 5 years'] };
+const RANGES = { '1D': ['1d', 'today'], '1W': ['5d', 'past week'], '1M': ['1mo', 'past month'], '3M': ['3mo', 'past 3 months'], '6M': ['6mo', 'past 6 months'], 'YTD': ['ytd', 'this year'], '1Y': ['1y', 'past year'], '5Y': ['5y', 'past 5 years'] };
 
 // ---------- chart card (HTML → PNG through a hidden window on the PC) ----------
 function chartCardHtml({ sym, name, price, chg, pct, label, pts, low52, high52, sub }) {
@@ -184,7 +184,7 @@ function createExtras(ctx) {
   async function onInteraction(i, uid) {
     const id = i.data.custom_id || '';
     if (i.type === 3) {
-      if (id === 'mm:chart') return modal(i, 'mm:f:chart', 'Chart a stock', [['sym', 'Ticker', 'NVDA', true, 10], ['range', 'Range: 1D, 1W, 1M, 3M, 6M, 1Y or 5Y', '1M', false, 3]]);
+      if (id === 'mm:chart') return modal(i, 'mm:f:chart', 'Chart a stock', [['sym', 'Ticker', 'NVDA', true, 10], ['range', 'Range: 1D, 1W, 1M, 3M, 6M, YTD, 1Y or 5Y', '1M', false, 3]]);
       if (id === 'mm:alert') return modal(i, 'mm:f:alert', 'Price alert', [['sym', 'Ticker', 'NVDA', true, 10], ['price', 'Alert me when it reaches this price', '150', true, 12]]);
       if (id === 'mm:news') return modal(i, 'mm:f:news', 'Latest news', [['sym', 'Ticker', 'NVDA', true, 10]]);
       if (id === 'mm:pick') {

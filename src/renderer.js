@@ -383,12 +383,12 @@ function rhChart(el, args) {
 
 // ---------- live portfolio chart (both accounts) under the view bar ----------
 const showPChart = () => store.showPChart !== false;
-const PC_RANGES = ['1h', '1d', '1w', '1m', '3m', '1y', '5y'];
+const PC_RANGES = ['1h', '1d', '1w', '1m', '3m', 'ytd', '1y', '5y'];
 const pcRange = () => PC_RANGES.includes(store.pcRange) ? store.pcRange : '1d';
 let pcHover = false, pcBusy = false, pcSeqKey = '';
-const PC_LBL = { '1h': 'past hour', '1d': 'today', '1w': 'past week', '1m': 'past month', '3m': 'past 3 months', '1y': 'past year', '5y': 'past 5 years' };
+const PC_LBL = { '1h': 'past hour', '1d': 'today', '1w': 'past week', '1m': 'past month', '3m': 'past 3 months', ytd: 'this year', '1y': 'past year', '5y': 'past 5 years' };
 // longer ranges: [chart range, bucket size, cache time]
-const PC_LONG = { '1w': ['week', 5 * 60e3, 5 * 60e3], '1m': ['pm1', 3600e3, 15 * 60e3], '3m': ['pm3', 3600e3, 15 * 60e3], '1y': ['py1', 864e5, 60 * 60e3], '5y': ['py5', 864e5, 60 * 60e3] };
+const PC_LONG = { '1w': ['week', 5 * 60e3, 5 * 60e3], '1m': ['pm1', 3600e3, 15 * 60e3], '3m': ['pm3', 3600e3, 15 * 60e3], '1y': ['py1', 864e5, 60 * 60e3], ytd: ['py1', 864e5, 60 * 60e3], '5y': ['py5', 864e5, 60 * 60e3] };
 // yesterday's close for both accounts together (so 1D matches the Today number at the top)
 function prevCloseTotal() {
   let v = 0;
@@ -491,7 +491,10 @@ function flowAdjust(scope, pts) {
   return { mkt, ret, line, hasFlow, between };
 }
 
-const SPAN_MS = { '1h': 864e5, '1d': 864e5, '1w': 7 * 864e5, '1m': 31 * 864e5, '3m': 92 * 864e5, '1y': 366 * 864e5, '5y': 1830 * 864e5 };
+const SPAN_MS = { '1h': 864e5, '1d': 864e5, '1w': 7 * 864e5, '1m': 31 * 864e5, '3m': 92 * 864e5, '1y': 366 * 864e5, '5y': 1830 * 864e5,
+  get ytd() { return Date.now() - ytdStart() + 864e5; } };
+// midnight Jan 1 (New York time) of this year
+function ytdStart() { return Date.parse(new Date().toLocaleString('en-US', { timeZone: 'America/New_York', year: 'numeric' }) + '-01-01T00:00:00-05:00'); }
 
 async function portfolioSeries(range) {
   const cur = {};
@@ -523,6 +526,7 @@ async function portfolioSeries(range) {
   if (long) {
     // every bar any stock traded (5-minute, hourly or daily), overnight/weekend gaps removed (drawn evenly like Robinhood)
     let out = [...new Set(all)].sort((a, b) => a - b).map(t => ({ t, v: valueAt(t) }));
+    if (range === 'ytd') { const y0 = ytdStart(), k = out.findIndex(p => p.t >= y0); if (k > 0) out = out.slice(k - 1); }   // from last year's final close
     const firstHeld = out.findIndex(p => p.v > 0);   // before your first buy there's nothing to chart
     if (firstHeld > 0) out = out.slice(Math.max(0, firstHeld - 1));
     if (liveV) out.push({ t: Math.max(now, tLast + 1), v: liveV });
@@ -596,11 +600,11 @@ async function renderPChart() {
     $('pchart').style.setProperty('--rh', color);
     const fmtT = (t) => new Date(t).toLocaleString('en-US', range === '1w' ? { weekday: 'short', hour: 'numeric', minute: '2-digit' }
       : range === '1m' || range === '3m' ? { month: 'short', day: 'numeric', hour: 'numeric' }
-      : range === '1y' || range === '5y' ? { month: 'short', day: 'numeric', year: 'numeric' } : { hour: 'numeric', minute: '2-digit' });
+      : range === '1y' || range === '5y' || range === 'ytd' ? { month: 'short', day: 'numeric', year: 'numeric' } : { hour: 'numeric', minute: '2-digit' });
     // 1D spans the whole trading day like Robinhood (line stops partway until the close); extended hours drawn fainter
     const open = etToday(9, 30), close = etToday(16, 0), lastT = pts[pts.length - 1].t;
     const tEnd = range === '1d' && lastT >= pts[0].t ? (lastT < close ? close : etToday(20, 0)) : null;   // 1H already spans exactly 60 minutes
-    const minSpan = first * ({ '1h': 0.003, '1d': 0.008, '1w': 0.02, '1m': 0.04, '3m': 0.06, '1y': 0.12, '5y': 0.25 })[range];
+    const minSpan = first * ({ '1h': 0.003, '1d': 0.008, '1w': 0.02, '1m': 0.04, '3m': 0.06, ytd: 0.1, '1y': 0.12, '5y': 0.25 })[range];
     rhChart($('pcPlot'), { zoomKey: range, bench, pts: adj ? A.line : pts, base: range === '1d' && !adj ? first : null, color, height: 80, fmtT, onScrub: setLabel, onRange: setRange, minSpan, even: !!PC_LONG[range],
       tEnd: tEnd && tEnd > lastT && tEnd - lastT < 18 * 3600e3 ? tEnd : null, regular: range === '1d' ? [open, close] : null });
   } catch (e) { $('pcChg').textContent = 'Chart unavailable'; }
@@ -1033,7 +1037,7 @@ async function estimateHistory(range, scope) {
   const shares = {};
   for (const h of sets) shares[h.symbol] = (shares[h.symbol] || 0) + (+h.shares || 0);
   const held = sharesOverTime(scope, shares);
-  const syms = held.syms(Date.now() - ({ '1mo': 31, '3mo': 92, '1y': 366, '5y': 1830 }[range] || 366) * 864e5);
+  const syms = held.syms(Date.now() - ({ '1mo': 31, '3mo': 92, '1y': 366, '5y': 1830, ytd: (Date.now() - ytdStart()) / 864e5 + 1 }[range] || 366) * 864e5);
   const fetchRange = range === '5y' ? '5y' : '1y';
   const charts = await Promise.all(syms.map(s => getChart(s, fetchRange, 30 * 60 * 1000).catch(() => null)));
   const byDate = new Map();   // date -> {sym: close}
@@ -1077,8 +1081,10 @@ async function renderHist(force) {
     const liveVal = scope === 'total' ? totals(allHoldings()).value : totals(store.accounts[scope] || []).value;
     if (liveVal) merged.set(etDate(), liveVal);
     const days = { '1mo': 31, '3mo': 92, '1y': 366, '5y': 1830 }[range];
-    const cutoff = etDate(new Date(Date.now() - days * 864e5));
-    const pts = [...merged].filter(([d]) => d >= cutoff).sort((a, b) => a[0] < b[0] ? -1 : 1)
+    const sorted = [...merged].sort((a, b) => a[0] < b[0] ? -1 : 1);
+    let cutoff = etDate(new Date(Date.now() - (days || 0) * 864e5));
+    if (range === 'ytd') { const y0 = etDate().slice(0, 4) + '-01-01', prior = sorted.filter(([d]) => d < y0).pop(); cutoff = prior ? prior[0] : y0; }   // from last year's final close
+    const pts = sorted.filter(([d]) => d >= cutoff)
       .map(([d, v]) => ({ t: Date.parse(d + 'T16:00:00-05:00'), v }));
     const firstRec = rec.length ? rec[0].d : null;
     const HA = pts.length > 1 ? flowAdjust(scope, pts) : null;
@@ -1088,9 +1094,9 @@ async function renderHist(force) {
     el.innerHTML = `
       <div class="hist-top">
         <div class="seg sm" id="hScope"><button data-s="total">Total</button><button data-s="acct">${esc(ACCT_LABEL[store.activeAccount] || 'Account')}</button></div>
-        <div class="rseg sm" id="hRange"><button data-r="1mo">1M</button><button data-r="3mo">3M</button><button data-r="1y">1Y</button><button data-r="5y">5Y</button></div>
+        <div class="rseg sm" id="hRange"><button data-r="1mo">1M</button><button data-r="3mo">3M</button><button data-r="ytd">YTD</button><button data-r="1y">1Y</button><button data-r="5y">5Y</button></div>
       </div>
-      <div class="hist-chg">${esc(scopeName)}: ${tradesFor(scope).length ? `return <b class="${cls(chgPct)}">${fmtPct(chgPct)}</b>` : `<b class="${cls(chg)}">${fmtSigned(chg)} (${fmtPct(chgPct)})</b>`} over ${{ '1mo': '1 month', '3mo': '3 months', '1y': '1 year', '5y': '5 years' }[range]}</div>
+      <div class="hist-chg">${esc(scopeName)}: ${tradesFor(scope).length ? `return <b class="${cls(chgPct)}">${fmtPct(chgPct)}</b>` : `<b class="${cls(chg)}">${fmtSigned(chg)} (${fmtPct(chgPct)})</b>`} ${{ '1mo': 'over 1 month', '3mo': 'over 3 months', ytd: 'this year', '1y': 'over 1 year', '5y': 'over 5 years' }[range]}</div>
       <div class="hist-chart d-chart"></div>
       <p class="alloc-note">${firstRec ? `Recorded daily since ${new Date(firstRec + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}. ` : ''}${tradesFor(scope).length ? `Uses your imported Fidelity buys and sells (${tradesFor(scope).length}). Return is time-weighted like Fidelity's rate of return.` : (!firstRec || firstRec > cutoff ? 'Earlier values are estimated from your current shares. Import your Fidelity history in Settings → Holdings for exact values.' : '')}</p>`;
     el.querySelectorAll('#hScope button').forEach(b => {
@@ -1353,7 +1359,7 @@ async function loadDetailChart() {
     if (overlay !== 'detail' || sym !== detailSym || range !== detailRange) return;
     const q = quotes[sym];
     if (range === '1d' && q && q.price != null && pts.length && pts[pts.length - 1].v !== q.price) pts.push({ t: Date.now(), v: q.price });
-    const base = range === '1d' ? (data.prevClose ?? q?.prevClose) : null;
+    const base = range === '1d' ? (data.prevClose ?? q?.prevClose) : range === 'ytd' ? (data.prevClose ?? null) : null;   // YTD: from last year's final close
     const first = base ?? (pts[0] && pts[0].v);
     const up = pts.length ? pts[pts.length - 1].v >= first : true;
     // one cost line per account (Roth and Individual keep their own cost)
@@ -1372,8 +1378,8 @@ async function loadDetailChart() {
     // range change in %
     detailRngHtml = '';
     if (!intraday && pts.length > 1) {
-      const c = pts[pts.length - 1].v - pts[0].v;
-      detailRngHtml = ` <span class="rng-chg ${cls(c)}">${fmtPct(c / pts[0].v)} past ${$('dRanges').querySelector('.on').textContent}</span>`;
+      const from = range === 'ytd' && base ? base : pts[0].v, c = pts[pts.length - 1].v - from;
+      detailRngHtml = ` <span class="rng-chg ${cls(c)}">${fmtPct(c / from)} ${range === 'ytd' ? 'this year' : 'past ' + $('dRanges').querySelector('.on').textContent}</span>`;
     }
     updateDetail();
   } catch (e) {
