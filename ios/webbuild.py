@@ -13,7 +13,7 @@ main = rd('main.js').split('\n')
 # top-level statements of main.js the phone needs, in order (each is copied verbatim)
 STARTS = [
     "const UA", "const ACCOUNTS", "const DEFAULTS",
-    "function period", "function sessionNow", "async function fetchQuote", "ipcMain.handle('quotes:fetch'",
+    "function period", "function sessionNow", "const recentBars", "async function fetchQuote", "ipcMain.handle('quotes:fetch'",
     "const CHART_RANGES", "async function fetchChart", "ipcMain.handle('chart:fetch'",
     "function parseCsv", "const num", "function parseFidelityPositions", "const isActivityCsv", "function parseFidelityActivity",
     "function applyTrades", "ipcMain.handle('import:activity'", "ipcMain.handle('trades:clear'", "ipcMain.handle('import:fidelity'",
@@ -43,7 +43,9 @@ logic = '\n\n'.join(statement(s) for s in STARTS)
 host = rd('ios/Web/host.template.js').replace('/*__MAIN__*/', logic).replace('__VERSION__', version)
 html = rd('src/index.html')
 css = rd('src/styles.css') + '\n' + rd('mobile/mobile.css') + '\n' + rd('ios/Web/ios.css')
-renderer = rd('src/renderer.js')
+renderer = '\n'.join(rd('src/' + n + '.js') for n in ('metrics', 'insights', 'renderer'))
+for n in ('metrics', 'insights'):
+    html = html.replace(f'<script src="{n}.js"></script>', '')
 for name, s in (('styles', css), ('host', host), ('renderer', renderer)):
     assert '</script' not in s.lower() and '</style' not in s.lower(), name
 
