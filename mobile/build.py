@@ -10,7 +10,9 @@ rd = lambda p: open(os.path.join(ROOT, p), encoding='utf-8').read()
 html = rd('src/index.html')
 css = rd('src/styles.css') + '\n' + rd('mobile/mobile.css')
 shim = rd('mobile/shim.js')
-renderer = rd('src/renderer.js')
+renderer = '\n'.join(rd('src/' + n + '.js') for n in ('metrics', 'insights', 'renderer'))
+for n in ('metrics', 'insights'):
+    html = html.replace(f'<script src="{n}.js"></script>', '')
 for name, s in (('styles', css), ('shim', shim), ('renderer', renderer)):
     assert '</script' not in s.lower() and '</style' not in s.lower(), name
 

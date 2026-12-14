@@ -21,7 +21,7 @@ const ACCT_LABEL = { individual: 'Individual', roth: 'Roth IRA' };
 const DEFAULTS = {
   accounts: { individual: [], roth: [] },
   activeAccount: 'individual',
-  refreshSeconds: 5,
+  refreshSeconds: 2,
   displayMode: 0,
   theme: 'oled',
   watchlist: [],
@@ -104,7 +104,7 @@ async function fetchQuote(symbol) {
         symbol: symbol.toUpperCase(),
         name: m.shortName || m.longName || symbol.toUpperCase(),
         price, prevClose, extPrice, extSession, extTime,
-        currency: m.currency || 'USD',
+        currency: m.currency || 'USD', instrumentType:m.instrumentType,
         spark: spark.length >= 2 ? spark : cl.filter(v => v != null),
         session, marketOpen: session === 'open',
         time: m.regularMarketTime ? m.regularMarketTime * 1000 : Date.now(),
@@ -147,7 +147,7 @@ async function fetchChart(symbol, range) {
       const points = [];
       for (let i = 0; i < ts.length; i++) if (cl[i] != null) points.push({ t: ts[i] * 1000, v: cl[i] });
       const meta = res.meta || {};
-      return { points, prevClose: meta.chartPreviousClose != null ? meta.chartPreviousClose : (meta.previousClose != null ? meta.previousClose : null) };
+      return { points, currency:meta.currency || null, instrumentType:meta.instrumentType, prevClose: meta.chartPreviousClose != null ? meta.chartPreviousClose : (meta.previousClose != null ? meta.previousClose : null) };
     } catch (e) { lastErr = e; }
   }
   throw lastErr || new Error('Failed');

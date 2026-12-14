@@ -1,1 +1,5 @@
-- Tap any stock to see its P/E, forward P/E, PEG ratio and market cap under the chart, plus the average analyst price target from Zacks with the upside or downside, the number of analysts and their low and high targets.
+- Resize the widget to see the new skyline, ticker icons and a wider holdings table with after-hours prices.
+- Open Insights to see what moved your portfolio, explore income and risk, or test a price change without changing your holdings.
+- Compare your portfolio with a stock or ETF. Select chart markers to review trades and payouts.
+- The chart now uses daily fund prices and can fall back to recorded totals on 1H and 1D when price history is missing.
+- Sort your holdings, spot stale quotes and import Fidelity activity files that contain only payouts.

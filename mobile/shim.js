@@ -18,7 +18,7 @@
     queue.push(Object.assign({ id, type }, extra || {}));
   });
 
-  let store = window.__INIT || { accounts: { individual: [], roth: [] }, watchlist: [], alerts: [], history: [], activeAccount: 'individual', refreshSeconds: 5, displayMode: 0, theme: 'oled' };
+  let store = window.__INIT || { accounts: { individual: [], roth: [] }, watchlist: [], alerts: [], history: [], activeAccount: 'individual', refreshSeconds: 2, displayMode: 0, theme: 'oled' };
 
   window.widget = {
     getStore: async () => store,
