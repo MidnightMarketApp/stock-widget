@@ -540,6 +540,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .div-row { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 3px 0; }
 .div-row .k { flex: 1; }
 
+/* Zacks price target under the stock chart */
+.d-grid .d-target { grid-column: 1 / -1; padding-top: 4px; border-top: 1px solid var(--line, rgba(255,255,255,.08)); }
+.d-grid .d-target b { white-space: normal; }
+.d-grid .d-target-sub { font-size: 11px; color: var(--muted); }
+.d-val:empty { display: none; }
+.d-val { padding-top: 10px; border-top: 1px solid var(--line, rgba(255,255,255,.08)); }
+.d-val .d-target { border-top: 0; padding-top: 2px; }
+
 /* iPhone overrides on top of the desktop styles */
 html.mobile, html.mobile body { background: #000; }
 html.mobile .widget { border-radius: 0; border: none; }
@@ -674,6 +682,7 @@ html.ios-app .hdr { padding-right: max(18px, env(safe-area-inset-right, 0px)); }
         <div id="dChart" class="d-chart"></div>
         <div id="dRange52"></div>
         <div id="dStats" class="d-grid"></div>
+        <div id="dVal" class="d-grid d-val"></div>
         <div id="dPos"></div>
         <div class="d-sec">
           <div class="d-sec-h">Price Alerts</div>
@@ -1328,6 +1337,49 @@ async function nasdaq(p) {
 
 const mdY = (s) => { const m = String(s || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[1]}-${m[2]}` : null; };
 
+const zacksCache = {};
+
+async function zacksGet(url, json) {
+  const r = await require('electron').net.fetch(url, { headers: { 'User-Agent': UA, Accept: json ? 'application/json' : 'text/html', 'Accept-Language': 'en-US,en;q=0.9' } });
+  if (!r.ok) throw new Error('Zacks ' + r.status);
+  return json ? r.json() : r.text();
+}
+
+const zNum = (v) => { const n = parseFloat(String(v == null ? '' : v).replace(/[$,%\s]/g, '')); return isFinite(n) ? n : null; };
+
+async function zacksStats(sym) {
+  sym = String(sym || '').toUpperCase();
+  const c = zacksCache[sym] || (data.zacksCache || {})[sym];
+  if (c && Date.now() - c.at < 6 * 3600e3) return c;
+  const out = { sym, at: Date.now(), eps: null, fpe: null, peg: null, mcap: null, target: null };
+  const z = encodeURIComponent(sym);
+  try {   // quick quote feed: forward P/E, earnings per share, market cap
+    const j = ((await zacksGet(`https://quote-feed.zacks.com/index?t=${z}`, true)) || {})[sym] || {};
+    const sg = (j.source && j.source.sungard) || {};
+    out.fpe = zNum(j.pe_f1) || null;
+    out.eps = zNum(sg.earnings);
+    out.mcap = zNum(sg.market_cap) || null;
+  } catch {}
+  try {   // quote page: PEG ratio (and market cap if the feed had none)
+    const h = (await zacksGet(`https://www.zacks.com/stock/quote/${z}`)).replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
+    const m = h.match(/PEG Ratio(?: More Info)? (-?[\d.,]+|NA)\b/i);
+    if (m) out.peg = zNum(m[1]);
+    if (!out.mcap) { const mc = h.match(/Market Cap ([\d.,]+) ?([BMT])\b/); if (mc) out.mcap = zNum(mc[1]) * { M: 1e6, B: 1e9, T: 1e12 }[mc[2]]; }
+    if (out.fpe == null) { const f = h.match(/P\/E \(F1\)(?: More Info)? (-?[\d.,]+)\b/i); if (f) out.fpe = zNum(f[1]); }
+  } catch {}
+  try {   // price target page: the average of analysts' targets
+    const h = (await zacksGet(`https://www.zacks.com/stock/research/${z}/price-target-stock-forecast`)).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    const m = h.match(/offered by (\d+) analysts?, the average price target for .{1,80}? comes to \$([\d,.]+)\. The forecasts range from a low of \$([\d,.]+) to a high of \$([\d,.]+)/i);
+    if (m) out.target = { n: +m[1], avg: zNum(m[2]), low: zNum(m[3]), high: zNum(m[4]) };
+  } catch {}
+  zacksCache[sym] = out;
+  data.zacksCache = { ...(data.zacksCache || {}), [sym]: out };
+  save();
+  return out;
+}
+
+ipcMain.handle('zacks:get', (_e, sym) => zacksStats(sym).catch(() => null));
+
 const infoCache = {};
 
 async function stockInfo(sym) {
@@ -1464,6 +1516,7 @@ ipcMain.handle('store:set', (_e, patch) => {
     importActivity: (a) => invoke('import:activity', a),
     clearTrades: () => invoke('trades:clear'),
     stockInfo: (s) => invoke('info:get', s),
+    zacks: (s) => invoke('zacks:get', s),
     earnings: () => invoke('earnings:get'),
     fetchChart: (sym, range) => invoke('chart:fetch', sym, range),
     setAlpaca: (id, secret) => invoke('alpaca:set', { id, secret }),
@@ -1472,7 +1525,7 @@ ipcMain.handle('store:set', (_e, patch) => {
     discordLink: (code) => invoke('discord:link', code),
     discordUnlink: () => invoke('discord:unlink'),
     notify: (title, body) => { nativeCall('notify', { title, body }); },
-    version: async () => 'v' + (await nativeCall('version')) + ' (screens 57)',
+    version: async () => 'v' + (await nativeCall('version')) + ' (screens 58)',
     checkUpdates: () => { nativeCall('checkUpdates'); },
     kvGet: (k) => nativeCall('kvGet', { key: String(k) }).then(v => v == null ? null : JSON.parse(v)).catch(() => null),
     kvSet: (k, v) => nativeCall('kvSet', { key: String(k), value: JSON.stringify(v) }),
@@ -2152,6 +2205,37 @@ async function withOvernight(sym, range, pts) {
   const night = bars.filter(b => { if (b.t < from) return false; const m = ny(b.t); return m >= 20 * 60 || m < 4 * 60; });
   return pts.concat(night).sort((a, b) => a.t - b.t);
 }
+// valuation (P/E, forward P/E, PEG, market cap) and the Zacks average price target, under the stock chart
+const zacksMap = {}, zacksAsked = {};
+async function loadZacks(sym) {
+  if (!api.zacks) return;
+  zacksAsked[sym] = Date.now();
+  const z = (store.zacksCache || {})[sym];
+  if (z) zacksMap[sym] = z;
+  try { const r = await api.zacks(sym); if (r) zacksMap[sym] = r; } catch {}
+  if (overlay === 'detail' && detailSym === sym) updateDetail();
+}
+const fmtCap = (v) => v == null ? '—' : v >= 1e12 ? '$' + (v / 1e12).toFixed(2) + 'T' : v >= 1e9 ? '$' + (v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'M' : '$' + Math.round(v).toLocaleString();
+const fmtRatio = (v) => v == null || !isFinite(v) ? '—' : v <= 0 ? 'n/a' : v >= 1000 ? Math.round(v).toLocaleString() : v.toFixed(2);
+function valuationHtml(sym, q) {
+  const z = zacksMap[sym] || (store.zacksCache || {})[sym];
+  if (!z) return '';
+  const price = (q && (q.price || q.prevClose)) || null;
+  const pe = z.eps && price ? price / z.eps : null;
+  const cap = z.mcap;   // as of the last close
+  const stat = (k, v) => `<div><span class="k">${k}</span><b>${v}</b></div>`;
+  const parts = [];
+  if (pe != null || z.fpe != null || z.peg != null || cap != null) {
+    parts.push(stat('P/E', fmtRatio(pe)), stat('Forward P/E', fmtRatio(z.fpe)), stat('PEG ratio', fmtRatio(z.peg)), stat('Market cap', fmtCap(cap)));
+  }
+  const t = z.target;
+  if (t && t.avg) {
+    const up = price ? (t.avg - price) / price : null;
+    parts.push(`<div class="d-target"><span class="k">Avg price target · Zacks</span><b>${fmtMoney(t.avg)}${up != null ? ` <span class="${cls(up)}">${fmtPct(up)} ${up >= 0 ? 'upside' : 'downside'}</span>` : ''}</b>
+      <span class="d-target-sub">${t.n ? t.n + ' analyst' + (t.n === 1 ? '' : 's') + ' · ' : ''}range ${fmtMoney(t.low)} – ${fmtMoney(t.high)}</span></div>`);
+  }
+  return parts.join('');
+}
 async function getChart(sym, range, maxAgeMs) {
   const k = sym + '|' + range, c = chartCache[k];
   if (c && Date.now() - c.at < maxAgeMs) return c.data;
@@ -2801,6 +2885,8 @@ function updateDetail() {
     stat('Day range', q.dayLow != null ? `${fmtMoney(q.dayLow)} – ${fmtMoney(q.dayHigh)}` : '—'),
     range52(q) ? '' : stat('52-wk range', q.wkLow != null ? `${fmtMoney(q.wkLow)} – ${fmtMoney(q.wkHigh)}` : '—')
   ].join('');
+  $('dVal').innerHTML = valuationHtml(sym, q);
+  if (!zacksMap[sym] && !zacksAsked[sym]) loadZacks(sym);
 
   const pos = positionsFor(sym);
   if (!pos.length) { $('dPos').innerHTML = ''; return; }
@@ -3445,7 +3531,7 @@ api.on('ui:settings', (s) => { store = s; applyLayout(); render(); });
 api.on('ui:imported', ({ store: s, summary }) => {
   store = s;
   if (/buys and sells/.test(summary || '')) afterTrades();
-  if (overlay === 'edit' && !/buys and sells/.test(summary || '')) {   // keep the editor in sync with the new holdings
+  if (overlay === 'edit' && (!/buys and sells/.test(summary || '') || /^Synced/.test(summary || ''))) {   // keep the editor in sync with the new holdings
     drafts.individual = (store.accounts.individual || []).map(h => ({ ...h }));
     drafts.roth = (store.accounts.roth || []).map(h => ({ ...h }));
     showEdAccount(edAcct);

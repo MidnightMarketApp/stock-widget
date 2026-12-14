@@ -72,6 +72,7 @@
     importActivity: (a) => invoke('import:activity', a),
     clearTrades: () => invoke('trades:clear'),
     stockInfo: (s) => invoke('info:get', s),
+    zacks: (s) => invoke('zacks:get', s),
     earnings: () => invoke('earnings:get'),
     fetchChart: (sym, range) => invoke('chart:fetch', sym, range),
     setAlpaca: (id, secret) => invoke('alpaca:set', { id, secret }),

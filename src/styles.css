@@ -532,3 +532,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .div-up { margin-top: 8px; border-top: 1px solid rgba(255,255,255,.07); padding-top: 6px; }
 .div-row { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 3px 0; }
 .div-row .k { flex: 1; }
+
+/* Zacks price target under the stock chart */
+.d-grid .d-target { grid-column: 1 / -1; padding-top: 4px; border-top: 1px solid var(--line, rgba(255,255,255,.08)); }
+.d-grid .d-target b { white-space: normal; }
+.d-grid .d-target-sub { font-size: 11px; color: var(--muted); }
+.d-val:empty { display: none; }
+.d-val { padding-top: 10px; border-top: 1px solid var(--line, rgba(255,255,255,.08)); }
+.d-val .d-target { border-top: 0; padding-top: 2px; }

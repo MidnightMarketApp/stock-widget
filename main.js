@@ -605,6 +605,45 @@ async function nasdaq(p) {
   return r.json();
 }
 const mdY = (s) => { const m = String(s || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[1]}-${m[2]}` : null; };
+// ---------- valuation numbers and analyst price target (Zacks) ----------
+const zacksCache = {};
+async function zacksGet(url, json) {
+  const r = await require('electron').net.fetch(url, { headers: { 'User-Agent': UA, Accept: json ? 'application/json' : 'text/html', 'Accept-Language': 'en-US,en;q=0.9' } });
+  if (!r.ok) throw new Error('Zacks ' + r.status);
+  return json ? r.json() : r.text();
+}
+const zNum = (v) => { const n = parseFloat(String(v == null ? '' : v).replace(/[$,%\s]/g, '')); return isFinite(n) ? n : null; };
+async function zacksStats(sym) {
+  sym = String(sym || '').toUpperCase();
+  const c = zacksCache[sym] || (data.zacksCache || {})[sym];
+  if (c && Date.now() - c.at < 6 * 3600e3) return c;
+  const out = { sym, at: Date.now(), eps: null, fpe: null, peg: null, mcap: null, target: null };
+  const z = encodeURIComponent(sym);
+  try {   // quick quote feed: forward P/E, earnings per share, market cap
+    const j = ((await zacksGet(`https://quote-feed.zacks.com/index?t=${z}`, true)) || {})[sym] || {};
+    const sg = (j.source && j.source.sungard) || {};
+    out.fpe = zNum(j.pe_f1) || null;
+    out.eps = zNum(sg.earnings);
+    out.mcap = zNum(sg.market_cap) || null;
+  } catch {}
+  try {   // quote page: PEG ratio (and market cap if the feed had none)
+    const h = (await zacksGet(`https://www.zacks.com/stock/quote/${z}`)).replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
+    const m = h.match(/PEG Ratio(?: More Info)? (-?[\d.,]+|NA)\b/i);
+    if (m) out.peg = zNum(m[1]);
+    if (!out.mcap) { const mc = h.match(/Market Cap ([\d.,]+) ?([BMT])\b/); if (mc) out.mcap = zNum(mc[1]) * { M: 1e6, B: 1e9, T: 1e12 }[mc[2]]; }
+    if (out.fpe == null) { const f = h.match(/P\/E \(F1\)(?: More Info)? (-?[\d.,]+)\b/i); if (f) out.fpe = zNum(f[1]); }
+  } catch {}
+  try {   // price target page: the average of analysts' targets
+    const h = (await zacksGet(`https://www.zacks.com/stock/research/${z}/price-target-stock-forecast`)).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    const m = h.match(/offered by (\d+) analysts?, the average price target for .{1,80}? comes to \$([\d,.]+)\. The forecasts range from a low of \$([\d,.]+) to a high of \$([\d,.]+)/i);
+    if (m) out.target = { n: +m[1], avg: zNum(m[2]), low: zNum(m[3]), high: zNum(m[4]) };
+  } catch {}
+  zacksCache[sym] = out;
+  data.zacksCache = { ...(data.zacksCache || {}), [sym]: out };
+  save();
+  return out;
+}
+ipcMain.handle('zacks:get', (_e, sym) => zacksStats(sym).catch(() => null));
 const infoCache = {};
 async function stockInfo(sym) {
   const c = infoCache[sym] || (data.infoCache || {})[sym];

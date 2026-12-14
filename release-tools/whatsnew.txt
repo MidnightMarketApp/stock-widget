@@ -1,1 +1,1 @@
-- New YTD range on the portfolio chart, the History tab and every stock chart, measured from last year's final close. It uses your imported buy and sell history automatically, with Fidelity-style returns. The Discord Chart button takes YTD too. Suggested by Collin.
+- Tap any stock to see its P/E, forward P/E, PEG ratio and market cap under the chart, plus the average analyst price target from Zacks with the upside or downside, the number of analysts and their low and high targets.
