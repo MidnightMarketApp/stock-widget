@@ -548,6 +548,455 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .d-val { padding-top: 10px; border-top: 1px solid var(--line, rgba(255,255,255,.08)); }
 .d-val .d-target { border-top: 0; padding-top: 2px; }
 
+/* Midnight Market 1.9 · typography, chart and portfolio tools */
+:root {
+  color-scheme: dark;
+  --bg:#0d111d; --surface:#161c2c; --raised:#20283a; --text:#f0f4ff;
+  --muted:#99a6c0; --label:#bdc7dc; --line:rgba(157,179,229,.135);
+  --violet:#a7abff; --accent:#a7abff; --green:#48e5b6; --red:#ff758c; --ext:#c4a4ff;
+  --green-bg:rgba(60,224,178,.10); --red-bg:rgba(255,105,132,.105);
+  --radius:20px;
+}
+.widget {font-variant-numeric:tabular-nums; border-color:#2a3349}
+.widget.theme-oled {--surface:#101013;--raised:#1c1c21;--muted:#a4a4b0;--label:#cacbd7;}
+.widget:not(.theme-oled) .hdr {
+  background:radial-gradient(110% 155% at 0 -50%,rgba(114,107,255,.225),transparent 90%),
+    radial-gradient(90% 115% at 100% 0%,rgba(48,159,191,.075),transparent 92%), var(--bg);
+}
+button:focus-visible, select:focus-visible, .tap:focus-visible, .sort-icon:focus-within {
+  outline:2px solid var(--violet); outline-offset:-2px
+}
+button:disabled { opacity:.5; cursor:default }
+button { transition:background-color .14s,color .14s }
+.pill-btn { background:#a9b1ff; color:#101730; font-weight:700 }
+.pill-btn:hover { background:#c2c7ff }
+.hdr-row {gap:7px}
+#front .hdr-row .title {font-size:14px; color:var(--text); letter-spacing:-.2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.moon-mark { flex-shrink:0 }
+#status { padding:5px 2px; border:none; background:none; font-size:11px; font-weight:550; gap:6px }
+#status .dot { height:6px; width:6px; box-shadow:0 0 9px currentColor }
+#status:hover { text-decoration:underline; text-underline-offset:4px }
+#menuBtn { width:27px; height:24px; background:rgba(167,186,233,.08); color:var(--label); font-size:19px; border-radius:8px; padding:0; flex:none }
+.balance {display:flex; align-items:baseline; gap:10px}
+#totalScope {font-size:11px; line-height:1.2; color:var(--muted); font-weight:500}
+#totalScope.warn,.warn,.cached {color:#ffc67c}
+.cached {font-size:10px; margin-left:5px}
+.widget:not(.compact) #front .hdr { padding:12px 17px 8px }
+.widget:not(.compact) .total {font-size:clamp(27px,8.8vw,38px); line-height:1.12; font-weight:650; margin-top:8px; letter-spacing:-1px}
+.widget:not(.compact) .stats {display:flex; gap:0; margin-top:10px}
+.widget:not(.compact) .stat {padding:1px 8px 1px 0; flex:1 1 0; flex-direction:row; align-items:baseline; flex-wrap:wrap; gap:1px 6px; border-radius:0; background:none}
+.widget:not(.compact) .stat+.stat {border-left:1px solid var(--line);padding-left:13px}
+.widget:not(.compact) .stat:last-child {padding-right:0}
+.widget:not(.compact) .stat .lbl {width:100%; font-size:10.5px; letter-spacing:.2px; text-transform:none; font-weight:550; color:var(--muted)}
+.widget:not(.compact) #statExt .lbl {color:var(--ext)}
+.widget:not(.compact) .stat .amt {font-size:clamp(13px,4vw,17px); letter-spacing:-.3px; font-weight:650}
+.widget:not(.compact) .stat .pct {font-size:11px; font-weight:550}
+.widget:not(.compact) .stats:has(#statExt:not([hidden])) .stat {flex-direction:column; flex-wrap:nowrap}
+.widget:not(.compact) .stats:has(#statExt:not([hidden])) .stat .amt {font-size:clamp(12px,3.55vw,16px)}
+#viewSeg {border-radius:0; padding:0 12px; justify-content:space-between; background:none; flex:none; gap:2px}
+#viewSeg button {
+  position:relative; padding:9px 4px 11px; font-size:clamp(10.5px,3.04vw,13px);
+  font-weight:570; justify-content:center; border-radius:0; letter-spacing:-.12px; flex:auto;
+}
+#viewSeg button.on {color:var(--text);background:none}
+#viewSeg button.on::after {content:"";position:absolute;bottom:-1px;left:6%;right:6%;height:2px;background:#a1a7ff;border-radius:2px;z-index:1}
+#viewSeg button:hover {color:var(--violet)}
+.compact #viewSeg, .compact #totalScope {display:none}
+.compact #front .hdr-row {gap:4px}
+.compact #front .hdr-row .title {font-size:11px}
+.compact #status {margin-left:auto}
+.compact .moon-mark {width:16px;height:16px}
+.compact .total { margin-top:3px; font-size:clamp(18px,10vw,24px) }
+.compact #menuBtn {height:20px; width:21px;}
+.compact .stat .amt {font-size:13px}
+.compact .stat .pct {font-size:10px}
+.list-wrap,.editor,.d-body,.sheet {scrollbar-width:auto;scrollbar-color:auto}
+.list-wrap::-webkit-scrollbar,.editor::-webkit-scrollbar,.d-body::-webkit-scrollbar,.sheet::-webkit-scrollbar {width:4px}
+.pchart { padding:10px 17px 7px; }
+.pc-plot { height:auto; min-height:64px }
+.pc-plot .rh-svg { display:block; width:100%; height:auto }
+.pc-h {min-height:23px; margin:0;gap:6px}
+.pc-chg {font-weight:620; font-size:12px; letter-spacing:-.1px}
+.pc-chg .muted {margin-right:2px}
+#compareBtn,.token,#scopeBtn {border:0; background:#9d9fff15; color:#b5baff; border-radius:7px; font-size:11.5px; font-weight:650; padding:5px 8px;white-space:nowrap}
+#compareBtn:not(.off)::before {content:''; width:14px; border-top:2px dashed var(--violet);display:inline-block;vertical-align:middle;margin-right:5px}
+#compareBtn:hover,.token:hover,#scopeBtn:hover {background:#9d9fff2b}
+#pcSeg {gap:2px; margin-top:6px}
+#pcSeg button {flex:1; font-weight:600; padding:5px 2px; font-size:11.5px;letter-spacing:0;border:none;border-radius:7px}
+#pcSeg button.on { color:var(--rh); background:color-mix(in srgb,var(--rh) 13%,transparent) !important}
+#pcSeg button:hover:not(.on) {background:var(--surface) !important;color:var(--text)}
+#pcPlot .zoom-pill {top:0;left:0;right:auto; background:var(--raised)}
+.list-cap { background:var(--surface);padding:6px 16px;font-size:11.5px}
+.mode {border:none; color:var(--label); font-size:11.5px; padding:4px 6px; white-space:nowrap}
+.sort-icon {cursor:pointer;position:relative;display:flex;align-items:center;justify-content:center;width:24px;height:23px;border-radius:5px}
+.sort-icon:hover,.sort-icon.sorted {color:var(--violet);background:#969bff1f}
+.sort-icon select {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+select option { background:var(--raised);color:var(--text) }
+#list .row {padding:10px 17px;column-gap:9px; grid-template-columns:minmax(0,1fr) 62px minmax(79px,auto)}
+#list .left .sym {font-size:14.5px; line-height:1.2;letter-spacing:.08px}
+#list .sub {margin-top:1px;font-size:11.5px}
+#list .price {font-weight:650; font-size:14.5px}
+#list .badge {font-size:12px; padding:3px 7px; border-radius:6px; min-width:65px; text-align:center; margin-top:4px}
+#list .badge.up { background:var(--green-bg) }
+#list .badge.down {background:var(--red-bg)}
+#list .pos-val {font-size:11px; margin-top:3px}
+#list .pos-val b {font-weight:600;}
+#list .r52-inline {font-size:10px;max-width:172px}
+#list .r52-line {background:var(--raised);height:3px;}
+#list .r52-line i {width:6px;height:6px;margin:-3px 0 0 -3px;background:var(--violet);box-shadow:none}
+#list .spark { width:100%;height:28px }
+#list .earn {background:#fdb85c17;color:#ffca82;font-size:10px;white-space:nowrap}
+#list .ext {margin-top:7px; gap:6px}
+.ftr { padding:8px 14px 10px; gap:7px }
+#tabs {flex:1; min-width:0; background:var(--surface);border-radius:10px;padding:3px}
+#tabs button {flex:auto; font-size:12px; font-weight:600;padding:5px 6px}
+#tabs button.on, .seg:not(.theme-tiles) button.on, .rseg button.on {background:#9da3ff21;color:#c3c7ff}
+#updated {color:var(--muted); font-size:10.5px; flex-shrink:0}
+.compact #tabs button {padding:3px 1px; font-size:10px}
+.panel {padding:12px 16px 16px}
+.tool-head,.ins-heading,.impact-label,.driver,.ins-line,.readouts,.shock-jumps,.event-line,.sheet-title,#compareForm,#comparePresets,.shock-controls,.risk-dates {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+}
+.tool-head {margin-bottom:12px}
+#toolTabs {flex:1; gap:2px;background:var(--surface);padding:3px;border-radius:9px}
+#toolTabs button {font-size:12px; padding:5px 4px; white-space:nowrap; font-weight:600;flex:auto;border-radius:7px}
+#scopeBtn {background:none;padding:5px 2px; font-size:11.5px;}
+.ins-heading {font-size:14px; font-weight:600; line-height:1.5;margin:10px 0 8px}
+.ins-heading>b {letter-spacing:-.25px}
+.ins-heading>span,.readouts span,.caption,.risk-dates {font-size:11px; color:var(--muted);font-weight:500}
+.ins-heading>span b {font-size:12px}
+.readouts {background:var(--surface);border:1px solid var(--line);border-radius:12px; padding:11px 12px; margin:9px 0 13px;gap:4px; flex-wrap:wrap}
+.readouts>div {display:flex;flex-direction:column;gap:3px}
+.readouts>div:last-child {text-align:right}
+.readouts b {font-size:clamp(13px,3.9vw,18px);font-weight:650;letter-spacing:-.3px}
+.mint {color:var(--green)}
+.violet {color:var(--violet)}
+.caption {font-size:11.5px; line-height:1.48;margin:9px 0;}
+.caption.warn {color:#ffbf74}
+.impact-label,.driver {display:grid;grid-template-columns:22% 1fr 26%;gap:6px;text-align:left}
+.impact-label {font-size:10.5px;color:var(--muted); padding:0 0 6px;}
+.impact-label span:nth-child(2) {text-align:center}
+.impact-label span:last-child,.driver span:last-child {text-align:right}
+.driver,.ins-line {border:none; border-bottom:1px solid var(--line);width:100%;background:none;font-size:13px;padding:8px 0}
+.driver:hover,.ins-line.tap:hover {background:var(--bg-row-hover)}
+.driver b,.ins-line b {font-weight:650}
+.driver small,.event-line small {display:block; font-size:11px; margin-top:1px}
+.driver span:last-child small,.event-line small {color:var(--muted)}
+.diverge {position:relative; height:7px;border-radius:4px; background:linear-gradient(90deg,transparent,#8798c613 50%,transparent)}
+.diverge::before {content:'';position:absolute;top:-8px;bottom:-8px;width:1px;left:50%;background:#97aad559}
+.diverge i {position:absolute;height:100%;border-radius:0 4px 4px 0;left:50%;background:currentColor}
+.diverge i.down {right:50%; left:auto; border-radius:4px 0 0 4px}
+.ins-line {font-size:12px;gap:5px}
+.ins-line span {color:var(--muted);font-size:11.5px}
+.seg.sm.switcher {background:var(--surface)}
+.seg.sm.switcher button {font-weight:600;font-size:11px;flex:auto;padding:5px 9px}
+.month-bars {display:flex;height:98px;margin:10px 0 6px;gap:2px}
+.month-bars button {flex:1;position:relative;display:flex;flex-direction:column;justify-content:end;align-items:center;gap:4px;background:none;
+  padding:3px 0;border:none;border-radius:5px;color:var(--muted);font-size:10.5px;}
+.month-bars button i {height:calc(var(--h) * .75);min-height:2px;background:#898ff2;border-radius:4px 4px 2px 2px;width:64%}
+.month-bars button.on i {background:var(--green)}
+.month-bars button.on, .month-bars button:hover {background:#8191ce12;color:var(--text)}
+.drawdown {width:100%;height:76px;display:block}
+.risk-dates {margin:4px 0 12px}
+.shock-controls {margin:12px 0 8px}
+#shockSymbol {border:1px solid var(--line); color:var(--text);border-radius:9px;padding:8px;background:var(--surface);font:inherit;font-size:13px;min-width:0;flex:1;max-width:67%}
+#shockMove {font-size:20px; font-weight:650}
+#shockSlider {width:100%;margin:12px 0 16px;height:5px;border-radius:5px;appearance:none;cursor:pointer;
+  background:linear-gradient(to right, #34394e min(var(--move),50%), var(--red) min(var(--move),50%) 50%,var(--green) 50% max(var(--move),50%), #34394e max(var(--move),50%));}
+#shockSlider::-webkit-slider-thumb {appearance:none; background:white; width:17px;height:17px;border-radius:50%;box-shadow:0 0 0 4px #ffffff1a}
+.shock-jumps {gap:3px}
+.shock-jumps button,.sheet button[data-ref] {font-size:11px;font-weight:600;padding:6px 3px;border-radius:6px;border:none;background:var(--surface);color:var(--label);flex:auto}
+.shock-jumps button:hover,.sheet button[data-ref]:hover,.sheet button[data-ref].on {background:#9fa4ff26;color:#c3c7ff}
+.shock-total {margin:16px 0 12px;display:flex;flex-direction:column;text-align:center;gap:3px}
+.shock-total span {font-size:12px;color:var(--muted)}
+.shock-total b {font-size:27px;letter-spacing:-.8px; font-weight:650}
+.shock-total small {font-weight:600}
+.marker-rail {position:relative;height:24px; margin:0 0 2px;border-top:1px solid var(--line)}
+.pin {display:inline-grid;place-items:center;width:19px;height:19px;min-width:19px;padding:0;border:1px solid color-mix(in srgb,currentColor 42%,transparent);border-radius:50%;font-size:10px;font-weight:700;background:var(--surface);line-height:1}
+.marker-rail button {position:absolute;top:3px;transform:translateX(-50%);z-index:2}
+.marker-rail button:hover {box-shadow:0 0 0 3px #aab6ec22}
+.pin-B,.key-B {color:var(--green)}
+.pin-S,.key-S {color:var(--red)}
+.pin-D,.key-D {color:#ffcb79}
+.pin-R,.key-R {color:#92caff}
+.pin-group {color:var(--violet)}
+#allActivity {display:flex;gap:9px;align-items:center;flex-wrap:wrap;background:none;border:none;width:100%;font-size:11px;font-weight:550;padding:2px 0 5px}
+#allActivity b {margin-left:auto;color:var(--label);font-weight:600}
+.sheet {max-height:85%;width:min(calc(100% - 32px),396px);background:var(--surface);color:var(--text);padding:16px;border:1px solid #8890c139;border-radius:16px;box-shadow:0 14px 50px #03050c77}
+.sheet::backdrop {background:#040610a6;backdrop-filter:blur(5px)}
+.sheet-title {font-size:16px;letter-spacing:-.25px}
+.sheet-close {padding:0;width:26px;height:26px;font-size:20px;border:none;color:var(--label);background:#a1b4ec10;border-radius:50%;line-height:1}
+.sheet button[data-ref] {padding:8px 5px;background:#8490d312}
+#compareForm {margin:12px 0 0}
+#compareForm input {font-size:14px;text-transform:uppercase;border-radius:9px;padding:8px 10px;border:1px solid var(--line);background:var(--bg);width:100%;min-width:0}
+#compareForm input::placeholder {text-transform:none}
+#compareForm .pill-btn {font-size:13px;padding:9px 15px;border-radius:9px}
+#compareMsg {font-size:12px;color:#ffcb82;margin:6px 0}
+#compareOff {font-size:12px}
+.event-line {justify-content:start;padding:11px 0;border-bottom:1px solid var(--line);font-size:12px;}
+.event-line b:last-child {margin-left:auto;text-align:right; font-size:11px}
+.d-price {font-weight:650}
+.detail .back-btn {font-size:26px}
+.hist-top {flex-wrap:wrap}
+.hist-top button {white-space:nowrap}
+.earn {letter-spacing:0}
+.earn::before {content:none}
+.r52-track {background:linear-gradient(90deg,#dc5d78,#938cf7,#41ceac)}
+#dChart {overflow:visible}
+.d-body,.editor {scrollbar-gutter:stable}
+#front .list-wrap {scrollbar-gutter:auto}
+:is(.list-wrap,.editor,.d-body,.sheet)::-webkit-scrollbar-thumb {background:#abb7e133;border-radius:4px}
+:is(.list-wrap,.editor,.d-body,.sheet)::-webkit-scrollbar-button {display:none}
+:is(.list-wrap,.editor,.d-body,.sheet)::-webkit-scrollbar-track {background:transparent}
+@media(max-width:355px){
+  #viewSeg {padding:0 5px;gap:0}
+  #viewSeg button {font-size:10px; padding-inline:2px}
+  .widget:not(.compact) .stat+.stat {padding-left:6px}
+  .widget:not(.compact) .stat {padding-right:2px}
+  #list .row {padding-inline:12px;grid-template-columns:minmax(0,1fr) 40px minmax(70px,auto);gap:5px}
+  #list .r52-inline {font-size:9px}
+  .panel,.pchart,.list-cap {padding-inline:11px}
+  #toolTabs button {font-size:11px;padding-inline:3px}
+  .readouts {padding:9px}
+  .readouts b {font-size:12px}
+  .pc-chg {font-size:11px}
+  #compareBtn {font-size:11px}
+  #compareBtn::before {display:none!important}
+  .driver b {font-size:12px}
+  #status {font-size:10px}
+}
+@media(max-height:520px) and (min-width:300px) {
+  .widget:not(.compact) #front .hdr {padding:7px 14px 6px}
+  .widget:not(.compact) .total {font-size:24px;margin:2px 0}
+  .widget:not(.compact) .stats {margin-top:4px}
+  #viewSeg button {padding-block:6px}
+  .ftr {padding-block:4px}
+  .pchart {padding-block:5px}
+  .pc-plot {min-height:54px}
+  .list-cap {padding-block:4px}
+  #list .row {padding-block:7px}
+  #pcSeg {margin-top:4px}
+  #pcSeg button {padding-block:4px}
+}
+@media(max-height:310px) {
+  .widget:not(.compact) #totalScope,.widget:not(.compact) #front .stat .pct {display:none}
+}
+@media(min-width:550px){
+  #list .row {grid-template-columns:minmax(0,1fr) 106px 110px; gap:20px}
+  .widget:not(.compact) #front .hdr {padding-inline:22px}
+  .panel,.pchart {padding-inline:22px}
+  .readouts {padding:14px 18px}
+  .caption {font-size:12px}
+  .impact-label,.driver {grid-template-columns:19% 1fr 22%}
+  .driver span small {display:inline;margin-left:7px}
+}
+html.mobile .widget:not(.compact) #front .hdr {padding:max(16px, env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) 11px 18px;}
+html.mobile #viewSeg button {padding:12px 2px;font-size:clamp(10px,3.15vw,14px)}
+html.mobile #toolTabs button,html.mobile #pcSeg button,html.mobile #tabs button {padding-block:8px}
+html.mobile #tabs button {padding-inline:5px}
+html.mobile .sheet input,html.mobile #compareForm input,html.mobile #shockSymbol {font-size:16px}
+html.mobile .marker-rail {height:30px}
+html.mobile .marker-rail button {width:23px;height:23px}
+html.mobile #compareBtn,html.mobile #scopeBtn {padding-block:8px}
+html.mobile .caption {font-size:12px}
+html.mobile #insights {padding-bottom:max(env(safe-area-inset-bottom),20px)}
+html.mobile .stat .pct {font-size:11px}
+@media(prefers-reduced-motion:reduce){
+  .widget * {transition:none!important;animation:none!important}
+}
+
+
+/* Midnight skyline. Keep the surrounding OLED canvas black. */
+.widget,.widget.theme-oled {
+  --text:#f4f7ff; --label:#c1cde4; --muted:#96a7c3; --line:#869fd523;
+  --green:#3de9b3; --red:#ff796f; --green-bg:#1edb941c; --red-bg:#ff655e1b;
+  --violet:#ac9aff; --ext:#c09cff; --accent:#86bcff;
+  --surface:#11192b; --raised:#202e47; --bg-row-hover:#729aff0e;
+  --gutter:clamp(14px,3.7vw,25px);
+}
+.widget:not(.theme-oled){--bg:#080e1c}
+.widget.theme-oled {--raised:#1b2134;--surface:#0c101c;--muted:#9ba9c4}
+.widget #front .hdr {isolation:isolate;position:relative;background:
+  radial-gradient(ellipse 55% 85% at 63% 0%, #30399666,transparent),
+  linear-gradient(177deg,#13193670,transparent 81%),var(--bg)}
+.widget:not(.compact) #front .hdr {padding:14px var(--gutter) 9px}
+.skyline {width:85%;position:absolute;top:0;right:0;height:calc(100% - 68px);z-index:-2;pointer-events:none}
+.hdr:after{position:absolute;content:"";inset:0;z-index:-1;pointer-events:none;background:linear-gradient(90deg,var(--bg),transparent 52%),linear-gradient(0deg,var(--bg) 37%,transparent 58%)}
+#front .hdr-row {gap:9px}
+#front .hdr-row .title {font-size:15px;font-weight:650;letter-spacing:-.24px}
+.moon-mark {filter:drop-shadow(0 0 8px #747bff72)}
+#front #status,#front #menuBtn {box-shadow:inset 0 0 0 1px #c7d7ff1c;background:#0b1223ba}
+#front #status {border-radius:9em;padding:5px 10px;letter-spacing:.1px}
+#front #status:is(.pre,.post,.overnight) {color:#d7bdff}
+#front #menuBtn {font-size:20px}
+#front #menuBtn:hover,#front #status:hover {background:#202d53;text-decoration:none}
+.widget:not(.compact) .total{font-size:clamp(29px,8.7vw,42px);letter-spacing:-1.6px;margin:7px 0 0;line-height:1.14;font-weight:670;text-shadow:0 2px 14px #050b2199}
+#totalScope {color:#bcc9e0}
+.widget:not(.compact) .stats {gap:clamp(6px,1.6vw,12px);margin-top:12px}
+.widget:not(.compact) #front .stats .stat {
+  --tone:var(--muted);
+  padding:9px clamp(8px,2vw,16px);
+  gap:3px 7px;
+  border-radius:13px; border:1px solid color-mix(in srgb,var(--tone) 18%,transparent);
+  background:linear-gradient(116deg,color-mix(in srgb,var(--tone) 11%,transparent),transparent 97%),var(--surface);
+}
+.widget:not(.compact) #front .stats .stat[data-direction=up]{--tone:var(--green)}
+.widget:not(.compact) #front .stats .stat[data-direction=down]{--tone:var(--red)}
+.widget:not(.compact) #front .stats #statExt {--tone:#ad88ff}
+.widget:not(.compact) .stat .lbl {color:var(--label);font-weight:600;font-size:11px;line-height:1.2}
+.widget:not(.compact) .stat .amt {line-height:1.22}
+.widget:not(.compact) #front .stat .pct {line-height:1.25;font-size:11.5px}
+#viewSeg {padding:2px var(--gutter) 10px;gap:4px}
+#viewSeg button {display:flex;align-items:center;padding:8px 3px;color:var(--muted);border-radius:9px;gap:7px}
+#viewSeg button.on {color:#d9e2ff;background:linear-gradient(100deg,#576aff47,#9576ff27);box-shadow:inset 0 0 0 1px #839fff2b}
+#viewSeg button.on::after {display:none}
+#viewSeg button:hover:not(.on){background:#8fb6ff12;color:var(--text)}
+#viewSeg svg {display:none;width:16px;height:16px;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linejoin:round;stroke-linecap:round}
+#viewSeg .on svg {color:#a4baff}
+.pchart {padding:12px var(--gutter) 11px;background:linear-gradient(175deg,#5062ab0e,transparent 53%)}
+#pcNote {font-size:10px;font-weight:600;color:#9bbdfc;padding:3px 5px;border-radius:5px;background:#82a3f915}
+#compareBtn {margin-left:auto;color:#cfbfff;background:#9274ff17;box-shadow:inset 0 0 0 1px #b298ff24;border-radius:8px}
+.pc-chg .muted {color:var(--label)}
+.pc-chg .muted:before{content:"";display:inline-block;background:var(--rh);height:3px;width:13px;border-radius:3px;vertical-align:middle;margin-right:7px}
+#pcPlot {margin:0 2px}
+.chart-times {height:19px;position:relative;margin-top:1px;pointer-events:none}
+.chart-times span {position:absolute;font-size:10px;font-weight:500;color:var(--muted);white-space:nowrap;transform:translateX(-50%)}
+.chart-times span:first-child {transform:none}
+.chart-times span:last-child {transform:translateX(-100%)}
+#pcSeg {background:#7b9ff510;border-radius:10px;padding:3px}
+#pcSeg button {color:var(--muted)}
+#pcSeg button.on {box-shadow:0 1px 4px #0306141c,inset 0 0 0 1px color-mix(in srgb,var(--rh) 18%,transparent);background:color-mix(in srgb,var(--rh) 15%,transparent)!important}
+.list-cap {padding-inline:var(--gutter);background:linear-gradient(90deg,#7c83ff0a,transparent),var(--surface);border-top:1px solid var(--line)}
+#modeLbl {border-radius:7px;padding-inline:8px;background:#91aeff12;color:#cedbfd}
+#list .row {padding-inline:var(--gutter)}
+.columns,.pos-val i {display:none}
+.identity {display:flex;align-items:center;gap:9px;min-width:0}
+.company {min-width:0}
+#list .company .sym {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ticker-mark {flex:none;width:31px;aspect-ratio:1;display:grid;place-items:center;border-radius:10px;overflow:hidden;
+  color:#fff;font-size:12px;font-weight:750;letter-spacing:-.5px;
+  background:linear-gradient(150deg,#ffffff29,#ffffff00 60%,#0505261a),var(--tile);
+  box-shadow:inset 0 0 0 1px #e9f0ff24}
+.ticker-mark svg{width:76%;height:76%;fill:white}
+#list .r52-line {background:linear-gradient(90deg,#f27166,#ffc15f 40%,#58d29e 78%,#17beac);height:4px}
+#list .r52-line i {width:8px;height:8px;margin:-4px 0 0 -4px;background:white;box-shadow:0 0 0 1.6px #070d1b,0 0 6px #000}
+#list .ext {margin-top:5px}
+#list .badge {border-radius:7px}
+#list .badge.up {box-shadow:inset 0 0 0 1px #33eaad1a}
+#list .badge.down {box-shadow:inset 0 0 0 1px #ff74681c}
+#list .pos-val i {display:inline;font-style:normal;color:var(--muted)}
+#list .pos-val {margin-top:5px}
+#tabs {background:var(--surface)}
+#tabs button.on {color:#d4dfff;background:linear-gradient(105deg,#577cff42,#957aff2a)}
+.ftr {padding-inline:var(--gutter)}
+@media (min-width:600px) {
+  #viewSeg button {font-size:13px;padding-block:10px}
+  #viewSeg svg {display:inline-block}
+  #front .hdr-row .title {font-size:16.5px}
+  #totalScope {font-size:12px}
+  #front #status{font-size:12px;padding:5px 12px}
+  #front #menuBtn {width:29px;height:27px}
+  .widget:not(.compact) #front .stats .stat[id] {flex-direction:row;flex-wrap:wrap;gap:3px 10px;align-items:baseline;padding-block:10px}
+  .widget:not(.compact) #front .stats .stat .lbl {font-size:12.5px}
+  .widget:not(.compact) #front .stats .stat[id] .amt {font-size:clamp(17px,2.2vw,21px)}
+  .widget:not(.compact) #front .stats .stat .pct {font-size:12.5px}
+  .pc-chg {font-size:14.5px}
+  .pc-h {height:28px}
+  #compareBtn {font-size:12.5px;padding:6px 11px}
+  .chart-times span {font-size:11px}
+  #pcSeg button {font-size:12.5px;padding:6px 3px}
+  #list .row {gap:0 18px}
+  #list .pos-val, #list .r52-inline {margin-left:40px}
+  #list .ext {margin-left:40px}
+  .list-cap {font-size:13px;padding-block:8px}
+  #holdCount b {font-size:14px}
+  #modeLbl {font-size:12px;padding:5px 10px}
+  #tabs button {font-size:13px;padding-block:7px}
+}
+@media (min-width:780px) {
+  #list {
+    --poscol:minmax(0,1.22fr);--rangecol:minmax(0,1.26fr);--sparkcol:minmax(0,1.06fr);--extcol:minmax(130px,1.3fr);
+    --table:minmax(0,1.85fr) var(--poscol) var(--rangecol) var(--sparkcol) minmax(102px,1fr) var(--extcol);
+  }
+  #list.no-value {--poscol:0px}
+  #list.no-range {--rangecol:0px}
+  #list.no-spark {--sparkcol:0px}
+  #list.no-ext {--extcol:0px}
+  #list .row.tap,#list .columns {display:grid;grid-template-columns:var(--table);gap:0;align-items:center;padding-inline:var(--gutter)}
+  #list .columns {color:var(--muted);height:29px;font-size:11px;font-weight:550;border-bottom:1px solid var(--line)}
+  #list .columns span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  #list .columns span:nth-child(n+5) {text-align:right}
+  #list .columns .c-range,#list .columns .c-trend {text-align:center}
+  #list .columns .c-ext {color:var(--ext)}
+  #list .row.tap {min-height:clamp(64px,5.95vh,86px);padding-block:8px;}
+  #list .row.tap .left {display:contents}
+  #list .identity {grid-column:1;gap:clamp(7px,1.12vw,11px);padding-right:8px}
+  .ticker-mark {width:clamp(33px,3.9vw,44px);border-radius:12px;font-size:14px}
+  #list .left .sym {font-size:clamp(14px,1.6vw,17px);letter-spacing:.1px}
+  #list .sub {font-size:clamp(10.5px,1.26vw,13px);margin-top:3px}
+  #list .pos-val {grid-column:2;margin:0;min-width:0;color:var(--muted);font-size:clamp(10.5px,1.21vw,13px)}
+  #list .pos-val i {display:none}
+  #list .pos-val b {font-size:clamp(13px,1.55vw,16px);display:block;margin-bottom:4px}
+  #list .r52-inline {grid-column:3;display:grid;grid-template-columns:1fr 1fr;gap:6px 0;margin:5px 14% 0;
+    max-width:none;font-size:11.5px;min-width:0;color:var(--muted)}
+  #list .r52-inline span:last-child {text-align:right}
+  #list .r52-inline .r52-line {grid-row:1;grid-column:1/-1;min-width:0}
+  #list .row.tap .spark {grid-column:4;width:85%;max-width:155px;justify-self:center;height:35px}
+  #list .row.tap .right {grid-column:5;text-align:right}
+  #list .row.tap .price {font-size:clamp(14px,1.55vw,17px);padding:0}
+  #list .badge {font-size:12.5px;padding:3px 9px}
+  #list .ext {grid-column:6;flex-direction:column;align-items:flex-end;justify-content:center;
+    font-size:clamp(11px,1.24vw,13px);gap:6px;margin:0;white-space:nowrap;font-weight:560}
+  #list .ext .ext-px {font-size:clamp(13px,1.5vw,16px)}
+  #list .ext .ext-lbl {display:none}
+  #list .columns .c-ext {padding-right:2px}
+  #list .ext .ext-px {color:#e4ddff}
+  #list .columns span {font-size:clamp(10.8px,1.21vw,12.5px)}
+  #list .columns .c-ext:before {content:"";display:inline-block;vertical-align:1px;width:6px;height:6px;margin-right:6px;border-radius:9px;background:var(--ext)}
+  #list.no-spark .spark {visibility:hidden}
+}
+@media (max-width:599px) {
+  .skyline {height:calc(100% - 76px);width:82%}
+  .hdr:after {background:linear-gradient(90deg,var(--bg) 3%,transparent 83%),linear-gradient(0deg,var(--bg) 40%,transparent 63%)}
+  #totalScope {display:none}
+  .widget:not(.compact) #front .hdr {padding-top:10px}
+  #viewSeg button {padding-inline:2px}
+  #list .row {row-gap:0}
+}
+@media (max-width:375px) {
+  #front .hdr-row {gap:5px}
+  #front #status {font-size:10px;padding:4px 6px}
+  .identity {gap:6px}
+  .ticker-mark {width:25px;border-radius:8px;font-size:10px}
+  #viewSeg {gap:1px;padding-inline:6px}
+  #viewSeg button {font-size:clamp(9px,3.05vw,11px)}
+  #list .row {grid-template-columns:minmax(0,1fr) 48px minmax(69px,auto);gap:0 6px}
+  #list .badge {min-width:58px;font-size:11px}
+  #list .company .sym {font-size:13px}
+  #list .pos-val {font-size:10px}
+  .pc-chg {font-size:11px}
+  .pc-chg .muted:before {display:none}
+  #compareBtn {font-size:10px;padding-inline:5px}
+  #front .hdr-row .title {font-size:13px}
+  .widget:not(.compact) #front .stats .stat {padding:6px}
+}
+@media(max-height:520px) {
+  .widget:not(.compact) #front .hdr {padding-block:6px}
+  .widget:not(.compact) #front .total {font-size:24px;margin-top:1px}
+  .widget:not(.compact) #front .stats {margin-top:4px}
+  .widget:not(.compact) #front .stats .stat {padding-block:4px;gap:1px 6px}
+  #viewSeg {padding-block:1px 5px}
+  #viewSeg button {padding-block:5px}
+  .pchart {padding-block:5px}
+  #pcSeg {margin-top:3px;padding:1px}
+  #pcSeg button {padding-block:4px}
+  .skyline {height:55%}
+  .list-cap {padding-block:4px}
+  #list .row {padding-block:7px}
+}
+.compact #front #status {padding:0 2px;border:0;background:none;box-shadow:none}
+.compact .skyline {display:none}
+
 /* iPhone overrides on top of the desktop styles */
 html.mobile, html.mobile body { background: #000; }
 html.mobile .widget { border-radius: 0; border: none; }
@@ -599,12 +1048,49 @@ html.ios-app .hdr { padding-right: max(18px, env(safe-area-inset-right, 0px)); }
     <!-- FRONT: the widget -->
     <section id="front" class="face">
       <header class="hdr drag">
+        <svg class="skyline" viewBox="0 0 800 122" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="aurora" x1="0" y1=".65" x2="1" y2=".32">
+              <stop stop-color="#805bff" stop-opacity="0"/><stop offset=".34" stop-color="#8756fa"/><stop offset=".58" stop-color="#428aff"/><stop offset=".77" stop-color="#2eefd5"/><stop offset=".93" stop-color="#5082ff"/><stop offset="1" stop-color="#ac66fb"/>
+            </linearGradient>
+            <linearGradient id="peak" x1=".1" x2=".95" y1="0" y2="0">
+              <stop stop-color="#08091b"/><stop offset=".4" stop-color="#282568"/><stop offset=".72" stop-color="#134964"/><stop offset="1" stop-color="#121535"/>
+            </linearGradient>
+            <linearGradient id="fadeSky"><stop stop-color="white" stop-opacity="0"/><stop offset=".32" stop-color="white"/></linearGradient>
+            <mask id="leftFade"><rect width="800" height="122" fill="url(#fadeSky)"/></mask>
+            <filter id="skyglow" x="-20%" y="-100%" width="140%" height="300%"><feGaussianBlur stdDeviation="12"/></filter>
+            <path id="veil" d="M0 88C134 71 189 104 279 77S375 38 447 49C552 65 559 26 640 14S736 5 835 -27"/>
+            <path id="pine" d="M0 0l-2 7 1 -1 -3 6 2 -1 -4 7 3 -1 -5 8 7 -2v5h2v-5l7 2 -5 -8 3 1 -4 -7 2 1 -3 -6 1 1Z"/>
+            <path id="star" d="M0 -4 .9 -.9 4 0 .9 .9 0 4 -.9 .9 -4 0 -.9 -.9Z"/>
+          </defs>
+          <g mask="url(#leftFade)">
+            <g fill="none" stroke="url(#aurora)">
+              <use href="#veil" stroke-width="39" opacity=".64" filter="url(#skyglow)"/>
+              <use href="#veil" stroke-width="17" opacity=".41" filter="url(#skyglow)" transform="translate(1 21)"/>
+              <g id="ribbons"></g>
+            </g>
+            <g fill="#d6ebff" id="stars">
+              <use href="#star" x="374" y="24"/><use href="#star" x="538" y="56"/><use href="#star" x="270" y="61"/>
+            </g>
+            <path fill="url(#peak)" d="M0 118 96 104 148 109 237 87 255 93 285 87 303 91 330 82 390 99 441 79 460 83 485 70 501 76 528 65 547 70 594 49 611 58 627 55 687 85 712 74 737 82 772 66 820 84V130H0Z"/>
+            <path fill="#78c8e9" opacity=".44" d="M539 77 594 49 579 63 581 63 570 71 585 65 545 86ZM432 93 485 70 461 90 469 81ZM598 54 617 64 627 55 626 62 643 76 617 66 611 69Z"/>
+            <path fill="#0c1535" d="M0 123 161 105 238 110 300 98 333 91 344 93 382 73 400 80 411 79 460 103 518 89 555 94 635 73 660 81 711 56 735 67 768 53 808 74V130H0Z"/>
+            <path fill="#546dbc" opacity=".45" d="M329 99 382 73 364 88 367 87 356 93ZM658 86 711 56 702 68 689 72 693 73Z"/>
+            <g fill="var(--bg)"><path d="M0 122 122 115 244 105 297 94 385 108 448 101 507 109 600 92 664 96 714 83 803 77V132H0Z"/><g id="treeLine"></g></g>
+          </g>
+        </svg>
         <div class="hdr-row">
-          <span id="acctTitle" class="title">Total Portfolio</span>
-          <span id="status" class="status"><i class="dot"></i><span id="statusText">Loading…</span></span>
+          <svg class="moon-mark" viewBox="0 0 26 26" width="23" height="23" aria-hidden="true">
+            <defs><linearGradient id="moonTint" x1="0" y1="1" x2=".9" y2="0"><stop stop-color="#7378ff"/><stop offset="1" stop-color="#b9caff"/></linearGradient></defs>
+            <path fill="url(#moonTint)" d="M14 1.9A11.2 11.2 0 1 0 24 17a10 10 0 0 1-10-15.1Z"/>
+            <path fill="#7cecd3" d="m19.3 1.5 1.4 4.2L25 7.1l-4.3 1.4-1.4 4.3-1.4-4.3-4.3-1.4 4.3-1.4Z"/>
+          </svg>
+          <span id="acctTitle" class="title">Midnight Market</span>
+          <button id="status" title="Refresh prices" class="status no-drag"><i class="dot"></i><span id="statusText">Loading…</span></button>
           <button id="menuBtn" class="icon-btn no-drag" title="Menu">&#8943;</button>
         </div>
-        <div id="total" class="total">—</div>
+        <div class="balance"><div id="total" class="total">—</div>
+        <span id="totalScope">Both accounts</span></div>
         <div class="stats">
           <div class="stat" id="statDay">
             <span class="lbl">Today</span>
@@ -612,7 +1098,7 @@ html.ios-app .hdr { padding-right: max(18px, env(safe-area-inset-right, 0px)); }
             <span class="pct"></span>
           </div>
           <div class="stat" id="statLife">
-            <span class="lbl">All Time</span>
+            <span class="lbl" title="Unrealized gain or loss on current holdings">Open P&amp;L</span>
             <span class="amt">—</span>
             <span class="pct"></span>
           </div>
@@ -624,25 +1110,44 @@ html.ios-app .hdr { padding-right: max(18px, env(safe-area-inset-right, 0px)); }
         </div>
       </header>
 
+      <nav class="vseg no-drag" id="viewSeg" aria-label="Portfolio views">
+        <button data-view="list"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10h18M6 6h12a2 2 0 0 1 2 2v11H4V8a2 2 0 0 1 2-2ZM9 6V3h6v3M9 10v2m6-2v2"/></svg>Holdings</button>
+        <button data-view="insights"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 19v-5m6 5v-9m6 9v-6m5 6V5M3 9l6-5 6 3 5-5"/></svg>Insights</button>
+        <button data-view="alloc"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3a9 9 0 1 0 11 11H10ZM14 3v7h7a8 8 0 0 0-7-7Z"/></svg>Allocation</button>
+        <button data-view="hist"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l4 2"/></svg>History</button>
+        <button data-view="night"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12Zm-3-12v6m-3-3h6"/></svg>Overnight</button>
+      </nav>
       <div id="listWrap" class="list-wrap">
-        <div class="list-cap">
-          <span id="holdCount">Holdings</span>
-          <div class="cap-right no-drag">
-            <span id="modeLbl" class="mode" title="Change what the colored numbers show">Today % ⇅</span>
-            <div class="vseg" id="viewSeg">
-              <button data-view="list" title="List"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 2.5h10M1 6h10M1 9.5h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
-              <button data-view="alloc" title="Allocation"><svg width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6 6V1.4A4.6 4.6 0 0 1 10.6 6Z" fill="currentColor"/></svg></button>
-              <button data-view="hist" title="History"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 10l3.2-3.6 2.4 2L11 2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-              <button data-view="night" title="Overnight moves"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M8.9 8.6A4.6 4.6 0 0 1 4.2 1.3a4.6 4.6 0 1 0 6.3 6.2 4.6 4.6 0 0 1-1.6 1.1Z" fill="currentColor"/></svg></button>
-            </div>
-          </div>
-        </div>
         <div id="pchart" class="pchart no-drag" hidden>
-          <div class="pc-h"><div class="pc-chg" id="pcChg">…</div></div>
+          <div class="pc-h"><div class="pc-chg" id="pcChg">Portfolio</div><span id="pcNote" hidden></span>
+            <button id="compareBtn" type="button" title="Choose a benchmark" aria-haspopup="dialog">Compare</button>
+          </div>
           <div id="pcPlot" class="pc-plot"></div>
           <div class="pc-seg" id="pcSeg"><button data-r="1h">1H</button><button data-r="1d">1D</button><button data-r="1w">1W</button><button data-r="1m">1M</button><button data-r="3m">3M</button><button data-r="ytd">YTD</button><button data-r="1y">1Y</button><button data-r="5y">5Y</button></div>
         </div>
+        <div class="list-cap" id="listCap">
+          <span id="holdCount">Holdings</span>
+          <div class="cap-right no-drag">
+            <label class="sort-icon" title="Sort holdings">
+              <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h9M2 8h6M2 12h3M13 4v11m-3-3 3 3 3-3"/></svg>
+              <select id="sortList" aria-label="Sort holdings">
+                <option value="default">Default order</option><option value="best">Biggest gainers</option>
+                <option value="worst">Biggest decliners</option><option value="impact">Largest dollar moves</option><option value="alpha">Ticker A–Z</option>
+              </select>
+            </label>
+            <button id="modeLbl" type="button" class="mode" title="Change what the colored numbers show">Today %</button>
+          </div>
+        </div>
         <div id="list" class="list"></div>
+        <section id="insights" class="panel no-drag" hidden>
+          <div class="tool-head">
+            <div id="toolTabs" class="seg" role="group" aria-label="Analysis">
+              <button data-tool="impact">Impact</button><button data-tool="income">Income</button><button data-tool="risk">Risk</button><button data-tool="scenario">What if</button>
+            </div>
+            <button id="scopeBtn" type="button" title="Switch between both accounts and the selected account">Both</button>
+          </div>
+          <div id="toolBody"></div>
+        </section>
         <div id="alloc" class="panel" hidden></div>
         <div id="hist" class="panel" hidden></div>
         <div id="night" class="panel" hidden></div>
@@ -665,6 +1170,37 @@ html.ios-app .hdr { padding-right: max(18px, env(safe-area-inset-right, 0px)); }
     <!-- DETAIL: tap a stock -->
     <section id="detail" class="face detail" hidden>
       <header class="hdr drag">
+        <svg class="skyline" viewBox="0 0 800 122" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="aurora" x1="0" y1=".65" x2="1" y2=".32">
+              <stop stop-color="#805bff" stop-opacity="0"/><stop offset=".34" stop-color="#8756fa"/><stop offset=".58" stop-color="#428aff"/><stop offset=".77" stop-color="#2eefd5"/><stop offset=".93" stop-color="#5082ff"/><stop offset="1" stop-color="#ac66fb"/>
+            </linearGradient>
+            <linearGradient id="peak" x1=".1" x2=".95" y1="0" y2="0">
+              <stop stop-color="#08091b"/><stop offset=".4" stop-color="#282568"/><stop offset=".72" stop-color="#134964"/><stop offset="1" stop-color="#121535"/>
+            </linearGradient>
+            <linearGradient id="fadeSky"><stop stop-color="white" stop-opacity="0"/><stop offset=".32" stop-color="white"/></linearGradient>
+            <mask id="leftFade"><rect width="800" height="122" fill="url(#fadeSky)"/></mask>
+            <filter id="skyglow" x="-20%" y="-100%" width="140%" height="300%"><feGaussianBlur stdDeviation="12"/></filter>
+            <path id="veil" d="M0 88C134 71 189 104 279 77S375 38 447 49C552 65 559 26 640 14S736 5 835 -27"/>
+            <path id="pine" d="M0 0l-2 7 1 -1 -3 6 2 -1 -4 7 3 -1 -5 8 7 -2v5h2v-5l7 2 -5 -8 3 1 -4 -7 2 1 -3 -6 1 1Z"/>
+            <path id="star" d="M0 -4 .9 -.9 4 0 .9 .9 0 4 -.9 .9 -4 0 -.9 -.9Z"/>
+          </defs>
+          <g mask="url(#leftFade)">
+            <g fill="none" stroke="url(#aurora)">
+              <use href="#veil" stroke-width="39" opacity=".64" filter="url(#skyglow)"/>
+              <use href="#veil" stroke-width="17" opacity=".41" filter="url(#skyglow)" transform="translate(1 21)"/>
+              <g id="ribbons"></g>
+            </g>
+            <g fill="#d6ebff" id="stars">
+              <use href="#star" x="374" y="24"/><use href="#star" x="538" y="56"/><use href="#star" x="270" y="61"/>
+            </g>
+            <path fill="url(#peak)" d="M0 118 96 104 148 109 237 87 255 93 285 87 303 91 330 82 390 99 441 79 460 83 485 70 501 76 528 65 547 70 594 49 611 58 627 55 687 85 712 74 737 82 772 66 820 84V130H0Z"/>
+            <path fill="#78c8e9" opacity=".44" d="M539 77 594 49 579 63 581 63 570 71 585 65 545 86ZM432 93 485 70 461 90 469 81ZM598 54 617 64 627 55 626 62 643 76 617 66 611 69Z"/>
+            <path fill="#0c1535" d="M0 123 161 105 238 110 300 98 333 91 344 93 382 73 400 80 411 79 460 103 518 89 555 94 635 73 660 81 711 56 735 67 768 53 808 74V130H0Z"/>
+            <path fill="#546dbc" opacity=".45" d="M329 99 382 73 364 88 367 87 356 93ZM658 86 711 56 702 68 689 72 693 73Z"/>
+            <g fill="var(--bg)"><path d="M0 122 122 115 244 105 297 94 385 108 448 101 507 109 600 92 664 96 714 83 803 77V132H0Z"/><g id="treeLine"></g></g>
+          </g>
+        </svg>
         <div class="hdr-row">
           <button id="dBack" class="icon-btn back-btn no-drag" title="Back">‹</button>
           <div class="d-title"><span id="dSym" class="d-sym">—</span><span id="dName" class="d-name"></span></div>
@@ -680,6 +1216,7 @@ html.ios-app .hdr { padding-right: max(18px, env(safe-area-inset-right, 0px)); }
           <button data-r="6mo">6M</button><button data-r="ytd">YTD</button><button data-r="1y">1Y</button><button data-r="5y">5Y</button>
         </div>
         <div id="dChart" class="d-chart"></div>
+        <div id="dActivity"></div>
         <div id="dRange52"></div>
         <div id="dStats" class="d-grid"></div>
         <div id="dVal" class="d-grid d-val"></div>
@@ -704,6 +1241,37 @@ html.ios-app .hdr { padding-right: max(18px, env(safe-area-inset-right, 0px)); }
     <!-- BACK: settings -->
     <section id="back" class="face back" hidden>
       <header class="hdr drag">
+        <svg class="skyline" viewBox="0 0 800 122" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="aurora" x1="0" y1=".65" x2="1" y2=".32">
+              <stop stop-color="#805bff" stop-opacity="0"/><stop offset=".34" stop-color="#8756fa"/><stop offset=".58" stop-color="#428aff"/><stop offset=".77" stop-color="#2eefd5"/><stop offset=".93" stop-color="#5082ff"/><stop offset="1" stop-color="#ac66fb"/>
+            </linearGradient>
+            <linearGradient id="peak" x1=".1" x2=".95" y1="0" y2="0">
+              <stop stop-color="#08091b"/><stop offset=".4" stop-color="#282568"/><stop offset=".72" stop-color="#134964"/><stop offset="1" stop-color="#121535"/>
+            </linearGradient>
+            <linearGradient id="fadeSky"><stop stop-color="white" stop-opacity="0"/><stop offset=".32" stop-color="white"/></linearGradient>
+            <mask id="leftFade"><rect width="800" height="122" fill="url(#fadeSky)"/></mask>
+            <filter id="skyglow" x="-20%" y="-100%" width="140%" height="300%"><feGaussianBlur stdDeviation="12"/></filter>
+            <path id="veil" d="M0 88C134 71 189 104 279 77S375 38 447 49C552 65 559 26 640 14S736 5 835 -27"/>
+            <path id="pine" d="M0 0l-2 7 1 -1 -3 6 2 -1 -4 7 3 -1 -5 8 7 -2v5h2v-5l7 2 -5 -8 3 1 -4 -7 2 1 -3 -6 1 1Z"/>
+            <path id="star" d="M0 -4 .9 -.9 4 0 .9 .9 0 4 -.9 .9 -4 0 -.9 -.9Z"/>
+          </defs>
+          <g mask="url(#leftFade)">
+            <g fill="none" stroke="url(#aurora)">
+              <use href="#veil" stroke-width="39" opacity=".64" filter="url(#skyglow)"/>
+              <use href="#veil" stroke-width="17" opacity=".41" filter="url(#skyglow)" transform="translate(1 21)"/>
+              <g id="ribbons"></g>
+            </g>
+            <g fill="#d6ebff" id="stars">
+              <use href="#star" x="374" y="24"/><use href="#star" x="538" y="56"/><use href="#star" x="270" y="61"/>
+            </g>
+            <path fill="url(#peak)" d="M0 118 96 104 148 109 237 87 255 93 285 87 303 91 330 82 390 99 441 79 460 83 485 70 501 76 528 65 547 70 594 49 611 58 627 55 687 85 712 74 737 82 772 66 820 84V130H0Z"/>
+            <path fill="#78c8e9" opacity=".44" d="M539 77 594 49 579 63 581 63 570 71 585 65 545 86ZM432 93 485 70 461 90 469 81ZM598 54 617 64 627 55 626 62 643 76 617 66 611 69Z"/>
+            <path fill="#0c1535" d="M0 123 161 105 238 110 300 98 333 91 344 93 382 73 400 80 411 79 460 103 518 89 555 94 635 73 660 81 711 56 735 67 768 53 808 74V130H0Z"/>
+            <path fill="#546dbc" opacity=".45" d="M329 99 382 73 364 88 367 87 356 93ZM658 86 711 56 702 68 689 72 693 73Z"/>
+            <g fill="var(--bg)"><path d="M0 122 122 115 244 105 297 94 385 108 448 101 507 109 600 92 664 96 714 83 803 77V132H0Z"/><g id="treeLine"></g></g>
+          </g>
+        </svg>
         <div class="hdr-row">
           <button id="setBack" class="back-btn no-drag" hidden>‹ Settings</button>
           <span class="title" id="setTitle">Settings</span>
@@ -782,7 +1350,10 @@ html.ios-app .hdr { padding-right: max(18px, env(safe-area-inset-right, 0px)); }
             <div class="tprev" id="pvPChart"></div>
           </div>
           <div class="tcard" data-for="setBench">
-            <div class="tcard-h"><div><b>Compare to the S&amp;P 500</b><small>A faint dashed S&amp;P line on the portfolio chart, and how it did over the same time</small></div><label class="switch"><input type="checkbox" id="setBench"><i></i></label></div>
+            <div class="tcard-h"><div><b>Show benchmark</b><small>Tap the ticker above the chart to choose a stock or ETF. SPY is the default.</small></div><label class="switch"><input type="checkbox" id="setBench"><i></i></label></div>
+          </div>
+          <div class="tcard" data-for="setMarkers">
+            <div class="tcard-h"><div><b>Activity markers</b><small>Show Fidelity trades and payouts on charts. Tap a marker to see the details.</small></div><label class="switch"><input type="checkbox" id="setMarkers"><i></i></label></div>
           </div>
           <div class="tcard" data-for="setSpark">
             <div class="tcard-h"><div><b>Mini charts</b><small>Today’s little chart next to each stock</small></div><label class="switch"><input type="checkbox" id="setSpark"><i></i></label></div>
@@ -857,8 +1428,23 @@ html.ios-app .hdr { padding-right: max(18px, env(safe-area-inset-right, 0px)); }
       </div>
     </section>
 
+    <dialog id="compareDialog" class="sheet no-drag" aria-labelledby="compareTitle">
+      <div class="sheet-title"><b id="compareTitle">Compare performance</b><button class="sheet-close" aria-label="Close">×</button></div>
+      <p class="caption">Choose a price benchmark for the portfolio chart and risk view.</p>
+      <div id="comparePresets"></div>
+      <form id="compareForm"><input aria-label="Stock or ETF ticker" id="compareInput" placeholder="Stock or ETF ticker" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="14">
+        <button class="pill-btn" type="submit">Apply</button></form>
+      <p id="compareMsg" role="status"></p>
+      <button type="button" class="link-btn" id="compareOff">Hide comparison line</button>
+    </dialog>
+    <dialog id="eventsDialog" class="sheet no-drag" aria-labelledby="eventsTitle">
+      <div class="sheet-title"><b id="eventsTitle">Activity</b><button class="sheet-close" aria-label="Close">×</button></div>
+      <div id="eventBody"></div>
+    </dialog>
     <div id="sizeTip" class="size-tip" hidden></div>
   </div>
+  
+  
   <script>
 // Midnight Market for iPhone: runs the desktop app's own logic (copied from main.js at build time) inside the app,
 // with a few stand-ins for desktop-only things. Talks to the native app through window.webkit.messageHandlers.native.
@@ -925,14 +1511,15 @@ const DEFAULTS = {
   alwaysOnTop: false,
   locked: false,
   launchAtLogin: false,
-  refreshSeconds: 5,
+  refreshSeconds: 2,
   displayMode: 0,
   theme: 'default',        // default | oled
   watchlist: [],           // ['TSLA', ...]
   alerts: [],              // [{ id, symbol, type: above|below|move, value, active }]
   history: [],             // [{ d: 'YYYY-MM-DD', t, i, r }] daily portfolio values
   trades: [],              // imported buys and sells: [{ d, sym, qty (+buy / -sell), price, a: 'individual'|'roth' }]
-  view: 'list',            // list | alloc | hist
+  view: 'list',            // list | insights | alloc | hist | night
+  benchmark: 'SPY', showMarkers: true, listOrder: 'default', insightTab: 'impact',
   autoImport: true,        // pick up Fidelity positions CSVs from Downloads
   lastAutoImport: null,
   botEnabled: false,       // host the Midnight Market Discord bot on this PC
@@ -957,6 +1544,8 @@ function sessionNow(m) {
   return 'closed';
 }
 
+const recentBars = new Map();
+
 async function fetchQuote(symbol) {
   const qs = 'range=1d&interval=1m&includePrePost=true';
   const hosts = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
@@ -964,7 +1553,7 @@ async function fetchQuote(symbol) {
   for (const host of hosts) {
     try {
       const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?${qs}&_=${Date.now()}`;
-      const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, cache: 'no-store' });
+      const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, cache: 'no-store', signal: globalThis.AbortSignal?.timeout?.(10000) });
       const j = await r.json().catch(() => null);
       const res = j?.chart?.result?.[0];
       if (!res) {
@@ -978,10 +1567,11 @@ async function fetchQuote(symbol) {
       const reg = period(m, 'regular');
 
       // regular-session points for the sparkline; last point overall for extended hours
-      const spark = [];
+      const spark = [], points = [];
       let lastIdx = -1;
       for (let i = 0; i < ts.length; i++) {
         if (cl[i] == null) continue;
+        if (Number.isFinite(ts[i]) && Number.isFinite(cl[i]) && cl[i]>0) points.push({t:ts[i]*1000,v:cl[i]});
         lastIdx = i;
         if (!reg || (ts[i] >= reg.start && ts[i] < reg.end)) spark.push(cl[i]);
       }
@@ -997,11 +1587,15 @@ async function fetchQuote(symbol) {
         if (extSession) { extPrice = cl[lastIdx]; extTime = t * 1000; }
       }
 
+      if (points.length>1 || m.instrumentType==='MUTUALFUND') {
+        recentBars.set(symbol,{at:Date.now(),data:{points,currency:m.currency || null,prevClose,instrumentType:m.instrumentType}});
+        if (recentBars.size>200) recentBars.delete(recentBars.keys().next().value);
+      }
       const session = sessionNow(m);
       return {
         symbol: symbol.toUpperCase(),
         name: m.shortName || m.longName || symbol.toUpperCase(),
-        price, prevClose,
+        price, prevClose, instrumentType:m.instrumentType,
         extPrice, extSession, extTime,
         currency: m.currency || 'USD',
         spark: spark.length >= 2 ? spark : cl.filter(v => v != null),
@@ -1030,20 +1624,22 @@ ipcMain.handle('quotes:fetch', async (_e, symbols) => {
 const CHART_RANGES = { live: '1m', week: '5m', pm1: '60m', pm3: '60m', py1: '1d', py5: '1d', '1d': '5m', '5d': '15m', '1mo': '1d', '3mo': '1d', '6mo': '1d', '1y': '1d', '5y': '1wk', ytd: '1d' };
 
 async function fetchChart(symbol, range) {
+  const recent=range==='live' && recentBars.get(symbol);
+  if (recent && Date.now()-recent.at<45000) return recent.data;
   const interval = CHART_RANGES[range];
   if (!interval) throw new Error('bad range');
   let lastErr;
   for (const host of ['query1.finance.yahoo.com', 'query2.finance.yahoo.com']) {
     try {
       const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${({ live: '1d', week: '5d', pm1: '1mo', pm3: '3mo', py1: '1y', py5: '5y' })[range] || range}&interval=${interval}&includePrePost=${range === 'live' || range === '1d' || range === '5d'}&_=${Date.now()}`;
-      const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, cache: 'no-store' });
+      const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, cache: 'no-store', signal: globalThis.AbortSignal?.timeout?.(10000) });
       const j = await r.json().catch(() => null);
       const res = j?.chart?.result?.[0];
       if (!res) throw new Error(j?.chart?.error?.description || `HTTP ${r.status}`);
       const ts = res.timestamp || [], cl = res.indicators?.quote?.[0]?.close || [];
       const points = [];
       for (let i = 0; i < ts.length; i++) if (cl[i] != null) points.push({ t: ts[i] * 1000, v: cl[i] });
-      return { points, prevClose: res.meta?.chartPreviousClose ?? res.meta?.previousClose ?? null };
+      return { points, instrumentType:res.meta?.instrumentType, currency:res.meta?.currency || null, prevClose: res.meta?.chartPreviousClose ?? res.meta?.previousClose ?? null };
     } catch (e) { lastErr = e; }
   }
   throw lastErr || new Error('Failed');
@@ -1132,7 +1728,8 @@ function parseFidelityActivity(text) {
     if (/split/i.test(act)) continue;                                          // chart prices are already split-adjusted
     let qty = num(r[iQty]);
     if (/dividend received|interest earned|cap gain/i.test(act) && iAmt >= 0 && num(r[iAmt]) > 0) {   // cash dividends, for the dividend tracker
-      divs.push({ d: `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`, sym, amt: num(r[iAmt]),
+      const kind = /cap gain/i.test(act) ? 'Capital gain' : /interest/i.test(act) ? 'Interest' : 'Dividend';
+      divs.push({ kind, d: `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`, sym, amt: num(r[iAmt]),
         acct: [iAcct >= 0 ? r[iAcct] : '', iNum >= 0 ? r[iNum] : ''].join(' ').trim(), num: iNum >= 0 ? String(r[iNum] || '').trim() : '' });
       continue;
     }
@@ -1147,10 +1744,12 @@ function parseFidelityActivity(text) {
 }
 
 function applyTrades(list, fallback) {
-  const single = !list.some(t => t.acct);
+  const receipts = list.divs || [];
+  const single = ![...list, ...receipts].some(t => t.acct);
   const bucket = (a) => /roth/i.test(a) ? 'roth' : /individual|brokerage|joint/i.test(a) ? 'individual' : (single ? fallback : 'individual');
   const add = list.map(t => ({ d: t.d, sym: t.sym, qty: t.qty, price: t.price, amt: t.amt, act: t.act, n: t.num || '', a: bucket(t.acct) }));
-  if (!add.length) return null;
+  const dAdd = receipts.map(t => ({ d:t.d, sym:t.sym, amt:t.amt, n:t.num || '', a:bucket(t.acct), kind:t.kind || 'Payout' }));
+  if (!add.length && !dAdd.length) return null;
   const span = {};
   for (const t of add) { const x = span[t.a] || (span[t.a] = { lo: t.d, hi: t.d }); if (t.d < x.lo) x.lo = t.d; if (t.d > x.hi) x.hi = t.d; }
   // a different Fidelity account number for the same tab means a different person's history: drop the old one entirely
@@ -1158,16 +1757,29 @@ function applyTrades(list, fallback) {
   const keep = (data.trades || []).filter(t => !(span[t.a] && t.d >= span[t.a].lo && t.d <= span[t.a].hi))
     .filter(t => !(nums[t.a] && !nums[t.a].has(t.n || '')));
   data.trades = [...keep, ...add].sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
-  // dividends from the same file (same replace-by-dates rule)
-  const dAdd = (list.divs || []).map(t => ({ d: t.d, sym: t.sym, amt: t.amt, n: t.num || '', a: bucket(t.acct) }));
-  data.dividends = [...(data.dividends || []).filter(t => !(span[t.a] && t.d >= span[t.a].lo && t.d <= span[t.a].hi)).filter(t => !(nums[t.a] && !nums[t.a].has(t.n || ''))), ...dAdd]
-    .sort((a, b) => a.d < b.d ? -1 : 1);
+  // Dividend-only downloads replace payouts independently of trades. A payout
+  // outside the file's trade dates must not be duplicated on a second import.
+  const dSpan = {}, dNums = {...nums};
+  for (const t of dAdd) {
+    const x = dSpan[t.a] ||= { lo:t.d, hi:t.d };
+    if (t.d < x.lo) x.lo = t.d;
+    if (t.d > x.hi) x.hi = t.d;
+    if (t.n) (dNums[t.a] ||= new Set()).add(t.n);
+  }
+  data.dividends = [...(data.dividends || []).filter(t => {
+    const x = dSpan[t.a];
+    return !(x && t.d >= x.lo && t.d <= x.hi) && (!dNums[t.a] || dNums[t.a].has(t.n || ''));
+  }), ...dAdd].sort((a,b) => a.d.localeCompare(b.d));
+  if (!add.length) {
+    save();
+    return `Imported ${dAdd.length} payout${dAdd.length === 1 ? '' : 's'}`;
+  }
   // buys and sells newer than your last positions update change your share counts (so the history file alone keeps you current)
   const changed = [];
   for (const a of Object.keys(span)) {
     const asOf = (data.holdingsAsOf || {})[a];
     if (!asOf) { (data.holdingsAsOf = data.holdingsAsOf || {})[a] = span[a].hi; continue; }   // first import: assume positions are current
-    const newer = add.filter(t => t.a === a && t.d > asOf);
+    const newer = add.filter(t => t.a === a && t.d > asOf).sort((a,b) => a.d.localeCompare(b.d));
     if (!newer.length) continue;
     const list2 = (data.accounts[a] || []).map(h => ({ ...h }));
     for (const t of newer) {
@@ -1200,19 +1812,33 @@ ipcMain.handle('import:activity', async (_e, fallback) => {
   });
   if (r.canceled || !r.filePaths.length) return { canceled: true };
   // each file only replaces its own dates, so several 90-day downloads stack into one long history
-  let files = 0, trades = 0; const bad = [];
+  let files = 0, trades = 0, payouts = 0;
+  const bad = [], batches = [], initial = { ...(data.holdingsAsOf || {}) };
   for (const f of r.filePaths) {
     try {
       const list = parseFidelityActivity(fs.readFileSync(f, 'utf8'));
-      if (!list.length) { bad.push(path.basename(f)); continue; }
-      applyTrades(list, ACCOUNTS.includes(fallback) ? fallback : 'individual');
-      files++; trades += list.length;
+      if (!list.length && !list.divs.length) { bad.push(path.basename(f)); continue; }
+      batches.push(list);
     } catch { bad.push(path.basename(f)); }
   }
-  if (!files) return { error: bad.length > 1 ? 'None of those files had Fidelity buys or sells in them.' : 'That file doesn\'t look like Fidelity history (Activity & Orders → History → Download).' };
+  if (!batches.length) return { error: 'No trades or payouts found. Choose a Fidelity activity history CSV.' };
+  // Apply chronologically. First-time imports assume the positions already
+  // represent the latest snapshot, even when several files are selected.
+  const latest = list => list.reduce((d,t) => t.d>d ? t.d : d,'');
+  batches.sort((a,b) => latest(a).localeCompare(latest(b)));
+  const firstAsOf = {};
+  for (const list of batches) {
+    for (const a of ACCOUNTS) if (!initial[a]) delete (data.holdingsAsOf || {})[a];
+    applyTrades(list, ACCOUNTS.includes(fallback) ? fallback : 'individual');
+    for (const a of ACCOUNTS) if (!initial[a] && data.holdingsAsOf?.[a] > (firstAsOf[a] || '')) firstAsOf[a] = data.holdingsAsOf[a];
+    files++; trades += list.length; payouts += list.divs.length;
+  }
+  data.holdingsAsOf = { ...(data.holdingsAsOf || {}), ...firstAsOf };
+  save();
   const all = data.trades || [];
   const since = all.length ? new Date(all[0].d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
-  return { summary: `Imported ${trades} buys and sells from ${files} file${files > 1 ? 's' : ''}. History now goes back to ${since}` + (bad.length ? ` (skipped ${bad.join(', ')})` : ''), store: publicData() };
+  const counts = [trades && `${trades} buys and sells`, payouts && `${payouts} payout${payouts === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
+  return { summary: `Imported ${counts} from ${files} file${files > 1 ? 's' : ''}` + (since ? `. History starts ${since}` : '') + (bad.length ? ` (skipped ${bad.join(', ')})` : ''), store: publicData() };
 });
 
 ipcMain.handle('trades:clear', () => { data.trades = []; data.dividends = []; data.holdingsAsOf = {}; save(); return publicData(); });
@@ -1327,10 +1953,10 @@ async function weeklyReturn() {
   return then > 0 ? +(now / then - 1).toFixed(5) : null;
 }
 
-const todayET = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+const todayET = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York' }).format(new Date());
 
 async function nasdaq(p) {
-  const r = await require('electron').net.fetch('https://api.nasdaq.com' + p, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) MidnightMarket', Accept: 'application/json' } });
+  const r = await require('electron').net.fetch('https://api.nasdaq.com' + p, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) MidnightMarket', Accept: 'application/json' }, signal:globalThis.AbortSignal?.timeout?.(9000) });
   if (!r.ok) throw new Error('Nasdaq ' + r.status);
   return r.json();
 }
@@ -1384,8 +2010,8 @@ const infoCache = {};
 
 async function stockInfo(sym) {
   const c = infoCache[sym] || (data.infoCache || {})[sym];
-  if (c && Date.now() - c.at < 12 * 3600e3) return c;
-  const out = { sym, at: Date.now(), sector: null, industry: null, fund: false, annualDiv: null, upcoming: [] };
+  if (c && Date.now() - c.at < (c.unavailable ? 15*60e3 : 12*3600e3)) return c;
+  const out = { sym, at: Date.now(), sector: null, industry: null, fund: false, annualDiv: null, upcoming: [], unavailable:true };
   for (const cls of ['stocks', 'etf', 'mutualfunds']) {
     try {
       const j = await nasdaq(`/api/quote/${encodeURIComponent(sym)}/summary?assetclass=${cls}`);
@@ -1395,6 +2021,7 @@ async function stockInfo(sym) {
       out.industry = sd.Industry ? sd.Industry.value : null;
       try {
         const d = (await nasdaq(`/api/quote/${encodeURIComponent(sym)}/dividends?assetclass=${cls}`)).data || {};
+        out.unavailable = false;
         const ad = parseFloat(String(d.annualizedDividend || '').replace(/[$,]/g, ''));
         out.annualDiv = isFinite(ad) && ad > 0 ? ad : null;
         const today = todayET();
@@ -1404,6 +2031,13 @@ async function stockInfo(sym) {
       break;
     } catch {}
   }
+  if (out.unavailable && c) {
+    if (!out.sector) { out.sector = c.sector; out.industry=c.industry; out.fund=c.fund; }
+    const cachedAt = c.cachedAt || c.at;
+    if (c.annualDiv && Date.now()-cachedAt < 7*864e5) {
+      out.annualDiv=c.annualDiv; out.upcoming=c.upcoming||[]; out.cachedAt=cachedAt;
+    }
+  }
   infoCache[sym] = out;
   data.infoCache = { ...(data.infoCache || {}), [sym]: out };
   return out;
@@ -1411,7 +2045,13 @@ async function stockInfo(sym) {
 
 ipcMain.handle('info:get', async (_e, syms) => {
   const out = {};
-  for (const s of (syms || []).slice(0, 60)) { try { out[s] = await stockInfo(s); } catch {} }
+  const queue = [...new Set(syms || [])].slice(0,60);
+  await Promise.all(Array.from({length:Math.min(4,queue.length)}, async () => {
+    while (queue.length) {
+      const sym = queue.shift();
+      try { out[sym] = await stockInfo(sym); } catch {}
+    }
+  }));
   save();
   return out;
 });
@@ -1470,6 +2110,7 @@ ipcMain.handle('discord:unlink', () => { delete data.discordLink; save(); return
 
 function publicData() {
   const { alpacaSecretEnc, alpacaSecretPlain, botTokenEnc, xBearerEnc, discordLink, botState, ...pub } = data;
+  pub.displayName = typeof APP_NAME === 'string' ? APP_NAME : 'Midnight Market';
   pub.botHasToken = !!botTokenEnc;
   pub.botHasX = !!xBearerEnc;
   pub.discordLinked = !!discordLink;
@@ -1525,7 +2166,7 @@ ipcMain.handle('store:set', (_e, patch) => {
     discordLink: (code) => invoke('discord:link', code),
     discordUnlink: () => invoke('discord:unlink'),
     notify: (title, body) => { nativeCall('notify', { title, body }); },
-    version: async () => 'v' + (await nativeCall('version')) + ' (screens 58)',
+    version: async () => 'v' + (await nativeCall('version')) + ' (screens 59)',
     checkUpdates: () => { nativeCall('checkUpdates'); },
     kvGet: (k) => nativeCall('kvGet', { key: String(k) }).then(v => v == null ? null : JSON.parse(v)).catch(() => null),
     kvSet: (k, v) => nativeCall('kvSet', { key: String(k), value: JSON.stringify(v) }),
@@ -1542,13 +2183,504 @@ ipcMain.handle('store:set', (_e, patch) => {
 
 </script>
 <script>
+// Shared, dependency-free portfolio calculations. No network, storage or DOM access.
+const MM = (() => {
+  'use strict';
+  const dayMs = 86400000;
+  const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+  const etDay = t => dayFormat.format(t);
+  // Resolve a U.S. market date at the given local hour, including daylight saving time.
+  const zoneHour = new Intl.DateTimeFormat('en-US', { timeZone:'America/New_York', hour:'2-digit', hourCycle:'h23' });
+  const dayOffsets = new Map();
+  function marketTime(day, hour = 16, minute = 0) {
+    if (!dayOffsets.has(day)) {
+      const utc = Date.parse(day + 'T16:00:00Z');
+      if (!Number.isFinite(utc)) return NaN;
+      dayOffsets.set(day, 16 - Number(zoneHour.format(utc)));
+    }
+    return Date.parse(day + 'T00:00:00Z') + (hour + dayOffsets.get(day)) * 3600000 + minute * 60000;
+  }
+  // Keep the target cadence measured from request start, with no overlapping polls.
+  function pollDelay(seconds,elapsedMs) {
+    const interval=Math.max(2,Number(seconds)||2)*1000;
+    return Math.max(250,interval - Math.max(0,elapsedMs || 0));
+  }
+  function ticker(value) {
+    const s = String(value || '').trim().toUpperCase();
+    return /^[A-Z][A-Z0-9]{0,9}([.-][A-Z0-9]{1,3})?$/.test(s) ? s : '';
+  }
+  function summarize(items, quotes, errors = {}) {
+    const positions = new Map();
+    for (const h of items) {
+      if (!h.symbol || !(h.shares > 0)) continue;
+      positions.set(h.symbol, (positions.get(h.symbol) || 0) + Number(h.shares));
+    }
+    const rows = [], missing = [], cached = [];
+    let total = 0, previous = 0, gains = 0, losses = 0;
+    for (const [sym, qty] of positions) {
+      const q = quotes[sym];
+      if (!(q?.price > 0 && q.prevClose > 0) || (q.currency && q.currency !== 'USD')) { missing.push(sym); continue; }
+      if (errors[sym]) cached.push(sym);
+      const value = qty * q.price, delta = value - qty * q.prevClose;
+      total += value;
+      previous += qty * q.prevClose;
+      if (delta > 0) gains += delta;
+      if (delta < 0) losses += delta;
+      rows.push({sym, qty, value, delta, move: q.price / q.prevClose - 1});
+    }
+    for (const r of rows) {
+      r.weight = r.value / total;
+      r.impact = r.delta / previous;
+    }
+    return { rows: rows.sort((a,b) => Math.abs(b.delta) - Math.abs(a.delta)), total, previous, gains, losses, missing, cached };
+  }
+  function shock(summary, symbol, percent) {
+    if (summary.missing.length || !summary.total || !Number.isFinite(percent) || percent < -100) return null;
+    const value = symbol === '*' ? summary.total : summary.rows.find(r => r.sym === symbol)?.value;
+    if (!value) return null;
+    const change = value * percent / 100;
+    return { change, fraction: change / summary.total, future: summary.total + change, weight: value / summary.total };
+  }
+
+  // A month on the forecast is an allocation of the current indicated annual rate,
+  // never a claim that a company has declared a payment for that date.
+  const monthAt = (day, offset) => {
+    const d = new Date(day.slice(0,7) + '-01T12:00:00Z');
+    d.setUTCMonth(d.getUTCMonth() + offset);
+    return d.toISOString().slice(0,7);
+  };
+  function income(items, payouts, info, today) {
+    const past = Array.from({length:12}, (_,i) => ({ month:monthAt(today, i-11), value:0, payments:[] }));
+    const future = Array.from({length:12}, (_,i) => ({ month:monthAt(today, i+1), value:0, payments:[] }));
+    const positions = new Map(), up = [], rates = [], uncovered = [];
+    let annual = 0, allocated = 0;
+    for (const h of items) if (+h.shares > 0) positions.set(h.symbol, (positions.get(h.symbol) || 0) + Number(h.shares));
+    for (const d of payouts) {
+      if (!(d.amt > 0) || d.d > today) continue;
+      const bucket = past.find(m => m.month === d.d.slice(0,7));
+      if (bucket) {
+        bucket.value += +d.amt;
+        bucket.payments.push({ sym:d.sym, value:+d.amt, date:d.d, kind:d.kind || 'Payout' });
+      }
+    }
+    for (const [sym, qty] of positions) {
+      const inf = info[sym];
+      for (const p of inf?.upcoming || []) {
+        const date = p.pay || p.ex;
+        if (date && date >= today && p.amt > 0) up.push({ sym, date, pay:p.pay, ex:p.ex, value:p.amt * qty });
+      }
+      if (!(inf?.annualDiv > 0)) { uncovered.push(sym); continue; }
+      const yearly = inf.annualDiv * qty;
+      annual += yearly;
+      // Require at least two distinct historical payment months. Count months once
+      // even if the same ticker was held in both accounts. Exclude known non-dividends.
+      const months = new Set(payouts.filter(d => d.sym === sym && d.d <= today && d.amt > 0 &&
+        d.d.slice(0,7) >= past[0].month && (!d.kind || d.kind === 'Dividend')).map(d => d.d.slice(5,7)));
+      const mapped = months.size >= 2;
+      rates.push({sym, yearly, mapped});
+      if (!mapped) continue;
+      allocated += yearly;
+      for (const m of future) if (months.has(m.month.slice(5))) {
+        const value = yearly / months.size;
+        m.value += value;
+        m.payments.push({sym, value, kind:'Estimate'});
+      }
+    }
+    return { past, future, annual, allocated, uncovered, rates:rates.sort((a,b)=>b.yearly-a.yearly), up:up.sort((a,b)=>a.date.localeCompare(b.date)) };
+  }
+
+  // Use complete, common close-to-close intervals. Failing a required quote
+  // invalidates both adjacent intervals rather than silently assuming $0.
+  function riskSeries(series, benchmark, sharesAt, adjust, since, today) {
+    const daily = points => {
+      const map = new Map();
+      for (const p of points || []) {
+        if (!Number.isFinite(p.t) || !(p.v > 0)) continue;
+        const day = etDay(p.t);
+        if (day >= since && day < today) map.set(day, p.v);
+      }
+      return map;
+    };
+    const ref = daily(benchmark), lines = series.map(s => ({ sym:s.sym, values:daily(s.points) }));
+    const days = [...new Set([...ref.keys(), ...lines.flatMap(l => [...l.values.keys()])])].sort();
+    const chunks = [];
+    let segment = [], last = 0;
+    for (const day of days) {
+      const t = marketTime(day);
+      let value = 0;
+      for (const l of lines) {
+        const sh = sharesAt(l.sym,t);
+        if (sh > 0) value += sh * l.values.get(day);
+      }
+      if (!Number.isFinite(value) || value <= 0 || !ref.has(day) || t - last > 5 * dayMs) {
+        if (segment.length) chunks.push(segment);
+        segment = [];
+      }
+      if (Number.isFinite(value) && value > 0 && ref.has(day)) segment.push({ t, v:value, b:ref.get(day), day });
+      last = t;
+    }
+    if (segment.length) chunks.push(segment);
+    // Use a contiguous window ending on the last paired close for drawdown.
+    const pts = chunks.at(-1) || [];
+    if (pts.length < 2 || pts.at(-1).day !== days.at(-1)) return { n:0 };
+    const a = adjust(pts);
+    const pairs = [];
+    for (let i=1;i<pts.length;i++) {
+      const g = a.line[i-1].v;
+      if (!(g > 0 && a.line[i].v > 0)) return {n:0};
+      pairs.push([a.line[i].v/g-1, pts[i].b/pts[i-1].b-1]);
+    }
+    return { ...risk(pairs), from:pts[0].day, to:pts.at(-1).day, possible:days.length-1 };
+  }
+  function risk(pairs) {
+    const n = pairs.length;
+    if (n < 20 || pairs.some(([x,y]) => !Number.isFinite(x) || !Number.isFinite(y))) return { n };
+    const xAvg = pairs.reduce((s,p)=>s+p[0],0)/n, yAvg = pairs.reduce((s,p)=>s+p[1],0)/n;
+    let xx = 0, yy = 0, xy = 0, wealth = 1, peak = 1, worst = 0;
+    const draw = [0];
+    for (const [x,y] of pairs) {
+      xx += (x-xAvg)**2; yy += (y-yAvg)**2; xy += (x-xAvg)*(y-yAvg);
+      wealth *= 1+x;
+      peak = Math.max(wealth,peak);
+      draw.push(wealth/peak-1);
+      worst = Math.min(worst,draw.at(-1));
+    }
+    return { n, beta: yy > 1e-16 ? xy/yy : null, corr: xx > 1e-16 && yy > 1e-16 ? Math.min(1,Math.max(-1,xy/Math.sqrt(xx*yy))) : null,
+      vol: Math.sqrt(xx/(n-1)*252), draw, worst };
+  }
+  function events(trades, payouts, sym, scope='total') {
+    const include = t => (!sym || t.sym === sym) && (scope==='total' || scope===t.a) && /^\d{4}-\d{2}-\d{2}$/.test(t.d);
+    return [
+      ...trades.filter(include).map(t=>({ ...t, type:/reinvest/i.test(t.act || '') ? 'R' : t.qty<0 ? 'S' : 'B' })),
+      ...payouts.filter(include).map(t=>({ ...t, type:'D' }))
+    ].sort((a,b)=>a.d.localeCompare(b.d));
+  }
+  // Activity dates have no execution time. Anchor to the day's bar, then cluster
+  // markers in screen space so zooming separates nearby actions.
+  function clusters(points, events, xAt, width, weekly=false) {
+    if (!points.length || !events.length) return [];
+    const dates = points.map(p=>etDay(p.t));
+    const first = dates[0], end = weekly ? etDay(points.at(-1).t + 6*dayMs) : dates.at(-1);
+    let i = 0;
+    const groups = [];
+    for (const e of events) {
+      if (e.d < first || e.d > end) continue;
+      while (i+1 < dates.length && dates[i+1] <= e.d) i++;
+      if (!weekly && dates[i] !== e.d) continue;
+      const x = Math.min(width-11,Math.max(11,xAt(i)));
+      if (!groups.length || x-groups.at(-1).x >= 24) groups.push({x, items:[]});
+      groups.at(-1).items.push(e);
+    }
+    return groups;
+  }
+  return { etDay, marketTime, pollDelay, ticker, summarize, shock, income, riskSeries, risk, events, clusters };
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = MM;
+
+
+// UI for the portfolio tools, shared by Electron and the native iPhone web view.
+// Loaded before renderer.js. All host access goes through its existing bridge.
+const Insights = (() => {
+  'use strict';
+  const dayMs = 86400000;
+  const money = n => n == null ? '—' : fmtMoney(n);
+  const percent = n => Number.isFinite(n) ? (n*100).toFixed(2) + '%' : '—';
+  const dateLabel = (d, year=false) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US',
+    {month:'short', day:'numeric', year:year?'numeric':undefined, timeZone:'UTC'});
+  const monthLabel = (d, short=false) => new Date(d + '-01T12:00:00Z').toLocaleDateString('en-US',
+    {month:short?'short':'long', year:short?undefined:'numeric', timeZone:'UTC'});
+  const note = (t, kind='') => `<p class="caption ${kind}">${t}</p>`;
+  const heading = (name,right='') => `<div class="ins-heading"><b>${name}</b><span>${right}</span></div>`;
+  const badge = (label,value,color='') => `<div><span>${label}</span><b class="${color}">${value}</b></div>`;
+  const metric = (...items) => `<div class="readouts">${items.join('')}</div>`;
+  const switcher = (name, labels, selected) => `<div class="seg sm switcher">${Object.entries(labels).map(([v,label]) =>
+    `<button data-${name}="${v}" aria-pressed="${selected===v}" class="${selected===v?'on':''}">${label}</button>`).join('')}</div>`;
+  const benchSymbol = () => MM.ticker(store.benchmark) || 'SPY';
+  const scope = () => store.insightScope === 'acct' && !isWatchTab() ? store.activeAccount : 'total';
+  const tool = () => ['income','risk','scenario'].includes(store.insightTab) ? store.insightTab : 'impact';
+  const scopedHoldings = () => scope() === 'total' ? allHoldings() : holdings();
+  const scopedPayouts = () => (store.dividends || []).filter(t=>scope()==='total' || t.a===scope());
+  const warnings = s => (s.missing.length ? note(`Incomplete USD prices · ${esc(s.missing.join(', '))} excluded.`,'warn') : '') +
+    (s.cached.length ? note(`Last known prices · ${esc(s.cached.join(', '))}`,'warn') : '');
+  const eventNames = {B:'Buy',S:'Sell',D:'Payout',R:'Reinvestment'};
+  let period = '3m', incomeMode = 'future', monthIndex = null, scenarioSym = '*', scenarioMove = -5;
+  let riskKey = '', riskTime = 0, riskSerial = 0, compareSerial = 0;
+  let viewKey = '', patchID = 0;
+  async function save(patch) {
+    const id = ++patchID;
+    const updated = await api.setStore(patch);
+    if (id !== patchID) return;
+    store = updated;
+    render();
+  }
+  function impact(s) {
+    if (!s.rows.length) return note('Waiting for prices to calculate today’s changes.') + warnings(s);
+    const largest = Math.max(...s.rows.map(r=>Math.abs(r.delta))) || 1;
+    const ups = s.rows.filter(r=>r.delta>0).length, downs = s.rows.filter(r=>r.delta<0).length;
+    const total = s.gains+s.losses;
+    return heading('Today’s impact', `<span class="up">${ups} up</span> &nbsp; <span class="down">${downs} down</span>`) +
+      metric(badge('Gainers',fmtSigned(s.gains),'up'),badge('Decliners',fmtSigned(s.losses),'down'),badge(s.missing.length?'Subtotal':'Net change',fmtSigned(total),cls(total))) +
+      warnings(s) + `<div class="impact-label"><span>Holding</span><span>Daily dollar change</span><span>Impact¹</span></div>` +
+      s.rows.map(r=>`<button class="driver tap" data-sym="${esc(r.sym)}">
+        <span><b>${esc(r.sym)}</b><small class="${cls(r.move)}">${fmtPct(r.move)}</small></span>
+        <span class="diverge"><i class="${cls(r.delta)}" style="width:${Math.abs(r.delta)/largest*49}%"></i></span>
+        <span><b class="${cls(r.delta)}">${fmtSigned(r.delta)}</b><small>${r.impact>0?'+':''}${(r.impact*100).toFixed(2)} pp</small></span>
+      </button>`).join('') +
+      note('¹ Each holding’s dollar move divided by the previous value of the priced holdings, in percentage points. Uses current shares and regular session prices.');
+  }
+  function income() {
+    const info = {...(store.infoCache || {}), ...infoMap};
+    const data = MM.income(scopedHoldings(), scopedPayouts(), info, etDate());
+    const cached = data.rates.filter(x=>info[x.sym]?.cachedAt).map(x=>x.sym);
+    const projected = incomeMode === 'future', series = projected ? data.future : data.past;
+    const max = Math.max(.01,...series.map(m=>m.value));
+    const received = data.past.reduce((n,m)=>n+m.value,0);
+    const selected = monthIndex ?? Math.max(0, series.findIndex(m=>m.value>0));
+    const month = series[selected], count = data.rates.length, total = data.uncovered.length + count;
+    const chart = `<div class="month-bars">${series.map((m,i)=>`<button data-month="${i}" class="${selected===i?'on':''}" aria-pressed="${selected===i}"
+        title="${monthLabel(m.month)} · ${money(m.value)}" aria-label="${monthLabel(m.month)}, ${money(m.value)}">
+        <i style="--h:${100*m.value/max}%"></i><span>${monthLabel(m.month,true).slice(0,1)}</span></button>`).join('')}</div>`;
+    const lines = month.payments.map(p=>`<div class="ins-line"><b>${esc(p.sym)}</b><span>${p.date?dateLabel(p.date)+' · ':''}${esc(p.kind)}</span><b>${money(p.value)}</b></div>`).join('');
+    return heading('Dividend income',`${count} of ${total} with rates`) +
+      metric(badge('Est. yearly',money(count?data.annual:null),'mint'),badge('Monthly avg.',money(count?data.annual/12:null)),badge('Received¹',money(scopedPayouts().length?received:null))) +
+      (cached.length ? note('Using last known dividend rates for '+esc(cached.join(', '))+'.','warn') : '') +
+      switcher('income',{future:'Next 12 months',past:'Received'},incomeMode) +
+      (series.some(m=>m.value) ? chart + heading(monthLabel(month.month),`${projected?'Est. ':''}${money(month.value)}`) +
+        (lines || note(projected?'No projected payouts for this month.':'No receipts imported for this month.')) :
+        note(projected?'A monthly forecast needs a current annual rate and at least two payment months in your imported history.':'Import Fidelity activity to see payouts by month.')) +
+      (projected && data.annual ? note(`${money(data.allocated)} allocated using payment months in your history. ${data.allocated + .005 < data.annual ? money(data.annual-data.allocated)+' lacks a payment pattern. ':''}Estimates use today’s shares and annual rates. Dates and amounts can change.`) : '') +
+      (data.up.length ? heading('Upcoming payouts','At current shares') + data.up.map(u=>`<div class="ins-line">
+        <b>${esc(u.sym)}</b><span>${u.ex?'Ex '+dateLabel(u.ex):''}${u.pay?' · Pays '+dateLabel(u.pay):''}</span><b>~${money(u.value)}</b></div>`).join('') +
+        note('Eligibility depends on holdings before the ex-dividend date.') : '') +
+      (count ? heading('Annual estimates') + data.rates.map(r=>`<button class="ins-line tap" data-sym="${esc(r.sym)}"><b>${esc(r.sym)}</b><span>${r.mapped?'':'Timing unknown'}</span><b>${money(r.yearly)}</b></button>`).join('') : '') +
+      (data.uncovered.length ? note(`No annual rate available for ${esc(data.uncovered.join(', '))}. These holdings are excluded from estimates.`) : '') +
+      note('¹ Imported payouts for this month and the previous 11 months, including reinvested income and distributions. Missing months may reflect incomplete imports.');
+  }
+  function scenario(s) {
+    if (!s.rows.length || s.missing.length) return heading('What if') + warnings(s) + note('This calculator needs a regular-session USD price for every holding.');
+    if (scenarioSym!=='*' && !s.rows.some(r=>r.sym===scenarioSym)) scenarioSym='*';
+    const options = [...s.rows].sort((a,b)=>b.value-a.value);
+    return heading('What if','Hypothetical price change') + warnings(s) +
+      `<div class="shock-controls"><select id="shockSymbol" aria-label="Holding to simulate">
+        <option value="*">All holdings</option>
+        ${options.map(r=>`<option value="${esc(r.sym)}" ${r.sym===scenarioSym?'selected':''}>${esc(r.sym)} · ${percent(r.weight)}</option>`).join('')}
+      </select><output id="shockMove"></output></div>
+      <input type="range" id="shockSlider" min="-50" max="50" step="0.5" aria-label="Simulated move in percent" value="${scenarioMove}">
+      <div class="shock-jumps">${[-20,-10,-5,0,5,10,20].map(n=>`<button data-move="${n}">${n===0?'Reset':(n>0?'+':'')+n+'%'}</button>`).join('')}</div>
+      <div id="shockResult" aria-live="polite"></div>` +
+      note('Uses regular-session prices. All other positions stay flat. No trades, alerts or saved holdings change.');
+  }
+  function updateShock() {
+    const slider = $('shockSlider');
+    if (!slider) return;
+    const s = MM.summarize(scopedHoldings(),quotes,errors);
+    const result = MM.shock(s, scenarioSym, scenarioMove);
+    if (!result) return;
+    const c = cls(result.change);
+    $('shockMove').textContent = fmtPct(scenarioMove/100);
+    $('shockMove').className = c;
+    slider.style.setProperty('--move', (50+scenarioMove)+'%');
+    $('shockResult').innerHTML = `<div class="shock-total"><span>Simulated balance</span><b>${money(result.future)}</b>
+      <small class="${c}">${fmtSigned(result.change)} &nbsp; (${fmtPct(result.fraction)})</small></div>` +
+      metric(badge('Current balance',money(s.total)),badge('Exposed',percent(result.weight)));
+  }
+  function drawdown(result) {
+    const min = Math.min(-.001,result.worst);
+    const points = result.draw.map((v,i)=>`${(i/result.n*320).toFixed(2)},${(v/min*52+4).toFixed(2)}`).join(' ');
+    return `<svg class="drawdown" viewBox="0 0 320 60" preserveAspectRatio="none" aria-label="Declines from previous high">
+      <defs><linearGradient id="riskFill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--red)" stop-opacity=".02"/><stop offset="1" stop-color="var(--red)" stop-opacity=".35"/></linearGradient></defs>
+      <polygon points="0,4 ${points} 320,4" fill="url(#riskFill)"/><path d="M0 4H320" stroke="var(--line)"/>
+      <polyline points="${points}" stroke="var(--red)" stroke-width="1.6" stroke-linejoin="round" fill="none"/></svg>`;
+  }
+  async function loadRisk() {
+    const ref = benchSymbol(), account = scope(), shares = {};
+    for (const h of scopedHoldings()) shares[h.symbol] = (shares[h.symbol] || 0) + Number(h.shares);
+    const key = JSON.stringify([account,ref,period,shares,etDate(),tradesFor(account).map(t=>[t.sym,t.d,t.qty,t.price,t.amt,t.act])]);
+    if (riskKey===key && Date.now()-riskTime < 15*60000 && $('riskReadout')) return;
+    const serial = ++riskSerial;
+    riskKey=key; riskTime=Date.now();
+    const body = $('toolBody');
+    body.innerHTML = heading('Portfolio risk',switcher('period',{'3m':'3M','1y':'1Y'},period)) +
+      `<div class="ins-line"><span>Price benchmark</span><button data-bench class="token">${esc(ref)} ▾</button></div>
+      <div id="riskReadout" role="status">${note('Matching daily closing prices…')}</div>`;
+    const target = $('riskReadout'), valid = () => serial===riskSerial && target.isConnected && tool()==='risk' && currentView()==='insights';
+    const sinceTime = Date.now() - (period==='3m'?92:366)*dayMs;
+    const held = sharesOverTime(account,shares);
+    const syms = held.syms(sinceTime);
+    const failed = msg => {
+      if (valid()) target.innerHTML = note(msg) + '<button class="link-btn" data-retry>Try again</button>';
+    };
+    try {
+      const load = async sym => {
+        const d = await getChart(sym,'py1',3600000);
+        if (d.currency && d.currency!=='USD' && syms.includes(sym)) throw new Error('USD prices needed');
+        return d.points;
+      };
+      const [lines, benchmark] = await Promise.all([
+        Promise.all(syms.map(async sym=>({sym,points:await load(sym)}))),load(ref)
+      ]);
+      if (!valid()) return;
+      const r = MM.riskSeries(lines,benchmark,held.at,pts=>flowAdjust(account,pts),etDate(new Date(sinceTime)),etDate());
+      if (r.n < 20 || r.vol == null) return failed(`Only ${r.n} consecutive daily returns matched. At least 20 are needed. Check your activity, or choose a longer range or a different benchmark.`);
+      target.innerHTML = metric(badge('Beta', r.beta==null?'—':r.beta.toFixed(2),'violet'),badge('Correlation',r.corr==null?'—':r.corr.toFixed(2)),badge('Volatility',percent(r.vol))) +
+        heading('Largest drawdown',`<b class="down">${percent(r.worst)}</b>`) + drawdown(r) +
+        `<div class="risk-dates"><span>${dateLabel(r.from,true)}</span><span>${dateLabel(r.to,true)}</span></div>` +
+        note(`${r.n} matched daily returns vs. ${esc(ref)}. ${r.possible > r.n?'The chart starts after the last gap. ':''}${tradesFor(account).length?'Share counts use imported activity. Missing trades can affect results.':'Estimated using today’s holdings. Import activity for historical share counts.'}`) +
+        note('Beta measures sensitivity to the benchmark. Correlation measures how closely the two move together. Volatility is annualized. Drawdown tracks losses from each previous high. Based on closing prices, excluding today.');
+    } catch { failed('Daily USD prices are unavailable for one or more holdings, or the benchmark is missing.'); }
+  }
+  function renderTool() {
+    const account = scope(), which = tool(), key = which+'|'+account;
+    const el = $('toolBody');
+    if (viewKey!==key) { viewKey=key; riskKey=''; monthIndex=null; el.innerHTML=''; }
+    document.querySelectorAll('#toolTabs button').forEach(b=>{
+      b.classList.toggle('on',b.dataset.tool===which);
+      b.setAttribute('aria-pressed',String(b.dataset.tool===which));
+    });
+    const label = account==='total'?'Both':account==='roth'?'Roth':'Indiv.';
+    $('scopeBtn').textContent=label+' ⇄';
+    $('scopeBtn').setAttribute('aria-label', 'Showing '+ (account==='total'?'both accounts':ACCT_LABEL[account]) +
+      '. Switch to '+(account==='total'?ACCT_LABEL[store.activeAccount]:'both accounts'));
+    if (!scopedHoldings().length && which!=='income') {
+      el.innerHTML = note('No holdings in this account. Switch to both accounts or add a stock.');
+      riskKey='';
+      return;
+    }
+    if (which==='risk') { loadRisk(); return; }
+    if (which==='scenario' && el.contains(document.activeElement) && $('shockSlider') && !scopedHoldings().some(h=>errors[h.symbol]) && !$('toolBody').querySelector('.warn') && !MM.summarize(scopedHoldings(),quotes,errors).missing.length) { updateShock(); return; }
+    const s = MM.summarize(scopedHoldings(),quotes,errors);
+    const html = which==='impact' ? impact(s) : which==='income' ? income() : scenario(s);
+    if (el._previous !== html || !el.firstChild) {
+      const focus = el.contains(document.activeElement) ? [...el.querySelectorAll('button,select,input')].indexOf(document.activeElement) : -1;
+      el.innerHTML=html;
+      el._previous=html;
+      if (focus>=0) el.querySelectorAll('button,select,input')[focus]?.focus({preventScroll:true});
+    }
+    if (which==='scenario') updateShock();
+  }
+  function openComparison() {
+    const dlg = $('compareDialog');
+    const selected = benchSymbol();
+    $('comparePresets').innerHTML = ['SPY','QQQ','DIA','IWM','VOO'].map(sym=>
+      `<button data-ref="${sym}" class="${sym===selected?'on':''}">${sym}</button>`).join('');
+    $('compareInput').value = selected;
+    $('compareMsg').textContent = '';
+    $('compareOff').hidden = store.showBench===false || currentView()!=='list';
+    dlg.showModal();
+    $('compareInput').select();
+  }
+  async function chooseBenchmark(value) {
+    const id = ++compareSerial;
+    const sym = MM.ticker(value);
+    const msg = $('compareMsg');
+    if (!sym) { msg.textContent='Enter a ticker such as QQQ or BRK-B.'; return; }
+    msg.textContent=`Checking ${sym}…`;
+    try {
+      const data = await getChart(sym,'py1',3600000);
+      if (id!==compareSerial || !$('compareDialog').open) return;
+      if (!data?.points?.some(p=>p.v>0)) throw new Error();
+      $('compareDialog').close();
+      await save({benchmark:sym,showBench:true});
+    } catch {
+      if (id===compareSerial) msg.textContent=`No prices for ${sym}. Check the symbol or connection.`;
+    }
+  }
+  function showEvents(events, title='Fidelity activity') {
+    $('eventsTitle').textContent = title;
+    $('eventBody').innerHTML = [...events].reverse().map(e=>{
+      const name = e.type==='D' ? (e.kind || 'Payout') : eventNames[e.type];
+      const amount = e.type==='D' ? money(e.amt) : `${Math.abs(e.qty)} sh${e.price ? ' × '+money(e.price):''}`;
+      return `<div class="event-line"><span class="pin pin-${e.type}">${e.type}</span>
+        <div><b>${esc(e.sym)} · ${esc(name)}</b><small>${dateLabel(e.d,true)} · ${esc(ACCT_LABEL[e.a]||'Account')}</small></div>
+        <b>${amount}</b></div>`;
+    }).join('') + note('Fidelity exports give activity dates. Marker positions do not show execution times.');
+    $('eventsDialog').showModal();
+  }
+  function addMarkers(el, pts, xAt, width, events, weekly=false) {
+    if (!events?.length || !pts.length || store.showMarkers===false) return;
+    const groups = MM.clusters(pts, events, xAt, width, weekly);
+    if (!groups.length) return;
+    const rail = document.createElement('div');
+    rail.className = 'marker-rail';
+    for (const g of groups) {
+      const b=document.createElement('button');
+      const type=g.items[0].type, same=g.items.every(e=>e.type===type);
+      b.className = 'pin pin-'+(same?type:'group');
+      b.style.left = (g.x/width*100)+'%';
+      b.textContent = g.items.length===1?type:g.items.length>99?'99+':g.items.length;
+      b.title = g.items.length===1 ? `${eventNames[type]} · ${g.items[0].sym} · ${dateLabel(g.items[0].d,true)}` : `View ${g.items.length} transactions`;
+      b.setAttribute('aria-label',b.title);
+      b.onclick = ()=>showEvents(g.items);
+      rail.appendChild(b);
+    }
+    el.appendChild(rail);
+  }
+  function detailActivity(sym,pts,weekly) {
+    const slot=$('dActivity');
+    slot.innerHTML='';
+    const items = MM.events(store.trades||[],store.dividends||[],sym);
+    if (!items.length || !pts.length || store.showMarkers===false) return [];
+    const visible = MM.clusters(pts,items,i=>i,300,weekly).flatMap(g=>g.items);
+    if (visible.length) {
+      slot.innerHTML = `<button id="allActivity">${[...new Set(visible.map(t=>t.type))].map(t=>`<span class="key-${t}">${eventNames[t]}</span>`).join('')}<b>${visible.length} event${visible.length===1?'':'s'} ›</b></button>`;
+      $('allActivity').onclick=()=>showEvents(visible,sym+' activity');
+    }
+    return visible;
+  }
+  function init() {
+    $('compareBtn').onclick = openComparison;
+    $('comparePresets').onclick = e=> { if (e.target.dataset.ref) chooseBenchmark(e.target.dataset.ref); };
+    $('compareForm').onsubmit = e=>{ e.preventDefault(); chooseBenchmark($('compareInput').value); };
+    $('compareOff').onclick = ()=>{ $('compareDialog').close(); save({showBench:false}); };
+    $('compareDialog').onclose = ()=>{ compareSerial++; };
+    document.querySelectorAll('.sheet').forEach(d=>{
+      d.querySelector('.sheet-close').onclick=()=>d.close();
+      d.onclick=e=>{ if (e.target===d) {
+        const r=d.getBoundingClientRect();
+        if (e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) d.close();
+      }};
+    });
+    $('scopeBtn').onclick = ()=>save({insightScope:scope()==='total'?'acct':'total'});
+    $('toolTabs').onclick = e=> { if(e.target.dataset.tool) save({insightTab:e.target.dataset.tool}); };
+    $('toolBody').onclick = e=>{
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.hasAttribute('data-bench')) { openComparison(); return; }
+      if (b.hasAttribute('data-retry')) { riskKey=''; renderTool(); return; }
+      if (b.dataset.period) period=b.dataset.period;
+      else if (b.dataset.income) { incomeMode=b.dataset.income; monthIndex=null; }
+      else if (b.dataset.month!=null) monthIndex=+b.dataset.month;
+      else if (b.dataset.move!=null) { $('shockSlider').value=scenarioMove=+b.dataset.move; updateShock(); return; }
+      else return;
+      renderTool();
+    };
+    $('toolBody').onchange = e=> { if (e.target.id==='shockSymbol') {scenarioSym=e.target.value; updateShock();} };
+    $('toolBody').oninput = e=> { if (e.target.id==='shockSlider') {scenarioMove=+e.target.value; updateShock();} };
+    $('sortList').onchange = e=>save({listOrder:e.target.value});
+    $('status').onclick=()=>{ if (!fetching) refresh(); };
+  }
+  function order(a,b) {
+    const x = a.s, y = b.s;
+    if (store.listOrder==='alpha') return a.h.symbol.localeCompare(b.h.symbol);
+    if (!x || !y) return Number(!!y)-Number(!!x);
+    switch (store.listOrder) {
+      case 'best': return y.dayPct-x.dayPct;
+      case 'worst': return x.dayPct-y.dayPct;
+      case 'impact': return Math.abs(y.dayGain)-Math.abs(x.dayGain);
+      default: return isWatchTab()?y.dayPct-x.dayPct:y.value-x.value;
+    }
+  }
+  return { init, render:renderTool, benchSymbol, addMarkers, detailActivity, order, reset:()=>{viewKey='';riskKey='';riskSerial++;} };
+})();
+
+
 // Midnight Market - renderer (shared by the Windows app and the iPhone app)
 const api = window.widget;
 const $ = (id) => document.getElementById(id);
 
 const ACCT_LABEL = { individual: 'Individual', roth: 'Roth IRA' };
 const TAB_LABEL = { individual: 'Individual', roth: 'Roth IRA', watch: 'Watchlist' };
-const MODES = ['Today %', 'Today $', 'All-time $', 'All-time %'];
+const MODES = ['Today %', 'Today $', 'Open P&L $', 'Open P&L %'];
 const MIN_W = 180, MIN_H = 180;
 const CLOSED_SECS = 15;   // overnight / weekends
 const PALETTE = ['#0a84ff', '#30d158', '#ff9f0a', '#bf5af2', '#ff375f', '#64d2ff', '#ffd60a', '#ac8e68', '#5e5ce6', '#8e8e93'];
@@ -1576,7 +2708,7 @@ const watchlist = () => store.watchlist || [];
 const allSymbols = () => [...new Set([...allHoldings().map(h => h.symbol), ...watchlist()])];
 const positionsFor = (sym) => Object.keys(ACCT_LABEL).flatMap(a => (store.accounts[a] || []).filter(h => h.symbol === sym).map(h => ({ acct: a, h })));
 const activeAlerts = (sym) => (store.alerts || []).filter(a => a.symbol === sym && a.active);
-const etDate = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(d);
+const etDate = (d = new Date()) => MM.etDay(d);
 
 // ---------- formatting ----------
 const fmtMoney = (v, cur = 'USD') => {
@@ -1597,7 +2729,7 @@ const livePrice = (q) => q.extPrice ?? q.price;
 // Average cost per share worked out from imported buy/sell history (the same average-cost method Fidelity shows),
 // used when a holding's cost box is empty. Only used when the history adds up to the shares you hold.
 let histCostCache = { src: null, map: null };
-function historyCost(sym, shares) {
+function historyCost(sym, shares, account) {
   if (histCostCache.src !== store.trades) {
     const map = {};   // 'acct|SYM' -> { sh, cost }
     for (const t of [...(store.trades || [])].sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0)) {
@@ -1608,12 +2740,12 @@ function historyCost(sym, shares) {
     histCostCache = { src: store.trades, map };
   }
   for (const [k, p] of Object.entries(histCostCache.map)) {
-    if (!k.endsWith('|' + sym) || !(p.sh > 0)) continue;
+    if (!account || k !== account+'|'+sym || !(p.sh > 0)) continue;
     if (Math.abs(p.sh - shares) <= Math.max(0.001, shares * 0.005)) return p.cost / p.sh;
   }
   return null;
 }
-const costOf = (h) => h.cost != null && h.cost !== '' ? +h.cost : historyCost(h.symbol, +h.shares || 0);
+const costOf = (h) => h.cost != null && h.cost !== '' ? +h.cost : historyCost(h.symbol, +h.shares || 0, Object.keys(ACCT_LABEL).find(k=>store.accounts[k]?.includes(h)));
 function positionStats(h) {
   const q = quotes[h.symbol];
   if (!q || q.price == null) return null;
@@ -1642,7 +2774,7 @@ function totals(list) {
   const sessions = new Set();
   for (const h of list) {
     const s = positionStats(h);
-    if (!s) continue;
+    if (!s || (s.q.currency && s.q.currency!=='USD')) continue;
     any = true;
     value += s.value; prevValue += s.prevValue;
     if (s.lifeGain != null) { anyLife = true; life += s.lifeGain; basis += s.costBasis; }
@@ -1660,6 +2792,22 @@ function totals(list) {
   };
 }
 
+// A static, local night sky. Only the price charts encode financial data.
+function drawSky() {
+  let seed=4217;
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223|0)>>>0)/4294967296;
+  $('stars').innerHTML+=Array.from({length:101},()=>`<circle cx="${Math.floor(rand()*800)}" cy="${Math.floor(rand()*96)}" r="${(.38+rand()*.68).toFixed(1)}" opacity="${(.24+rand()*.68).toFixed(2)}"/>`).join('');
+  $('treeLine').innerHTML=Array.from({length:135},(_,i)=>{
+    const x=222+rand()*582, y=x>659?95-(x-659)*.12:109+6*Math.cos(x/30), size=.14+rand()*(x>695?.77:.39);
+    return `<use href="#pine" transform="translate(${x.toFixed()} ${(y-20*size).toFixed()}) scale(${size.toFixed(2)})"/>`;
+  }).join('');
+  $('ribbons').innerHTML=Array.from({length:40},(_,j)=>{
+    const i=j-19;
+    return `<path d="M30 ${85-i} C172 ${35+i*3} 225 ${128+i} 341 ${64+i*.75} S444 ${119-i*2.4} 589 ${25+i} Q656 ${-11+i*1.75} 828 ${i-5}" opacity="${(.23*(1-Math.abs(i)/21)).toFixed(3)}" stroke-width="1"/>`;
+  }).join('');
+}
+drawSky();
+
 // ---------- sparkline ----------
 function sparkSvg(q) {
   if (!showSpark()) return '<svg class="spark"></svg>';
@@ -1673,9 +2821,14 @@ function sparkSvg(q) {
   const d = pts.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ');
   const color = q.price >= base ? 'var(--green)' : 'var(--red)';
   const by = y(base).toFixed(1);
+  const shade='spark'+(++chartSeq);
   return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    <defs><linearGradient id="${shade}" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="${color}" stop-opacity=".24"/><stop offset="1" stop-color="${color}" stop-opacity=".01"/>
+    </linearGradient></defs>
+    <path d="${d} L${W} ${H} H0Z" fill="url(#${shade})"/>
     <line x1="0" y1="${by}" x2="${W}" y2="${by}" stroke="rgba(255,255,255,.25)" stroke-width="1" stroke-dasharray="2 2"/>
-    <path d="${d}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="${d}" fill="none" stroke="${color}" stroke-width="1.7" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
   </svg>`;
 }
 
@@ -1689,6 +2842,7 @@ function zoomPts(el, pts, args, fn) {
   if (!el._zBound) {
     el._zBound = true;
     el.addEventListener('wheel', (e) => {
+      if (!el._zArgs) return;
       const z = el._z || { a: 0, b: 1 }, r = el.getBoundingClientRect(), f = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
       const n = (el._zN || 2) - 1, minW = Math.min(1, 8 / Math.max(1, n));
       let { a, b } = z, w = b - a;
@@ -1800,17 +2954,15 @@ function drawChart(el, args) {
   svg.addEventListener('pointerdown', (e) => { try { svg.setPointerCapture(e.pointerId); } catch {} anchor = nearest(e.clientX); downX = e.clientX; dragging = false; show(e.clientX); });
   svg.addEventListener('pointerleave', hide);
   svg.addEventListener('pointerup', (e) => { anchor = null; dragging = false; if (e.pointerType !== 'mouse') setTimeout(hide, 1500); else show(e.clientX); });
+  Insights.addMarkers(el,pts,i=>X(pts[i].t),W,args.events,args.weekly);
   zoomPill(el);
 }
 
 // ---------- Robinhood-style line chart (used by the portfolio chart) ----------
-const RH_UP = '#00c805', RH_DOWN = '#ff5000';
+const RH_UP = '#33edb1', RH_DOWN = '#ff7468';
 // ms for today's hh:mm in New York time
 function etToday(h, m) {
-  const now = new Date(), ny = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' }));
-  const off = now.getTime() - ny.getTime();
-  const d = new Date(ny); d.setHours(h, m, 0, 0);
-  return d.getTime() + off;
+  return MM.marketTime(etDate(), h, m);
 }
 // ---------- A–B bracket for click-and-drag (shows the two points and how far apart they are) ----------
 function gapText(ms) {
@@ -1853,6 +3005,19 @@ function rhChart(el, args) {
   const mid = (max + min) / 2; min = mid - want / 2; max = mid + want / 2;
   const span = max - min || 1;
   const t0 = pts[0].t, t1 = Math.max(tEnd || 0, pts[n - 1].t), tspan = (t1 - t0) || 1;
+  // Label actual positions, including after zoom and on evenly spaced market days.
+  let axis='';
+  if (args.axis && t1-t0>60e3) {
+    const intraday=tspan<864e5, count=Math.min(n,W<350?3:W<670?4:6);
+    const tf=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',...(intraday?
+      {hour:'numeric',minute:'2-digit'}:tspan>420*864e5?{month:'short',year:'2-digit'}:{month:'short',day:'numeric'})});
+    const labels=Array.from({length:count},(_,i)=>{
+      const j=i/(count-1);
+      return tf.format(even ? pts[Math.round((n-1)*j)].t : t0+j*tspan);
+    });
+    if (new Set(labels).size===labels.length)
+      axis=`<div class="chart-times" aria-hidden="true" title="New York time">${labels.map((v,i)=>`<span style="left:${100*i/(count-1)}%">${v}${intraday && i===count-1?' ET':''}</span>`).join('')}</div>`;
+  }
   const xs = pts.map((p, i) => even ? (i / Math.max(1, n - 1)) * (W - 6) + 1 : ((p.t - t0) / tspan) * (W - 6) + 1);
   const Y = (v) => padT + (1 - (v - min) / span) * (H - padT - padB);
   const isExt = (t) => regular && (t < regular[0] || t > regular[1]);
@@ -1862,14 +3027,25 @@ function rhChart(el, args) {
     if (!cur || cur.ext !== ext) { if (cur) cur.d += ` L${seg}`; cur = { ext, d: `M${seg}` }; runs.push(cur); }
     else cur.d += ` L${seg}`;
   });
+  let started = false;
+  const benchPath = bv && bv.map((v,i) => {
+    if (v == null) { started = false; return ''; }
+    const cmd = started ? 'L' : 'M';
+    started = true;
+    return `${cmd}${xs[i].toFixed(1)} ${Y(v).toFixed(1)}`;
+  }).join(' ');
   const lx = xs[n - 1], ly = Y(pts[n - 1].v), cid = 'rc' + (++chartSeq);
   el.innerHTML = `<svg class="rh-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
-    <defs><clipPath id="${cid}"><rect class="rh-clip" x="0" y="0" width="${W}" height="${H}"/></clipPath></defs>
+    <defs><clipPath id="${cid}"><rect class="rh-clip" x="0" y="0" width="${W}" height="${H}"/></clipPath>
+      <linearGradient id="shade${cid}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${color}" stop-opacity=".31"/><stop offset=".68" stop-color="${color}" stop-opacity=".075"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient>
+    </defs>
+    ${[.25,.5,.75].map(y=>`<path d="M0 ${(H*y).toFixed(1)} H${W}" stroke="var(--line)" stroke-dasharray="2 5"/>`).join('')}
+    <path d="${runs.map((r,i)=>i?'L'+r.d.slice(1):r.d).join(' ')} L${lx} ${H} L${xs[0]} ${H} Z" fill="url(#shade${cid})"/>
     ${base != null ? `<line x1="0" x2="${W}" y1="${Y(base).toFixed(1)}" y2="${Y(base).toFixed(1)}" stroke="rgba(255,255,255,.32)" stroke-width="1.2" stroke-dasharray="1 4" stroke-linecap="round"/>` : ''}
-    ${bv ? `<path d="${bv.map((v, i) => v == null ? '' : `${bv.slice(0, i).some(x => x != null) ? 'L' : 'M'}${xs[i].toFixed(1)} ${Y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="rgba(255,255,255,.38)" stroke-width="1.4" stroke-dasharray="3 3" stroke-linejoin="round"/>` : ''}
+    ${bv ? `<path d="${benchPath}" fill="none" stroke="var(--violet)" stroke-opacity=".87" stroke-width="1.45" stroke-dasharray="4 4" stroke-linejoin="round"/>` : ''}
     <g class="rh-dim" opacity="0">${runs.map(r => `<path d="${r.d}" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}</g>
-    <g clip-path="url(#${cid})">${runs.map(r => `<path d="${r.d}" fill="none" stroke="${color}" stroke-opacity="${r.ext ? .5 : 1}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}</g>
-    <g class="rh-live"><circle cx="${lx}" cy="${ly}" r="4" fill="${color}" class="rh-pulse"/><circle cx="${lx}" cy="${ly}" r="3.5" fill="${color}"/></g>
+    <g clip-path="url(#${cid})">${runs.map(r => `<path d="${r.d}" fill="none" stroke="${color}" stroke-opacity="${r.ext ? .8 : 1}" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}</g>
+    <g class="rh-live"><circle cx="${lx}" cy="${ly}" r="7" fill="${color}" opacity=".20"/><circle cx="${lx}" cy="${ly}" r="4" fill="${color}" class="rh-pulse"/><circle cx="${lx}" cy="${ly}" r="3.5" fill="${color}"/></g>
     <rect class="rh-sel" x="0" y="${padT - 2}" width="0" height="${H - padT + 2}" fill="rgba(255,255,255,.07)" visibility="hidden"/>
     <line class="rh-a" x1="0" x2="0" y1="${padT - 2}" y2="${H}" stroke="rgba(255,255,255,.55)" stroke-width="1" visibility="hidden"/>
     <circle class="rh-ad" r="4" fill="#fff" stroke="#000" stroke-width="2" visibility="hidden"/>
@@ -1877,7 +3053,7 @@ function rhChart(el, args) {
     <circle class="rh-d" r="4.5" fill="${color}" stroke="#000" stroke-width="2" visibility="hidden"/>
     <text class="rh-t" x="0" y="9" text-anchor="middle" visibility="hidden"></text>
     ${bracketMarkup('rh-br')}
-  </svg>`;
+  </svg>${axis}`;
   const svg = el.querySelector('svg'), xl = svg.querySelector('.rh-x'), dot = svg.querySelector('.rh-d'), tt = svg.querySelector('.rh-t'),
     clip = svg.querySelector('.rh-clip'), dim = svg.querySelector('.rh-dim'), live = svg.querySelector('.rh-live'),
     sel = svg.querySelector('.rh-sel'), al = svg.querySelector('.rh-a'), ad = svg.querySelector('.rh-ad'), br = svg.querySelector('.rh-br');
@@ -1922,14 +3098,17 @@ function rhChart(el, args) {
   svg.addEventListener('pointerleave', hide);
   svg.addEventListener('pointerup', (e) => { anchor = null; dragging = false; if (e.pointerType !== 'mouse') hide(); else show(e.clientX); });
   svg.addEventListener('pointercancel', hide);
-  if (!args.noZoom) zoomPill(el);
+  if (!args.noZoom) {
+    Insights.addMarkers(el,pts,i=>xs[i],W,args.events);
+    zoomPill(el);
+  }
 }
 
 // ---------- live portfolio chart (both accounts) under the view bar ----------
 const showPChart = () => store.showPChart !== false;
 const PC_RANGES = ['1h', '1d', '1w', '1m', '3m', 'ytd', '1y', '5y'];
 const pcRange = () => PC_RANGES.includes(store.pcRange) ? store.pcRange : '1d';
-let pcHover = false, pcBusy = false, pcSeqKey = '';
+let pcHover = false, pcSequence = 0, pcSeqKey = '', pcPending = '';
 const PC_LBL = { '1h': 'past hour', '1d': 'today', '1w': 'past week', '1m': 'past month', '3m': 'past 3 months', ytd: 'this year', '1y': 'past year', '5y': 'past 5 years' };
 // longer ranges: [chart range, bucket size, cache time]
 const PC_LONG = { '1w': ['week', 5 * 60e3, 5 * 60e3], '1m': ['pm1', 3600e3, 15 * 60e3], '3m': ['pm3', 3600e3, 15 * 60e3], '1y': ['py1', 864e5, 60 * 60e3], ytd: ['py1', 864e5, 60 * 60e3], '5y': ['py5', 864e5, 60 * 60e3] };
@@ -1948,14 +3127,14 @@ function prevCloseTotal() {
 let pcSamples = [], pcSampleKey = '', pcSavedAt = 0, pcLoad = null, pcDay = '';
 const pcHoldKey = () => mergeHoldings(store.accounts.individual || [], store.accounts.roth || []).map(h => h.symbol + ':' + h.shares).join(',');
 // trading day id: the New York date four hours from now (so it rolls over at 8 PM, when overnight trading opens)
-const tradeDay = (t = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(t + 4 * 3600e3));
+const tradeDay = (t = Date.now()) => MM.etDay(t + 4 * 3600e3);
 const kvGet = async (k) => { if (api.kvGet) return api.kvGet(k); try { return JSON.parse(localStorage.getItem('mm-' + k) || 'null'); } catch { return null; } };
 const kvSet = async (k, v) => { if (api.kvSet) return api.kvSet(k, v); try { localStorage.setItem('mm-' + k, JSON.stringify(v)); } catch {} };
 function livePortfolioValue() {
   let v = 0;
   for (const h of mergeHoldings(store.accounts.individual || [], store.accounts.roth || [])) {
     if (!(h.shares > 0)) continue;
-    const q = quotes[h.symbol]; if (!q || q.price == null) return null;
+    const q = quotes[h.symbol]; if (!q || errors[h.symbol] || q.price == null || (q.currency && q.currency!=='USD')) return null;
     v += h.shares * (q.extPrice ?? q.price);
   }
   return v || null;
@@ -1972,6 +3151,7 @@ function thinSamples(list, now) {
 async function loadSamples(key, day) {
   const j = await kvGet('pc-samples').catch(() => null);
   const saved = j && j.key === key && j.day === day ? (j.s || []) : [];
+  if (pcSampleKey!==key || day!==pcDay) return;
   const have = new Set(pcSamples.map(p => p.t));
   pcSamples = thinSamples([...saved.filter(p => !have.has(p.t)), ...pcSamples], Date.now());
 }
@@ -1982,12 +3162,14 @@ function recordSample() {
     pcLoad = loadSamples(key, day);
   }
   const v = livePortfolioValue(); if (v == null) return;
-  pcSamples.push({ t: now, v });
+  if (pcSamples.at(-1)?.t===now) pcSamples.at(-1).v=v;
+  else pcSamples.push({ t: now, v });
   if (now - pcSavedAt > 30e3) {
     pcSavedAt = now;
     Promise.resolve(pcLoad).then(async () => {
       // merge with anything the iPhone widget saved meanwhile, then save
       const j = await kvGet('pc-samples').catch(() => null);
+      if (key!==pcSampleKey || day!==pcDay) return;
       if (j && j.key === key && j.day === day) { const have = new Set(pcSamples.map(p => p.t)); pcSamples.push(...(j.s || []).filter(p => !have.has(p.t))); }
       pcSamples = thinSamples(pcSamples, Date.now());
       kvSet('pc-samples', { key, day, s: pcSamples });
@@ -2001,7 +3183,7 @@ function sharesOverTime(scope, current) {
   const by = new Map();
   for (const t of tradesFor(scope)) {
     if (!by.has(t.sym)) by.set(t.sym, []);
-    by.get(t.sym).push({ t: Date.parse(t.d + 'T09:30:00-05:00'), q: +t.qty || 0 });
+    by.get(t.sym).push({ t: MM.marketTime(t.d, 9, 30), q: +t.qty || 0 });
   }
   return {
     syms: (since = 0) => [...new Set([...Object.keys(current).filter(s => current[s] > 0), ...[...by].filter(([, l]) => l.some(x => x.t > since)).map(([s]) => s)])],
@@ -2016,7 +3198,7 @@ function sharesOverTime(scope, current) {
 function flowAdjust(scope, pts) {
   // reinvested dividends aren't new money (they're part of your return); Fidelity's Amount includes fees
   const tr = tradesFor(scope).filter(x => !/reinvest/i.test(x.act || '') && (x.amt != null || x.price != null))
-    .map(x => ({ t: Date.parse(x.d + 'T09:30:00-05:00'), amt: x.amt != null ? -x.amt : x.qty * x.price })).sort((a, b) => a.t - b.t);
+    .map(x => ({ t: MM.marketTime(x.d, 9, 30), amt: x.amt != null ? -x.amt : x.qty * x.price })).sort((a, b) => a.t - b.t);
   const n = pts.length, mkt = new Array(n), ret = new Array(n), line = new Array(n), g = new Array(n);
   let k = 0; while (k < tr.length && tr[k].t <= pts[0].t) k++;
   let flows = 0, G = 1, base = null, hasFlow = false;
@@ -2040,47 +3222,104 @@ const SPAN_MS = { '1h': 864e5, '1d': 864e5, '1w': 7 * 864e5, '1m': 31 * 864e5, '
 // midnight Jan 1 (New York time) of this year
 function ytdStart() { return Date.parse(new Date().toLocaleString('en-US', { timeZone: 'America/New_York', year: 'numeric' }) + '-01-01T00:00:00-05:00'); }
 
+// Daily bars are market closes. Midnight UTC would move a buy to the wrong bar.
+function chartTime(t,step) {
+  return step >= 864e5 ? MM.marketTime(MM.etDay(t)) : Math.floor(t / step) * step;
+}
+// Mutual funds can have a perfectly good quote but no minute bars. Use each
+// closing NAV from its market close forward. Never copy a later NAV backwards.
+async function holdingSeries(sym,range,long) {
+  const short=!long || long[1]<864e5;
+  let q=quotes[sym], data=null;
+  if (!short || q?.instrumentType!=='MUTUALFUND') {
+    data=await getChart(sym,long?long[0]:'live',long?long[2]:50e3).catch(()=>null);
+  }
+  q=quotes[sym];
+  if (!short || !(q?.instrumentType==='MUTUALFUND' || data?.instrumentType==='MUTUALFUND' ||
+      (!data && /^[A-Z]{4}X$/.test(sym)))) return data;
+  const daily=await getChart(sym,range==='3m'?'6mo':'3mo',15*60e3).catch(()=>null);
+  if (!daily?.points?.length) return null;
+  const now=Date.now(), cutoff=now-SPAN_MS[range];
+  const prices=(daily?.points || []).map(p=>({t:MM.marketTime(MM.etDay(p.t)),v:p.v})).filter(p=>p.t<=now);
+  const start=prices.findLastIndex(p=>p.t<cutoff);
+  const points=prices.slice(Math.max(0,start));
+  if (q?.price>0 && q.time<=now && (!points.length || q.time>points.at(-1).t)) points.push({t:q.time,v:q.price});
+  return {daily:true,currency:daily?.currency || q?.currency,points};
+}
+
+function savedPortfolio(range) {
+  if (allHoldings().some(h=>quotes[h.symbol]?.currency && quotes[h.symbol].currency!=='USD')) return [];
+  if (PC_LONG[range] || pcSampleKey!==pcHoldKey() || pcDay!==tradeDay()) return [];
+  const now=Date.now(), start=range==='1h'?now-3600e3:now-864e5;
+  return pcSamples.filter(p=>p.t>=start && p.t<=now && Number.isFinite(p.v) && p.v>0);
+}
+
 async function portfolioSeries(range) {
   const cur = {};
   for (const h of mergeHoldings(store.accounts.individual || [], store.accounts.roth || [])) cur[h.symbol] = (cur[h.symbol] || 0) + (+h.shares || 0);
   const held = sharesOverTime('total', cur), syms = held.syms(Date.now() - SPAN_MS[range]);   // includes stocks sold during this range
-  if (!syms.length) return null;
+  if (!syms.length || syms.some(s=>quotes[s]?.currency && quotes[s].currency!=='USD')) return null;
   const long = PC_LONG[range];
   const step = long ? long[1] : 60e3;
-  const charts = await Promise.all(syms.map(s => getChart(s, long ? long[0] : 'live', long ? long[2] : 50e3).catch(() => null)));
+  const charts = await Promise.all(syms.map(s => holdingSeries(s,range,long)));
   // overnight (8 PM to 4 AM): minute bars from Alpaca fill the minutes the app wasn't open, so the line has no jumps back to the 8 PM price
   const night = !long ? await overnightBars(syms) : {};
   const lines = syms.map((sym, k) => {
-    let pts = ((charts[k] && charts[k].points) || []).map(p => ({ t: (step >= 864e5 ? Math.floor : Math.round)(p.t / step) * step, v: p.v }));
-    if (night[sym] && night[sym].length) {
+    let pts = ((charts[k] && charts[k].points) || []).map(p => ({ t: chartTime(p.t,step), v: p.v }));
+    if (!charts[k]?.daily && Array.isArray(night[sym]) && night[sym].length) {
       const nb = night[sym].map(p => ({ t: Math.floor(p.t / step) * step, v: p.v }));
       const have = new Set(nb.map(p => p.t));
       pts = pts.filter(p => !have.has(p.t)).concat(nb).sort((a, b) => a.t - b.t);
     }
-    const q = quotes[sym];
-    return { sym, pts, i: 0, last: pts.length ? pts[0].v : (q && (q.prevClose ?? q.price)) };
+    return { sym, pts, i: 0, last: null, daily:charts[k]?.daily };
   });
-  const all = lines.flatMap(L => L.pts.map(p => p.t));
+  if (lines.some(l=>!l.pts.length)) throw new Error('Missing history');
+  if (charts.some(c=>c?.currency && c.currency!=='USD')) throw new Error('USD prices required');
+  const active=lines.filter(l=>!l.daily);
+  const grid=active.length?active:lines;
+  const all = grid.flatMap(L => L.pts.map(p => p.t));
   if (!all.length) return null;
-  const tFirst = Math.min(...all), tLast = Math.max(...all);
+  const tFirst = Math.min(...grid.map(l=>l.pts[0].t)), tLast = Math.max(...grid.map(l=>l.pts.at(-1).t));
   let dataT = 0;   // newest price behind the value just worked out
-  const valueAt = (t) => { let v = 0; dataT = 0; for (const L of lines) { while (L.i < L.pts.length && L.pts[L.i].t <= t) { L.last = L.pts[L.i].v; L.lt = L.pts[L.i].t; L.i++; } if (L.lt > dataT) dataT = L.lt; v += held.at(L.sym, t) * (L.last || 0); } return v; };
+  const valueAt = (t) => {
+    let v = 0;
+    dataT = 0;
+    for (const line of lines) {
+      while (line.i < line.pts.length && line.pts[line.i].t <= t) {
+        const pt=line.pts[line.i++];
+        line.last=pt.v;
+        line.lt=pt.t;
+      }
+      if (line.lt>dataT) dataT=line.lt;
+      const qty=held.at(line.sym,t);
+      // Never use the first available price to value a holding before its first bar.
+      if (qty>0) v += qty * (line.last ?? NaN);
+    }
+    return v;
+  };
   const now = Date.now(), liveV = livePortfolioValue();
 
   if (long) {
     // every bar any stock traded (5-minute, hourly or daily), overnight/weekend gaps removed (drawn evenly like Robinhood)
-    let out = [...new Set(all)].sort((a, b) => a - b).map(t => ({ t, v: valueAt(t) }));
+    let out = [...new Set(all)].sort((a, b) => a - b).map(t => ({ t, v: valueAt(t) })).filter(p=>Number.isFinite(p.v));
+    if (!out.length) return null;
+    if (out.at(-1)?.t > now) out.at(-1).t=now;
+    if (out.length>1 && out.at(-1).t<=out.at(-2).t) out.pop();
     if (range === 'ytd') { const y0 = ytdStart(), k = out.findIndex(p => p.t >= y0); if (k > 0) out = out.slice(k - 1); }   // from last year's final close
     const firstHeld = out.findIndex(p => p.v > 0);   // before your first buy there's nothing to chart
     if (firstHeld > 0) out = out.slice(Math.max(0, firstHeld - 1));
-    if (liveV) out.push({ t: Math.max(now, tLast + 1), v: liveV });
+    if (liveV) {
+      if (out.at(-1)?.t===now) out.at(-1).v=liveV;
+      else out.push({ t: now, v: liveV });
+    }
+    if (lines.some(l=>l.daily)) out.hasDaily=true;
     return out;
   }
   // 1D / 1H: one point every minute with no gaps (quiet minutes keep the last price), plus live samples
   const end = Math.floor(Math.max(range === '1h' ? now : tLast, tLast) / step) * step;
-  const start = range === '1h' ? end - 59 * step : tFirst;
+  const start = range === '1h' ? end - 60 * step : Math.max(tFirst,end-864e5);
   const out = [];
-  for (let t = Math.min(start, tFirst); t <= end; t += step) { const v = valueAt(t); if (t >= start) out.push({ t, v, d: dataT }); }
+  for (let t = Math.min(start, tFirst); t <= end; t += step) { const v = valueAt(t); if (t >= start && Number.isFinite(v)) out.push({ t, v, d: dataT }); }
   // live samples are more precise than minute bars: use them where we have them
   const samp = pcSamples.filter(p => p.t >= start - 30 * 60e3);
   if (samp.length) {
@@ -2089,9 +3328,11 @@ async function portfolioSeries(range) {
     // a minute with no newer price than the last live sample keeps that sample's value (no drop back to an older price)
     let lastS = null;
     for (const p of merged) { if (p.s) lastS = p; else if (lastS && p.d <= lastS.t) p.v = lastS.v; }
-    out.length = 0; out.push(...merged.filter(p => p.t >= start));
+    out.length = 0; out.push(...merged.filter(p => p.t >= start && (range!=='1h' || p.t>=now-3600e3)));
   }
-  if (liveV) out.push({ t: Math.max(now, out.length ? out[out.length - 1].t + 1 : now), v: liveV });
+  if (liveV && out.at(-1)?.t===now) out.at(-1).v=liveV;
+  else if (liveV && (!out.length || now>out.at(-1).t)) out.push({t:now,v:liveV});
+  if (lines.some(l=>l.daily)) out.hasDaily=true;
   return out;
 }
 async function renderPChart() {
@@ -2099,31 +3340,73 @@ async function renderPChart() {
   // only on the main list of the Individual / Roth IRA tabs (not Allocation, History, Overnight or Watchlist)
   const on = showPChart() && allHoldings().length > 0 && !isWatchTab() && currentView() === 'list';
   box.hidden = !on;
-  if (!on || pcHover || pcBusy) return;
-  pcBusy = true;
-  try {
-    const range = pcRange();
-    document.querySelectorAll('#pcSeg button').forEach(b => b.classList.toggle('on', b.dataset.r === range));
-    const pts = await portfolioSeries(range);
-    if (!pts || pts.length < 2) { $('pcChg').textContent = 'Loading chart…'; return; }
+  if (!on || overlay) { pcSequence++; pcPending=''; pcHover=false; return; }
+  const range = pcRange(), ref = Insights.benchSymbol(), plot = $('pcPlot');
+  const key = [range,ref,store.showBench!==false,store.showMarkers!==false,pcHoldKey(),tradeDay(),allHoldings().some(h=>quotes[h.symbol]?.currency && quotes[h.symbol].currency!=='USD'),(store.trades||[]).length,(store.dividends||[]).length].join('|');
+  if ((pcHover && key===pcSeqKey && plot.querySelector('svg')) || pcPending===key) return;
+  const serial = ++pcSequence;
+  pcPending=key;
+  const compare = $('compareBtn');
+  const formatBench = value => {
+    compare.textContent = store.showBench===false ? '+ Compare' : `${ref} ${value==null?'—':fmtPct(value)} ▾`;
+    compare.title = store.showBench===false ? 'Choose a benchmark' :
+      `${ref} price return · ${value==null?'No matching prices':'Tap to change benchmark'}`;
+    compare.classList.toggle('off',store.showBench===false);
+  };
+  const note=$('pcNote');
+  function status(source,count,benchmark,reason='') {
+    plot.dataset.source=source;
+    note.textContent=({saved:'Recorded',previous:'Cached',nav:'NAV'})[source] || '';
+    note.title=({saved:'Using totals recorded by this widget while price history is incomplete.',
+      previous:'Showing the last successful chart for this range. Retrying automatically.',
+      nav:'Mutual funds use the last published daily net asset value between closes.'})[source] || '';
+    note.hidden=!note.textContent;
+  }
+  const clear = (message) => {
+    note.hidden=true;
+    plot.dataset.source='';
+    formatBench(null);
+    $('pcChg').textContent=message;
+    plot.innerHTML='';
+    plot._zArgs=null;
+    plot._z=null;
+  };
+  if (pcSeqKey!==key) {
+    clear('Loading chart…');pcSeqKey=key;
+    plot._zKey=null;
+  }
+  document.querySelectorAll('#pcSeg button').forEach(b => b.classList.toggle('on', b.dataset.r === range));
+  const long=PC_LONG[range], step=long?long[1]:60e3;
+  function paint(pts,reference,source,reason='') {
     const first = (range === '1d' && prevCloseTotal()) || pts[0].v, last = pts[pts.length - 1].v;
     // with imported buys/sells in this range: Fidelity-style returns (deposits aren't gains), line drawn without the deposit jumps
     const A = flowAdjust('total', pts), adj = A.hasFlow;
-    // S&P 500 over the same period, scaled to start where your line starts
-    let bench = null, spAt = null;
-    if (store.showBench !== false) {
-      try {
-        const long = PC_LONG[range], spx = await getChart('SPY', long ? long[0] : 'live', long ? long[2] : 50e3);
-        const sp = ((spx && spx.points) || []).map(p => ({ t: (long && long[1] >= 864e5 ? Math.floor : Math.round)(p.t / (long ? long[1] : 60e3)) * (long ? long[1] : 60e3), v: p.v }));
-        if (sp.length > 1) {
-          let k = 0, last = null; const at = pts.map(p => { while (k < sp.length && sp[k].t <= p.t) { last = sp[k].v; k++; } return last; });
-          const i0 = at.findIndex(v => v != null), sp0 = i0 >= 0 ? at[i0] : null;
-          const line0 = (adj ? A.line : pts)[Math.max(0, i0)].v;
-          if (sp0) { bench = new Map(); spAt = new Map(); pts.forEach((p, i) => { if (at[i] != null) { bench.set((adj ? A.line : pts)[i].t, line0 * at[i] / sp0); spAt.set(p.t, at[i] / sp0 - 1); } }); }
-        }
-      } catch {}
+    // Hold the most recent benchmark bar only after its timestamp. Never
+    // backfill earlier prices using a future price or show the last return on hover.
+    const chartLine = adj ? A.line : pts;
+    const sp = (reference?.points || []).filter(p=>p.v>0 && p.t<=Date.now()).map(p=>({t:Math.min(Date.now(),chartTime(p.t,step)),v:p.v}));
+    let bench=null, sp0=null;
+    const aligned = new Map();
+    if (sp.length>1) {
+      let k=0, lastBar=null;
+      for (const p of pts) {
+        while(k<sp.length && sp[k].t<=p.t) lastBar=sp[k++];
+        if (lastBar) aligned.set(p.t,lastBar.v);
+      }
+      const startIdx=pts.findIndex(p=>aligned.has(p.t) && p.v>0);
+      const i= Math.max(0,startIdx);
+      const prev = range==='1d' && !adj && reference.prevClose>0;
+      // Reject a short listing history instead of comparing unequal periods.
+      if (startIdx>=0 && (prev || pts[i].t-pts[0].t<=Math.max(step*2,range==='1w'?3600e3:0))) {
+        sp0 = prev ? reference.prevClose : aligned.get(pts[i].t);
+        const base = prev ? first : chartLine[i].v;
+        if (sp0>0 && base>0) bench=new Map([...aligned].map(([t,v])=>[t,base*v/sp0]));
+      }
     }
-    const spTxt = (t) => { const v = spAt && (spAt.get(t) ?? [...spAt.values()].pop()); return v == null ? '' : ` <span class="muted pc-sp">· S&amp;P <span style="color:${v >= 0 ? RH_UP : RH_DOWN}">${fmtPct(v)}</span></span>`; };
+    const benchAt = (t,start) => {
+      const v = aligned.get(t), base = start==null?sp0:aligned.get(start);
+      formatBench(bench && base>0 && v>0 ? v/base-1 : null);
+    };
     const idx = new Map(pts.map((p, i) => [p.t, i]));
     const at = (p) => idx.get(p.t) ?? pts.length - 1;
     const gainAt = (i) => adj ? [A.mkt[i], A.ret[i]] : [pts[i].v - first, first ? (pts[i].v - first) / first : 0];
@@ -2132,27 +3415,74 @@ async function renderPChart() {
     const label = (i) => { const [c, pc] = gainAt(i);
       // with imported history: just the % return, like Fidelity's Returns chart (no $ next to it that could point the other way)
       if (adj) return `<span class="muted">Return</span> <span style="color:${pc >= 0 ? RH_UP : RH_DOWN}">${fmtPct(pc)}</span>`;
-      return `<span class="muted">Total</span> <span style="color:${c >= 0 ? RH_UP : RH_DOWN}">${fmtSigned(c)} (${fmtPct(pc)})</span>`; };
-    const setLabel = (p) => { $('pcChg').innerHTML = (p ? `<b class="pc-v">${fmtMoney(pts[at(p)].v)}</b> ` + label(at(p)) : label(pts.length - 1)) + spTxt(p ? pts[at(p)].t : pts[pts.length - 1].t); };
-    const setRange = (a, b) => { const i = at(a), j = at(b);
-      const [c, pc] = adj ? A.between(i, j) : [pts[j].v - pts[i].v, pts[i].v ? (pts[j].v - pts[i].v) / pts[i].v : 0];
-      $('pcChg').innerHTML = `<b class="pc-v">${fmtMoney(pts[i].v)} → ${fmtMoney(pts[j].v)}</b> ` + (adj
-        ? `<span class="muted">Return</span> <span style="color:${pc >= 0 ? RH_UP : RH_DOWN}">${fmtPct(pc)}</span>`
-        : `<span style="color:${c >= 0 ? RH_UP : RH_DOWN}">${fmtSigned(c)} (${fmtPct(pc)})</span>`); };
+      return `<span class="muted">Portfolio</span> <span style="color:${c >= 0 ? RH_UP : RH_DOWN}">${fmtSigned(c)} (${fmtPct(pc)})</span>`; };
+    const setLabel = p => {
+      const i = p ? at(p) : pts.length-1;
+      $('pcChg').innerHTML = p ? `<b class="pc-v">${fmtMoney(pts[i].v)}</b> <span class="${cls(gainAt(i)[1])}">${fmtPct(gainAt(i)[1])}</span>` : label(i);
+      benchAt(pts[i].t);
+    };
+    const setRange = (a,b) => {
+      const i=at(a), j=at(b);
+      const [c,pc] = adj ? A.between(i,j) : [pts[j].v-pts[i].v,pts[i].v?pts[j].v/pts[i].v-1:0];
+      $('pcChg').innerHTML = `<span class="${cls(pc)}">${adj?'Return':fmtSigned(c)} · ${fmtPct(pc)}</span>`;
+      benchAt(pts[j].t,pts[i].t);
+    };
     setLabel(null);
     $('pcChg').title = `Both accounts combined, ${PC_LBL[range]}` + (adj ? '. Returns are time-weighted like Fidelity\'s rate of return: money you add isn\'t a gain.' : '');
     $('pchart').style.setProperty('--rh', color);
-    const fmtT = (t) => new Date(t).toLocaleString('en-US', range === '1w' ? { weekday: 'short', hour: 'numeric', minute: '2-digit' }
+    const fmtT = (t) => new Date(t).toLocaleString('en-US', {timeZone:'America/New_York',...(range === '1w' ? { weekday: 'short', hour: 'numeric', minute: '2-digit' }
       : range === '1m' || range === '3m' ? { month: 'short', day: 'numeric', hour: 'numeric' }
-      : range === '1y' || range === '5y' || range === 'ytd' ? { month: 'short', day: 'numeric', year: 'numeric' } : { hour: 'numeric', minute: '2-digit' });
+      : range === '1y' || range === '5y' || range === 'ytd' ? { month: 'short', day: 'numeric', year: 'numeric' } : { hour: 'numeric', minute: '2-digit' })});
     // 1D spans the whole trading day like Robinhood (line stops partway until the close); extended hours drawn fainter
     const open = etToday(9, 30), close = etToday(16, 0), lastT = pts[pts.length - 1].t;
-    const tEnd = range === '1d' && lastT >= pts[0].t ? (lastT < close ? close : etToday(20, 0)) : null;   // 1H already spans exactly 60 minutes
-    const minSpan = first * ({ '1h': 0.003, '1d': 0.008, '1w': 0.02, '1m': 0.04, '3m': 0.06, ytd: 0.1, '1y': 0.12, '5y': 0.25 })[range];
-    rhChart($('pcPlot'), { zoomKey: range, bench, pts: adj ? A.line : pts, base: range === '1d' && !adj ? first : null, color, height: 80, fmtT, onScrub: setLabel, onRange: setRange, minSpan, even: !!PC_LONG[range],
+    const tEnd = range === '1d' && lastT >= pts[0].t ? (lastT < close ? close : etToday(20, 0)) : null;   // 1H uses the most recent hour
+    const minSpan = first * ({ '1h': 0.0014, '1d': 0.006, '1w': 0.02, '1m': 0.04, '3m': 0.06, ytd: 0.1, '1y': 0.12, '5y': 0.25 })[range];
+    const events = long && store.showMarkers!==false ? MM.events(store.trades||[],store.dividends||[]) : [];
+    const height = Math.round(window.innerHeight<=520 ? Math.max(54,window.innerHeight*.16-15) : Math.min(167,window.innerHeight*.202-23));
+    rhChart(plot, { axis:window.innerHeight>550, zoomKey: range, events, bench, pts: chartLine, base: range === '1d' && !adj ? first : null, color, height, fmtT, onScrub: setLabel, onRange: setRange, minSpan, even: !!PC_LONG[range],
       tEnd: tEnd && tEnd > lastT && tEnd - lastT < 18 * 3600e3 ? tEnd : null, regular: range === '1d' ? [open, close] : null });
-  } catch (e) { $('pcChg').textContent = 'Chart unavailable'; }
-  finally { pcBusy = false; }
+    status(source,pts.length,!!bench,reason);
+  }
+  const renderBest=(history,reference,reason)=>{
+    if (serial!==pcSequence) return;
+    const saved=savedPortfolio(range);
+    let pts=history,source=history?.hasDaily?'nav':'market';
+    if (!pts || pts.length<2) { pts=saved; source='saved'; }
+    if (pts.length>=2) {
+      try { paint(pts,reference,source,reason); return; }
+      catch (err) {
+        // A broken or malformed comparison must never take down the main line.
+        try { paint(pts,null,source,'comparison'); return; } catch {}
+        if (source!=='saved' && saved.length>=2) {
+          try { paint(saved,null,'saved','history'); return; } catch {}
+        }
+        reason='draw';
+      }
+    }
+    if (plot.querySelector('svg')) { status('previous',plot._zArgs?.pts?.length || 0,false,reason); return; }
+    const foreign=allHoldings().some(h=>quotes[h.symbol]?.currency && quotes[h.symbol].currency!=='USD');
+    clear(foreign?'USD holdings required':long?'No history yet · retrying…':saved.length?'Collecting live prices…':'Waiting for prices…');
+    status('waiting',0,false,reason);
+  };
+  try {
+    if (!long) await pcLoad;
+    if (serial!==pcSequence) return;
+    if (!plot.querySelector('svg') && savedPortfolio(range).length>=2) renderBest(null,null,'loading');
+    let reference=null;
+    const request=store.showBench===false?Promise.resolve(null):
+      getChart(ref,long?long[0]:'live',long?long[2]:50e3).catch(()=>null);
+    request.then(result=>{reference=result;});
+    let reason='';
+    const pts=await portfolioSeries(range).catch(e=>{
+      reason=e?.message==='Missing history'?'missing':e?.message==='USD prices required'?'currency':'history';
+      return null;
+    });
+    if (serial!==pcSequence) return;
+    renderBest(pts,reference,reason);
+    if (!reference && await request && serial===pcSequence && !pcHover) renderBest(pts,reference,reason);
+  } catch {
+    if (serial===pcSequence) renderBest(null,null,'load');
+  } finally { if (serial===pcSequence) pcPending=''; }
 }
 document.querySelectorAll('#pcSeg button').forEach(b => b.onclick = async () => {
   store = await api.setStore({ pcRange: b.dataset.r });
@@ -2236,12 +3566,27 @@ function valuationHtml(sym, q) {
   }
   return parts.join('');
 }
+const pendingCharts = new Map(), chartFailures = new Map();
 async function getChart(sym, range, maxAgeMs) {
-  const k = sym + '|' + range, c = chartCache[k];
-  if (c && Date.now() - c.at < maxAgeMs) return c.data;
-  const data = await api.fetchChart(sym, range);
-  chartCache[k] = { at: Date.now(), data };
-  return data;
+  const k = sym+'|'+range, c = chartCache[k];
+  if (c && Date.now()-c.at<maxAgeMs) return c.data;
+  if ((chartFailures.get(k)||0)>Date.now()) throw new Error('Retry pending');
+  if (!pendingCharts.has(k)) {
+    const request = Promise.resolve().then(()=>api.fetchChart(sym,range)).then(data=>{
+      const points=Array.isArray(data?.points) ? data.points.filter(p=>Number.isFinite(p?.t) && p.t>0 && Number.isFinite(p.v) && p.v>0) : [];
+      if (!points.length && !(range==='live' && data?.instrumentType==='MUTUALFUND')) throw new Error('No prices available');
+      data={...data,points};
+      chartCache[k]={at:Date.now(),data};
+      if (Object.keys(chartCache).length>300) delete chartCache[Object.keys(chartCache)[0]];
+      return data;
+    }).catch(e=>{
+      chartFailures.set(k,Date.now()+15000);
+      if (chartFailures.size>300) chartFailures.delete(chartFailures.keys().next().value);
+      throw e;
+    }).finally(()=>pendingCharts.delete(k));
+    pendingCharts.set(k,request);
+  }
+  return pendingCharts.get(k);
 }
 
 // ---------- list rows ----------
@@ -2299,13 +3644,19 @@ function range52Bar(q) {
   </div>`;
 }
 // ---------- earnings badges and stock info (sector, dividends) from Nasdaq, refreshed every few hours ----------
-let earnMap = {}, infoMap = {}, extraAt = 0;
+let earnMap = {}, infoMap = {}, extraAt = 0, extrasKey = '';
 async function loadExtras(force) {
-  if (!force && Date.now() - extraAt < 3 * 3600e3) return;
-  extraAt = Date.now();
-  try { if (api.earnings) earnMap = await api.earnings() || {}; } catch {}
-  try { const syms = allHoldings().map(h => h.symbol); if (api.stockInfo && syms.length) infoMap = { ...infoMap, ...(await api.stockInfo([...new Set(syms)]) || {}) }; } catch {}
-  render();
+  const syms = [...new Set(allHoldings().map(h=>h.symbol))].sort();
+  const key = syms.join(',');
+  if (!force && key===extrasKey && Date.now()-extraAt<3*3600e3) return;
+  extraAt=Date.now(); extrasKey=key;
+  await Promise.allSettled([
+    (async()=>{ if (api.earnings) { earnMap = await api.earnings() || {}; if (!editing) render(); } })(),
+    (async()=>{ if (api.stockInfo && syms.length) {
+      infoMap = {...infoMap,...(await api.stockInfo(syms) || {})};
+      if (!editing) render();
+    } })()
+  ]);
 }
 function earnBadge(sym) {
   const e = earnMap[sym]; if (!e) return '';
@@ -2314,6 +3665,34 @@ function earnBadge(sym) {
   const when = days === 0 ? 'Today' : days === 1 ? 'Tmrw' : new Date(e.d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
   const t = e.time === 'before open' ? ' AM' : e.time === 'after close' ? ' PM' : '';
   return ` <span class="earn" title="Earnings ${esc(new Date(e.d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' }))}${e.time ? ', ' + e.time : ''}">📅 ${when}${t}</span>`;
+}
+// Small locally drawn marks keep the watchlist private and work offline.
+const marks = {
+  SOFI:['#00afce',Array.from({length:9},(_,i)=>`<circle cx="${6+6*(i%3)}" cy="${6+6*Math.floor(i/3)}" r="2.35" ${i===1||i===5||i===6?'stroke="white" stroke-width="1.3" fill="none"':''}/>`).join('')],
+  META:['#176aff','<path d="M12 12c-2-3-3.2-5.8-5.5-5.8C3 6.2.7 16 3.6 17.6 9 20.4 12.2 6.1 17 6.1c3.8 0 7.1 11.8 2 11.8-3.4 0-5.3-3.9-7-5.9Z" fill="none" stroke="white" stroke-width="2.4"/>'],
+  AMD:['#e94137','<path d="M3 3h18v18l-5-5V8H8Zm0 8v10h10l3-3H7V7Z"/>'],
+  AMZN:['#27364a','<text x="11.7" y="15.1" font-family="Georgia" font-size="19" font-weight="bold" text-anchor="middle">a</text><path d="M3 16Q11 21 19 17Q12 24 3 16M16 16Q20 15 21 16Q21 19 19 20L20 17Z" fill="#ffad28"/>'],
+  VST:['#15575d','<path d="M1 4h6l5 10 5-10h6L12 22Z" fill="#72ffd7"/><path d="M1 4h6l5 10-2 5Z" fill="white"/>'],
+  CEG:['#174581','<g fill="#c1eefa"><circle cx="5" cy="6" r="2.4"/><circle cx="19" cy="5" r="2.1"/><circle cx="6" cy="19" r="2.3"/><circle cx="18" cy="17" r="2.8"/></g><path d="M12 4l2 6 6 2-6 2-2 6-2-6-6-2 6-2Z"/>'],
+  MSFT:['#f4f7fc','<path fill="#f04720" d="M3 3h8.5v8.5H3Z"/><path fill="#77bc08" d="M12.5 3H21v8.5h-8.5Z"/><path fill="#039eea" d="M3 12.5h8.5V21H3Z"/><path fill="#ffb900" d="M12.5 12.5H21V21h-8.5Z"/>'],
+  NVDA:['#6bab00','<path d="M2 12q10-11 20 0-10 11-20 0Zm4 0q6 7 12 0-6-7-12 0Z" fill-rule="evenodd"/><circle cx="12" cy="12" r="3"/>'],
+  AAPL:['#383c4a','<path d="M12 7C12 4 14 2 17 1c0 3-2 5-5 6m0 1c2 0 5-3 8 1-4 2-3 7 0 8-3 7-4 4-8 4s-5 3-8-4C1 10 6 5 10 7Z"/>'],
+  TSLA:['#d71c38','<path d="M2 6q10-4 20 0l-2 3q-2-1-5-1l-3 14-3-14q-3 0-5 1Zm0-1-1-2q11-4 22 0l-1 2Q12 1 2 5"/>'],
+  VOO:['#a7234a'],SPY:['#225842'],SCHD:['#008cb5'],QQQ:['#5145b2'],JNJ:['#d9284e']
+};
+function tickerMark(sym) {
+  const [bg,shape]=Object.hasOwn(marks,sym)?marks[sym]:[`hsl(${[...sym].reduce((a,v)=>a*7+v.charCodeAt(0),0)%360} 46% 34%)`];
+  return `<span class="ticker-mark" style="--tile:${bg}" aria-hidden="true">${shape?`<svg viewBox="0 0 24 24">${shape}</svg>`:esc(sym.slice(0,2))}</span>`;
+}
+function columnLabels(watch,rows) {
+  const ext=showExt() && rows.find(q=>q?.extPrice!=null);
+  const list=$('list');
+  list.classList.toggle('no-ext',!ext);
+  list.classList.toggle('no-value',watch || !showValues());
+  list.classList.toggle('no-spark',!showSpark());
+  list.classList.toggle('no-range',!show52());
+  const mode=watch?(store.displayMode===1?'Today $':'Today %'):MODES[store.displayMode];
+  return `<div class="columns" aria-hidden="true"><span>Security</span><span class="c-value">Position</span><span class="c-range">52-week range</span><span class="c-trend">Today</span><span>Price · ${mode.replace(' $','')}</span><span class="c-ext">${ext ? extLabel(ext.extSession) : ''}</span></div>`;
 }
 function holdingRow(h, s, acctTotal) {
   if (!s) {
@@ -2324,11 +3703,11 @@ function holdingRow(h, s, acctTotal) {
       <div class="right"><div class="price">${err ? esc(err) : '…'}</div></div></div>`;
   }
   const b = badgeFor(s), q = s.q;
-  const share = acctTotal ? (s.value / acctTotal * 100) : null;
+  const share = acctTotal && (!q.currency || q.currency==='USD') ? (s.value / acctTotal * 100) : null;
   const valLine = showValues()
-    ? `<div class="pos-val"><b>${fmtMoney(s.value)}</b> · ${+s.shares.toFixed(4)} sh${share != null ? ` · ${share.toFixed(1)}%` : ''}</div>` : '';
+    ? `<div class="pos-val"><b>${fmtMoney(s.value,q.currency)}</b><span><i> · </i>${+s.shares.toFixed(4)} sh${share != null ? ` · ${share.toFixed(1)}%` : ''}</span></div>` : '';
   return `<div class="row tap" data-sym="${esc(h.symbol)}">
-    <div class="left"><div class="sym">${esc(h.symbol)}${bell(h.symbol)}${earnBadge(h.symbol)}</div><div class="sub">${esc(q.name)}</div>${valLine}${range52Line(q)}</div>
+    <div class="left"><div class="identity">${tickerMark(h.symbol)}<div class="company"><div class="sym">${esc(h.symbol)}${bell(h.symbol)}${earnBadge(h.symbol)}</div><div class="sub">${esc(q.name)}</div></div></div>${valLine}${range52Line(q)}</div>
     ${sparkSvg(q)}
     <div class="right">
       <div class="price" data-k="p:${esc(h.symbol)}">${fmtMoney(q.price, q.currency)}</div>
@@ -2347,7 +3726,7 @@ function watchRow(sym) {
   const prev = q.prevClose ?? q.price, chg = q.price - prev, pct = prev ? chg / prev : 0;
   const text = store.displayMode === 1 ? fmtSigned(chg) : fmtPct(pct);
   return `<div class="row tap" data-sym="${esc(sym)}">
-    <div class="left"><div class="sym">${esc(sym)}${bell(sym)}${earnBadge(sym)}</div><div class="sub">${esc(q.name)}</div>${range52Line(q)}</div>
+    <div class="left"><div class="identity">${tickerMark(sym)}<div class="company"><div class="sym">${esc(sym)}${bell(sym)}${earnBadge(sym)}</div><div class="sub">${esc(q.name)}</div></div></div>${range52Line(q)}</div>
     ${sparkSvg(q)}
     <div class="right">
       <div class="price" data-k="p:${esc(sym)}">${fmtMoney(q.price, q.currency)}</div>
@@ -2357,6 +3736,7 @@ function watchRow(sym) {
 
 function setStat(id, amt, pct, hint) {
   const el = $(id);
+  el.dataset.direction=hint?'':cls(amt);
   const a = el.querySelector('.amt'), p = el.querySelector('.pct');
   if (hint) { a.textContent = '—'; a.className = 'amt'; p.textContent = hint; p.className = 'pct hint'; return; }
   a.textContent = fmtSigned(amt); a.className = 'amt ' + cls(amt);
@@ -2386,36 +3766,54 @@ function render() {
 
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.acct === acct));
 
-  $('total').textContent = t.any ? fmtMoney(t.value) : (everything.length ? '…' : '$0.00');
-  if (t.any) setStat('statDay', t.dayGain, t.dayPct); else setStat('statDay', null, null, everything.length ? 'loading' : ' ');
+  $('acctTitle').textContent=store.displayName || 'Midnight Market';
+  const otherCurrency = everything.some(h=>quotes[h.symbol]?.currency && quotes[h.symbol].currency!=='USD');
+  const incomplete = otherCurrency || everything.some(h=>!quotes[h.symbol]?.price);
+  const partialCost = everything.some(h=>costOf(h)==null);
+  $('totalScope').textContent=otherCurrency?'USD only':incomplete && t.any?'Partial total':'Both accounts';
+  $('totalScope').classList.toggle('warn',incomplete);
+  $('statLife').querySelector('.lbl').textContent=t.lifeGain!=null && partialCost?'Known P&L':'Open P&L';
+  $('total').textContent = t.any ? fmtMoney(t.value) : (everything.length ? (otherCurrency || everything.every(h=>errors[h.symbol]) ? '—' : '…') : '$0.00');
+  if (t.any) setStat('statDay', t.dayGain, t.dayPct); else setStat('statDay', null, null, everything.length ? (otherCurrency || everything.every(h=>errors[h.symbol]) ? 'unavailable':'loading') : ' ');
   if (t.lifeGain != null) setStat('statLife', t.lifeGain, t.lifePct);
   else setStat('statLife', null, null, t.any ? 'add avg cost' : ' ');
   const se = $('statExt');
   se.hidden = t.extGain == null;
   if (t.extGain != null) { se.querySelector('.lbl').textContent = extLabel(t.extSession); setStat('statExt', t.extGain, t.extPct); }
 
+  const stale = allSymbols().filter(s=>errors[s]);
   // status pill
-  const qs = Object.values(quotes);
+  const qs = allSymbols().map(s=>quotes[s]).filter(Boolean);
   const sess = currentSession();
-  const allFailed = allSymbols().length && !qs.length && Object.keys(errors).length;
-  $('status').className = 'status ' + (allFailed ? 'err' : qs.length ? sess : '');
-  $('statusText').textContent = allFailed ? 'Offline'
-    : !qs.length ? (allSymbols().length ? 'Loading…' : '')
-    : { open: 'Market Open', pre: 'Pre-Market', post: 'After Hours', overnight: 'Overnight', closed: 'Market Closed' }[sess];
+  const allFailed = stale.length && stale.length===allSymbols().length;
+  $('status').className = 'status no-drag ' + (stale.length?'err':qs.length?sess:'');
+  $('status').title=stale.length ? 'Tap to retry · unavailable or cached prices for '+stale.join(', ') : 'Refresh prices';
+  $('statusText').textContent = allFailed ? 'Offline' : stale.length ? `${stale.length} stale`
+    : !qs.length ? (allSymbols().length ? 'Loading…' : 'Refresh')
+    : {open:'Market open',pre:'Pre-market',post:'After hours',overnight:'Overnight',closed:'Market closed'}[sess];
 
   // caption + view switch
   const view = currentView();
   $('viewSeg').hidden = isWatchTab();
   document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.view === view));
+  $('listCap').hidden=view!=='list';
+  $('sortList').value=store.listOrder || 'default';
+  $('sortList').parentElement.classList.toggle('sorted', !!store.listOrder && store.listOrder!=='default');
+  $('sortList').querySelector('[value="impact"]').textContent=isWatchTab()?'Largest price moves':'Largest dollar moves';
   $('modeLbl').hidden = view !== 'list';
   $('modeLbl').textContent = (isWatchTab() ? (store.displayMode === 1 ? 'Today $' : 'Today %') : MODES[store.displayMode]) + ' ⇅';
   if (isWatchTab()) {
-    $('holdCount').innerHTML = `<b>Watchlist</b> · ${watchlist().length} stock${watchlist().length === 1 ? '' : 's'}`;
+    $('holdCount').innerHTML = `<b>Watchlist</b> · ${watchlist().length} stock${watchlist().length===1?'':'s'}`;
   } else {
-    $('holdCount').innerHTML = `<b>${ACCT_LABEL[acct]}</b> · ${list.length} holding${list.length === 1 ? '' : 's'}` +
-      (ta.any ? ` · ${fmtMoney(ta.value)} <span class="${cls(ta.dayGain)}">${fmtSigned(ta.dayGain)}</span>` : '');
+    $('holdCount').innerHTML = `<b>${ACCT_LABEL[acct]}</b> · ${list.length}` +
+      (ta.any ? ` &nbsp; ${fmtMoney(ta.value)} <span class="${cls(ta.dayGain)}">${fmtSigned(ta.dayGain)}</span>` : '');
   }
-  const emptyNow = isWatchTab() ? !watchlist().length : view === 'night' ? !allHoldings().length : !list.length;
+  const emptyNow = isWatchTab() ? !watchlist().length :
+    view==='insights' ? !(everything.length || store.dividends?.length) :
+    view==='night' || (view==='hist' && store.histScope!=='acct') ? !everything.length : !list.length;
+  $('insights').hidden = view!=='insights' || emptyNow;
+  if (!$('insights').hidden) Insights.render();
+  else Insights.reset();
   $('empty').hidden = !emptyNow;
   $('emptyText').textContent = isWatchTab()
     ? 'Add stocks you want to keep an eye on. They show live prices but don\'t count toward your totals.'
@@ -2429,15 +3827,22 @@ function render() {
 
   if (view === 'list') {
     if (isWatchTab()) {
-      const syms = watchlist().slice().sort((a, b) => {
-        const qa = quotes[a], qb = quotes[b];
-        return (qb && qb.prevClose ? (qb.price - qb.prevClose) / qb.prevClose : -9) - (qa && qa.prevClose ? (qa.price - qa.prevClose) / qa.prevClose : -9);
-      });
-      $('list').innerHTML = syms.map(watchRow).join('');
+      const syms = watchlist().map(symbol=>({h:{symbol},s:positionStats({symbol,shares:1,cost:0})}))
+        .sort(Insights.order).map(r=>r.h.symbol);
+      $('list').innerHTML = (syms.length?columnLabels(true,syms.map(x=>quotes[x])):'')+syms.map(watchRow).join('');
     } else {
-      const rows = list.map(h => ({ h, s: positionStats(h) })).sort((a, b) => (b.s?.value ?? -1) - (a.s?.value ?? -1));
-      $('list').innerHTML = rows.map(({ h, s }) => holdingRow(h, s, ta.value)).join('');
+      const rows = list.map(h => ({ h, s: positionStats(h) })).sort(Insights.order);
+      $('list').innerHTML = (rows.length?columnLabels(false,rows.map(r=>r.s?.q)):'')+rows.map(({ h, s }) => holdingRow(h, s, ta.value)).join('');
     }
+    document.querySelectorAll('#list .tap').forEach(row=>{
+      row.tabIndex=0; row.setAttribute('role','button');
+      row.setAttribute('aria-label','View '+row.dataset.sym+' details');
+      if (errors[row.dataset.sym]) {
+        const tag=document.createElement('span');
+        tag.className='cached'; tag.textContent='Cached';
+        row.querySelector('.sym').appendChild(tag);
+      }
+    });
     document.querySelectorAll('#list [data-k]').forEach(el => {
       const [kind, sym] = el.dataset.k.split(':');
       const q = quotes[sym];
@@ -2457,7 +3862,7 @@ function render() {
 
 // ---------- allocation donut ----------
 function renderAlloc(list, ta) {
-  let parts = list.map(h => ({ sym: h.symbol, s: positionStats(h) })).filter(p => p.s && p.s.value > 0)
+  let parts = list.map(h => ({ sym: h.symbol, s: positionStats(h) })).filter(p => p.s && p.s.value > 0 && (!p.s.q.currency || p.s.q.currency==='USD'))
     .sort((a, b) => b.s.value - a.s.value);
   if (!parts.length || !ta.value) { $('alloc').innerHTML = '<div class="chart-empty">Waiting for prices…</div>'; return; }
   const bySector = store.allocBy === 'sector';
@@ -2582,12 +3987,12 @@ function renderNight(list) {
 }
 
 // ---------- portfolio history ----------
-let histBusy = false, histAt = 0, histKey = '';
+let histRequest = 0, histAt = 0, histKey = '';
 function histScopeValue(entry, scope) { return scope === 'total' ? entry.t : scope === 'individual' ? entry.i : entry.r; }
 
 function recordHistory() {
   const hs = allHoldings();
-  if (!hs.length || !hs.every(h => quotes[h.symbol]?.price != null)) return;
+  if (!hs.length || !hs.every(h => !errors[h.symbol] && quotes[h.symbol]?.price != null && (!quotes[h.symbol].currency || quotes[h.symbol].currency==='USD'))) return;
   const lastTrade = Math.max(...hs.map(h => quotes[h.symbol].time || 0));
   if (!lastTrade) return;
   const d = etDate(new Date(lastTrade));
@@ -2613,8 +4018,9 @@ async function estimateHistory(range, scope) {
   for (const h of sets) shares[h.symbol] = (shares[h.symbol] || 0) + (+h.shares || 0);
   const held = sharesOverTime(scope, shares);
   const syms = held.syms(Date.now() - ({ '1mo': 31, '3mo': 92, '1y': 366, '5y': 1830, ytd: (Date.now() - ytdStart()) / 864e5 + 1 }[range] || 366) * 864e5);
-  const fetchRange = range === '5y' ? '5y' : '1y';
+  const fetchRange = range === '5y' ? 'py5' : 'py1';
   const charts = await Promise.all(syms.map(s => getChart(s, fetchRange, 30 * 60 * 1000).catch(() => null)));
+  if (charts.some(c=>c?.currency && c.currency!=='USD')) return [];
   const byDate = new Map();   // date -> {sym: close}
   charts.forEach((c, i) => {
     if (!c) return;
@@ -2629,9 +4035,12 @@ async function estimateHistory(range, scope) {
   const out = [];
   for (const d of dates) {
     Object.assign(last, byDate.get(d));
-    if (Object.keys(last).length < syms.length * 0.5) continue;  // skip dates before most stocks have data
-    const t = Date.parse(d + 'T16:00:00-05:00');
-    out.push({ d, v: syms.reduce((a, s) => a + (last[s] != null ? last[s] * held.at(s, t) : 0), 0) });
+    const t = MM.marketTime(d);
+    const v = syms.reduce((a,s)=>{
+      const qty = held.at(s,t);
+      return qty ? a + qty * (last[s] ?? NaN) : a;
+    },0);
+    if (Number.isFinite(v)) out.push({d,v});
   }
   const firstHeld = out.findIndex(p => p.v > 0);
   return firstHeld > 0 ? out.slice(firstHeld - 1) : out;
@@ -2640,32 +4049,36 @@ async function estimateHistory(range, scope) {
 async function renderHist(force) {
   const scope = store.histScope === 'acct' && !isWatchTab() ? store.activeAccount : 'total';
   const range = store.histRange || '3mo';
-  const key = scope + '|' + range;
+  const key = [scope,range,pcHoldKey(),(store.trades||[]).length,(store.dividends||[]).length,store.showMarkers].join('|');
   if (!force && key === histKey && Date.now() - histAt < 60000 && $('hist').innerHTML) return;
-  if (histBusy) return;
-  histBusy = true; histKey = key; histAt = Date.now();
+  const request = ++histRequest;
+  histKey = key; histAt = Date.now();
   const el = $('hist');
   if (!el.querySelector('.hist-chart')) el.innerHTML = '<div class="chart-empty">Loading history…</div>';
   try {
-    const est = await estimateHistory(range, scope);
+    const rows = scope==='total' ? allHoldings() : (store.accounts[scope] || []);
+    const usd = !rows.some(h=>quotes[h.symbol]?.currency && quotes[h.symbol].currency!=='USD');
+    const est = usd ? await estimateHistory(range, scope) : [];
+    if (request!==histRequest || key!==histKey) return;
     const rec = (store.history || []).map(e => ({ d: e.d, v: histScopeValue(e, scope) })).filter(e => e.v != null);
     const recMap = new Map(rec.map(e => [e.d, e.v]));
     const merged = new Map(est.map(e => [e.d, e.v]));
     for (const [d, v] of recMap) merged.set(d, v);
     // today's live value
     const liveVal = scope === 'total' ? totals(allHoldings()).value : totals(store.accounts[scope] || []).value;
-    if (liveVal) merged.set(etDate(), liveVal);
+    if (usd && liveVal && rows.every(h=>quotes[h.symbol]?.price && !errors[h.symbol])) merged.set(etDate(), liveVal);
     const days = { '1mo': 31, '3mo': 92, '1y': 366, '5y': 1830 }[range];
     const sorted = [...merged].sort((a, b) => a[0] < b[0] ? -1 : 1);
     let cutoff = etDate(new Date(Date.now() - (days || 0) * 864e5));
     if (range === 'ytd') { const y0 = etDate().slice(0, 4) + '-01-01', prior = sorted.filter(([d]) => d < y0).pop(); cutoff = prior ? prior[0] : y0; }   // from last year's final close
     const pts = sorted.filter(([d]) => d >= cutoff)
-      .map(([d, v]) => ({ t: Date.parse(d + 'T16:00:00-05:00'), v }));
+      .map(([d, v]) => ({ t: MM.marketTime(d), v }));
     const firstRec = rec.length ? rec[0].d : null;
     const HA = pts.length > 1 ? flowAdjust(scope, pts) : null;
     const chg = HA ? HA.mkt[pts.length - 1] : null;
     const chgPct = HA ? HA.ret[pts.length - 1] : null;
     const scopeName = scope === 'total' ? 'Total portfolio' : ACCT_LABEL[scope];
+    const historyEvents=MM.events(store.trades||[],store.dividends||[],null,scope);
     el.innerHTML = `
       <div class="hist-top">
         <div class="seg sm" id="hScope"><button data-s="total">Total</button><button data-s="acct">${esc(ACCT_LABEL[store.activeAccount] || 'Account')}</button></div>
@@ -2673,7 +4086,7 @@ async function renderHist(force) {
       </div>
       <div class="hist-chg">${esc(scopeName)}: ${tradesFor(scope).length ? `return <b class="${cls(chgPct)}">${fmtPct(chgPct)}</b>` : `<b class="${cls(chg)}">${fmtSigned(chg)} (${fmtPct(chgPct)})</b>`} ${{ '1mo': 'over 1 month', '3mo': 'over 3 months', ytd: 'this year', '1y': 'over 1 year', '5y': 'over 5 years' }[range]}</div>
       <div class="hist-chart d-chart"></div>
-      <p class="alloc-note">${firstRec ? `Recorded daily since ${new Date(firstRec + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}. ` : ''}${tradesFor(scope).length ? `Uses your imported Fidelity buys and sells (${tradesFor(scope).length}). Return is time-weighted like Fidelity's rate of return.` : (!firstRec || firstRec > cutoff ? 'Earlier values are estimated from your current shares. Import your Fidelity history in Settings → Holdings for exact values.' : '')}</p>`;
+      <p class="alloc-note">${firstRec ? `Recorded daily since ${new Date(firstRec + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}. ` : ''}${tradesFor(scope).length ? `Uses your imported Fidelity buys and sells (${tradesFor(scope).length}). Returns are time-weighted. Incomplete imports can affect the result.` : (!firstRec || firstRec > cutoff ? 'Earlier values are estimated from your current shares. Import your Fidelity history in Settings → Holdings to improve these estimates.' : '')}</p>`;
     el.querySelectorAll('#hScope button').forEach(b => {
       b.classList.toggle('on', (b.dataset.s === 'total') === (scope === 'total'));
       b.onclick = async () => { store = await api.setStore({ histScope: b.dataset.s }); renderHist(true); };
@@ -2684,15 +4097,17 @@ async function renderHist(force) {
     });
     const up = chgPct == null || chgPct >= 0;
     drawChart(el.querySelector('.hist-chart'), {
-      pts, color: up ? '#30d158' : '#ff453a', height: 150,
+      pts, events:historyEvents, color: up ? RH_UP : RH_DOWN, height: 150,
       fmtT: (t) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
     });
   } catch (e) {
+    if (request!==histRequest || key!==histKey) return;
     el.innerHTML = `<div class="chart-empty">Couldn't load history: ${esc(e.message || e)}</div>`;
-  } finally { histBusy = false; }
+  }
 }
 
 document.querySelectorAll('#viewSeg button').forEach(b => b.onclick = async () => {
+  $('listWrap').scrollTop=0;
   store = await api.setStore({ view: b.dataset.view });
   histKey = '';
   render();
@@ -2701,14 +4116,22 @@ document.querySelectorAll('#viewSeg button').forEach(b => b.onclick = async () =
 // ---------- "Live · updated 3s ago" ----------
 function tickUpdated() {
   const el = $('updated');
+  const invalid = allSymbols().filter(s=>errors[s]);
+  if (invalid.length) {
+    el.textContent = invalid.length===allSymbols().length ? (lastUpdate?'Cached':'Offline') : 'Partial';
+    el.style.color = 'var(--red)';
+    el.title='Retry in the header · '+invalid.join(', ');
+    return;
+  }
+  el.title='Last successful refresh';
   if (!lastUpdate) { el.textContent = allSymbols().length ? 'Connecting…' : ''; el.style.color = ''; return; }
   const secs = Math.round((Date.now() - lastUpdate) / 1000);
   const fast = currentSession() !== 'closed';
-  const expected = fast ? (+store.refreshSeconds || 5) : CLOSED_SECS;
+  const expected = fast ? (+store.refreshSeconds || 2) : CLOSED_SECS;
   const stale = secs > expected * 3 + 10;
   const ago = secs < 60 ? `${secs}s ago` : `${Math.floor(secs / 60)}m ago`;
-  el.textContent = (fast && !stale ? '● Live · ' : '') + 'Updated ' + ago;
-  el.style.color = stale ? 'var(--red)' : (fast ? 'var(--green)' : '');
+  el.textContent = (stale?'Stale · ':'↻ ') + ago;
+  el.style.color = stale ? 'var(--red)' : '';
 }
 setInterval(() => { if (store && !editing) tickUpdated(); }, 1000);
 
@@ -2751,6 +4174,7 @@ window.addEventListener('resize', () => {
   applyLayout();
   if (overlay === 'detail') { detailChartAt = 0; loadDetailChart(); }
   else if (currentView() === 'hist') { histKey = ''; render(); }
+  else if (!overlay && currentView()==='list') { pcHover=false; renderPChart(); }
 });
 
 // ---------- price alerts ----------
@@ -2761,7 +4185,7 @@ function checkAlerts() {
   const today = etDate();
   for (const a of alerts) {
     const q = quotes[a.symbol];
-    if (!a.active || !q || q.price == null) continue;
+    if (!a.active || !q || errors[a.symbol] || q.price == null) continue;
     const p = livePrice(q);
     const prev = q.prevClose ?? q.price;
     const pct = prev ? (p - prev) / prev : 0;
@@ -2855,6 +4279,7 @@ function exitOverlay() {
 async function openDetail(sym) {
   if (!sym) return;
   detailSym = sym; detailChartAt = 0; detailRngHtml = '';
+  for (const id of ['dChart','dStats','dVal','dPos','dActivity']) $(id).innerHTML='';
   $('aMsg').textContent = ''; $('aVal').value = '';
   await enterOverlay('detail', 380, 660);
   $('detail').querySelector('.d-body').scrollTop = 0;
@@ -2866,7 +4291,7 @@ async function openDetail(sym) {
 function updateDetail() {
   const sym = detailSym, q = quotes[sym];
   $('dSym').textContent = sym;
-  $('dName').textContent = q ? q.name : '';
+  $('dName').textContent = (errors[sym] && q ? 'Cached · ' : '') + (q ? q.name : '');
   const onWatch = watchlist().includes(sym);
   $('dWatch').textContent = onWatch ? '★' : '☆';
   $('dWatch').title = onWatch ? 'Remove from Watchlist' : 'Add to Watchlist';
@@ -2898,7 +4323,7 @@ function updateDetail() {
         ${stat('Shares', +sh.toFixed(4))}${stat('Market value', fmtMoney(value))}
         ${stat('Avg cost', avg != null ? fmtMoney(avg) : '—')}
         ${stat('Today', `<span class="${cls(day)}">${fmtSigned(day)}</span>`)}
-        ${stat('All time', life != null ? `<span class="${cls(life)}">${fmtSigned(life)} (${fmtPct(lifePct)})</span>` : 'add avg cost')}
+        ${stat('Open P&L', life != null ? `<span class="${cls(life)}">${fmtSigned(life)} (${fmtPct(lifePct)})</span>` : 'add avg cost')}
       </div></div>`;
   let html = '<div class="d-sec-h">Your Position</div>';
   for (const p of all) {
@@ -2935,7 +4360,10 @@ async function loadDetailChart() {
     if ((range === '1d' || range === '5d') && pts.length) pts = await withOvernight(sym, range, pts);
     if (overlay !== 'detail' || sym !== detailSym || range !== detailRange) return;
     const q = quotes[sym];
-    if (range === '1d' && q && q.price != null && pts.length && pts[pts.length - 1].v !== q.price) pts.push({ t: Date.now(), v: q.price });
+    if (range==='1d' && q && !errors[sym] && livePrice(q)>0 && pts.length && pts.at(-1).v!==livePrice(q)) {
+      const time = q.extPrice!=null ? q.extTime : q.time;
+      if (time && time>=pts.at(-1).t) pts.push({t:Math.max(pts.at(-1).t+1,time),v:livePrice(q)});
+    }
     const base = range === '1d' ? (data.prevClose ?? q?.prevClose) : range === 'ytd' ? (data.prevClose ?? null) : null;   // YTD: from last year's final close
     const first = base ?? (pts[0] && pts[0].v);
     const up = pts.length ? pts[pts.length - 1].v >= first : true;
@@ -2947,7 +4375,8 @@ async function loadDetailChart() {
     for (const a of activeAlerts(sym)) if (a.type !== 'move') refs.push({ v: a.value, label: '🔔 ' + fmtMoney(a.value), color: '#bf8cff' });
     const intraday = range === '1d' || range === '5d';
     drawChart(el, {
-      zoomKey: sym + range, pts, base, refs, color: up ? '#30d158' : '#ff453a', height: 180,
+      events: Insights.detailActivity(sym,pts,range==='5y'), weekly:range==='5y',
+      zoomKey: sym + range, pts, base, refs, color: up ? RH_UP : RH_DOWN, height: 180,
       fmtT: (t) => intraday
         ? new Date(t).toLocaleString('en-US', { weekday: range === '5d' ? 'short' : undefined, hour: 'numeric', minute: '2-digit' })
         : new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
@@ -2960,11 +4389,16 @@ async function loadDetailChart() {
     }
     updateDetail();
   } catch (e) {
+    if (sym!==detailSym || range!==detailRange) return;
+    $('dActivity').innerHTML='';
+    if (overlay!=='detail' || sym!==detailSym || range!==detailRange) return;
+    $('dActivity').innerHTML='';
     el.innerHTML = `<div class="chart-empty">Couldn't load chart: ${esc(e.message || e)}</div>`;
   }
 }
 
 document.querySelectorAll('#dRanges button').forEach(b => b.onclick = () => {
+  $('dChart').innerHTML=''; $('dActivity').innerHTML='';
   detailRange = b.dataset.r; detailChartAt = 0; detailRngHtml = ''; updateDetail(); loadDetailChart();
 });
 $('dBack').onclick = () => { detailSym = null; exitOverlay(); };
@@ -2976,6 +4410,7 @@ $('dWatch').onclick = async () => {
 
 // ---------- polling ----------
 async function refresh() {
+  const started=performance.now();
   loadExtras().catch(() => {});
   clearTimeout(timer);
   if (fetching) return;
@@ -2985,22 +4420,25 @@ async function refresh() {
   try {
     if (syms.length) {
       const res = await api.fetchQuotes(syms);
+      const results = new Map((res || []).map(r=>[r.symbol,r]));
       let okCount = 0;
-      for (const r of res) {
-        if (r.ok) { quotes[r.symbol] = r.data; delete errors[r.symbol]; okCount++; }
-        else errors[r.symbol] = r.error;
+      for (const sym of syms) {
+        const r=results.get(sym);
+        if (r?.ok && Number.isFinite(r.data?.price) && r.data.price>0) {
+          quotes[sym] = r.data; delete errors[sym]; okCount++;
+        } else errors[sym] = r?.error || 'No quote';
       }
-      if (okCount) lastUpdate = Date.now();
-      if (store.hasAlpaca && clockSession() === 'overnight') await applyOvernight(syms);
+      if (okCount===syms.length) lastUpdate=Date.now();
+      if (store.hasAlpaca && clockSession()==='overnight') await applyOvernight(syms);
     }
-  } catch (e) { console.error(e); }
+  } catch { for (const sym of syms) errors[sym]='Offline'; }
   fetching = false;
   checkAlerts();
   recordHistory();
   if (!editing) render();
   if (overlay === 'detail' && detailRange === '1d' && Date.now() - detailChartAt > 60000) loadDetailChart();
-  const secs = currentSession() !== 'closed' ? (+store.refreshSeconds || 5) : CLOSED_SECS;
-  timer = setTimeout(refresh, secs * 1000);
+  const secs = currentSession() !== 'closed' ? (+store.refreshSeconds || 2) : CLOSED_SECS;
+  timer = setTimeout(refresh, MM.pollDelay(secs,performance.now()-started));
 }
 
 // ---------- overnight prices (Alpaca) ----------
@@ -3021,6 +4459,7 @@ async function applyOvernight(syms) {
 // ---------- tabs ----------
 async function switchAccount(acct) {
   if (!TAB_LABEL[acct] || acct === store.activeAccount) return;
+  $('listWrap').scrollTop=0;
   store = await api.setStore({ activeAccount: acct });
   histKey = '';
   render();
@@ -3102,7 +4541,7 @@ function edRow(h = {}, watch = false) {
        <button class="del" title="Remove">✕</button>`
     : `<input class="sym-in" placeholder="AAPL" maxlength="12" value="${esc(h.symbol || '')}">
        <input class="sh-in" placeholder="10" inputmode="decimal" value="${h.shares ?? ''}">
-       <input class="cost-in" placeholder="${(() => { const c = h.symbol && h.shares ? historyCost(h.symbol, +h.shares) : null; return c != null ? c.toFixed(2) + ' (from history)' : '150.00 (optional)'; })()}" inputmode="decimal" value="${h.cost ?? ''}">
+       <input class="cost-in" placeholder="${(() => { const c = h.symbol && h.shares ? historyCost(h.symbol, +h.shares, edAcct) : null; return c != null ? c.toFixed(2) + ' (from history)' : '150.00 (optional)'; })()}" inputmode="decimal" value="${h.cost ?? ''}">
        <button class="del" title="Remove">✕</button>`;
   div.querySelector('.del').onclick = () => div.remove();
   return div;
@@ -3155,6 +4594,7 @@ async function openEditor(tab, page) {
   $('set52').checked = show52();
   $('setPChart').checked = showPChart();
   $('setBench').checked = store.showBench !== false;
+  $('setMarkers').checked = store.showMarkers !== false;
   $('setSpark').checked = showSpark();
   $('setExt').checked = showExt();
   if (api.version) api.version().then(v => { const t = /^v/.test(String(v)) ? v : 'v' + v; $('appVer').textContent = t; $('suVer').textContent = 'You have ' + t + ' · updates install by themselves'; }).catch(() => {});
@@ -3236,6 +4676,7 @@ async function closeEditor() {
     show52: $('set52').checked,
     showPChart: $('setPChart').checked,
     showBench: $('setBench').checked,
+    showMarkers: $('setMarkers').checked,
     showSpark: $('setSpark').checked,
     showExt: $('setExt').checked
   });
@@ -3389,22 +4830,43 @@ function missingHistory() {
 function updateTradeStat() {
   const t = store.trades || [];
   $('trStat').textContent = t.length ? `${t.length} buys and sells · ${monthYear(t[0].d)} to ${monthYear(t[t.length - 1].d)}` : 'Not imported';
-  $('clearAct').hidden = !t.length;
+  const count=(store.dividends||[]).length;
+  if (count) $('trStat').textContent=(t.length?`${t.length} trades · `:'')+`${count} payouts`;
+  $('clearAct').hidden = !t.length && !count;
   const miss = t.length ? missingHistory() : [];
   $('trWarn').hidden = !miss.length;
   if (miss.length) $('trWarn').textContent = `⚠ Your history shows more shares bought than you own now for ${miss.slice(0, 4).join(', ')}${miss.length > 4 ? ' and more' : ''}. Re-import your positions (above) so they're up to date, or import the history that has the missing sells.`;
 }
-const afterTrades = () => { updateTradeStat(); histKey = ''; pcHover = false; renderPChart(); if (currentView() === 'hist') render(); };
+const afterTrades = () => { pcSeqKey=''; updateTradeStat(); histKey = ''; pcHover = false; renderPChart(); if (currentView() === 'hist') render(); };
 $('importAct').onclick = async () => {
   const msg = $('trMsg'); msg.className = 'ed-msg'; msg.textContent = '';
+  stashRows();
+  const before=store.accounts;
   const r = await api.importActivity(edAcct !== 'watch' ? edAcct : store.activeAccount);
   if (!r || r.canceled) return;
   if (r.error) { msg.textContent = r.error; return; }
-  store = r.store; msg.className = 'ed-msg ok'; msg.textContent = r.summary + '. Your charts now use it.';
+  store = r.store;
+  for (const a of Object.keys(ACCT_LABEL)) {
+    // If an activity file rolled the saved holdings forward, Done must not
+    // put the old quantities back. Keep explicit edits and fresh CSV drafts.
+    const previous=before[a] || [], next=store.accounts[a] || [];
+    if (JSON.stringify(previous)===JSON.stringify(next)) continue;
+    const saved = new Map(previous.map(h=>[h.symbol,h]));
+    const unused = new Map(next.map(h=>[h.symbol,h]));
+    drafts[a]=drafts[a].flatMap(h=>{
+      const old=saved.get(h.symbol), changed=unused.get(h.symbol);
+      unused.delete(h.symbol);
+      if (!old || +old.shares!==+h.shares || +(old.cost||0)!==+(h.cost||0)) return [h];
+      return changed ? [{...changed}] : [];
+    });
+    for (const h of unused.values()) if (!saved.has(h.symbol)) drafts[a].push({...h});
+  }
+  showEdAccount(edAcct);
+  msg.className = 'ed-msg ok'; msg.textContent = r.summary + '. Your charts now use it.';
   afterTrades();
 };
 $('clearAct').onclick = async () => {
-  if (!confirm('Remove your imported buy and sell history? Charts go back to estimating from your current shares.')) return;
+  if (!confirm('Remove all imported trades and payouts? Charts go back to estimating from your current shares.')) return;
   store = await api.clearTrades(); $('trMsg').className = 'ed-msg'; $('trMsg').textContent = 'Cleared.'; afterTrades();
 };
 
@@ -3512,7 +4974,7 @@ document.addEventListener('keydown', (e) => { if (editing && e.key === 'Enter' &
 $('aVal').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('aAdd').click(); });
 
 async function cycleMode() {
-  store = await api.setStore({ displayMode: (store.displayMode + 1) % MODES.length });
+  store = await api.setStore({ displayMode: ((store.displayMode || 0) + 1) % (isWatchTab()?2:MODES.length) });
   render();
 }
 $('listWrap').addEventListener('click', (e) => {
@@ -3530,7 +4992,7 @@ api.on('ui:toast', (t) => { toast(t); if ($('suVer') && /^(Up to date|Update che
 api.on('ui:settings', (s) => { store = s; applyLayout(); render(); });
 api.on('ui:imported', ({ store: s, summary }) => {
   store = s;
-  if (/buys and sells/.test(summary || '')) afterTrades();
+  if (/buys and sells|payout/.test(summary || '')) afterTrades();
   if (overlay === 'edit' && (!/buys and sells/.test(summary || '') || /^Synced/.test(summary || ''))) {   // keep the editor in sync with the new holdings
     drafts.individual = (store.accounts.individual || []).map(h => ({ ...h }));
     drafts.roth = (store.accounts.roth || []).map(h => ({ ...h }));
@@ -3549,6 +5011,12 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
   store = await api.getStore();
   store.watchlist = store.watchlist || [];
   store.alerts = store.alerts || [];
+  Insights.init();
+  $('list').addEventListener('keydown', e=>{
+    if ((e.key==='Enter'||e.key===' ') && e.target.matches('.tap[data-sym]')) {
+      e.preventDefault(); openDetail(e.target.dataset.sym);
+    }
+  });
   initResize();
   applyLayout();
   render();
