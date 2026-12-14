@@ -1,28 +1,25 @@
 # Midnight Market
 
-![Midnight Market](dev/social-preview.png)
+![Midnight Market 1.9.0 with sample data](release-tools/announce/1.png)
 
-A live stock portfolio widget for Windows, Mac and iPhone, with a clean all-black look: live prices,
-after-hours and overnight prices, a Robinhood-style portfolio chart, 52-week ranges, price alerts,
-and a Discord bot that posts news for the stocks you follow.
+Midnight Market tracks a portfolio on Windows, Mac and iPhone. See Individual and Roth IRA accounts together, manage a watchlist and track price changes through regular and extended hours. Optional Discord linking connects your watchlist to market news.
 
-This repository is Midnight Market's update channel: installed copies check `manifest.json`
-every 10 minutes and install any newer version. Every file is verified against the SHA-256
-hash in the manifest before it is installed, and the app only accepts updates from this repository.
+## What's new in 1.9.0
 
-Holdings and settings are stored only on each device and are never part of an update.
+- **Insights** shows each position’s daily impact, estimated and received income, historical risk and the result of a hypothetical price move.
+- **Holdings** adapts from a compact widget to a wide table with position values, 52-week ranges, daily charts and after-hours prices.
+- **Charts** support custom comparisons and trade and payout markers. Fund holdings use the latest available closing net asset value. The hour and day views can use recorded totals if history is incomplete.
 
-## Download
+## Desktop
 
-Get the latest version from [Releases](https://github.com/MidnightMarketApp/stock-widget/releases):
+Download [Windows](https://github.com/MidnightMarketApp/stock-widget/releases/latest) or [Mac](https://github.com/MidnightMarketApp/stock-widget/releases/tag/mac-v1.9.0) and follow the instructions for your platform. Mac downloads are available for Apple silicon and Intel.
 
-- **Windows:** download the Windows zip, unzip it, and run `Midnight Market.exe`.
-- **Mac:** download the Apple Silicon (M1 or newer) or Intel zip, drag Midnight Market into Applications,
-  run `xattr -cr "/Applications/Midnight Market.app"` in Terminal, then open it.
+Installed desktop copies check for updates on startup and every ten minutes while running. Select **Check for Updates** in the widget menu to check sooner. Each desktop file is checked against the SHA-256 hash in `manifest.json` before installation. Updates keep your accounts and settings on your device.
 
 ## iPhone
 
-The `mobile/` folder is the iPhone version, which runs in the free
-[Scriptable](https://apps.apple.com/app/scriptable/id1405459188) app.
-Copy `mobile/Midnight Market (loader).js` into a new Scriptable script; it downloads
-`mobile/stock-widget.js` from here each time it runs, so it stays up to date automatically.
+See the [native iPhone app guide](ios/README.md). The app checks for updated screens at launch. Reopen it to load a downloaded update, or use the update check in Settings. The [Scriptable loader](mobile/Midnight%20Market%20%28loader%29.js) downloads the latest compatible script when it runs.
+
+## Data and refresh intervals
+
+Set the active session quote interval as low as two seconds. Providers can delay prices, and mutual funds typically publish a single daily value. Portfolio positions update through manual edits or imported Fidelity files. A fresh price does not sync trades from a brokerage account.

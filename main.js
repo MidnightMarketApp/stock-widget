@@ -17,6 +17,12 @@ function readAppName() {
   return 'Midnight Market';
 }
 const APP_NAME = readAppName();
+// Running the source must never update itself or share the installed widget's settings.
+if (!app.isPackaged) {
+  const sandbox = path.join(app.getPath('appData'), 'Midnight Market Development');
+  fs.mkdirSync(sandbox, {recursive:true});
+  app.setPath('userData', sandbox);
+}
 
 const DEFAULTS = {
   accounts: { individual: [], roth: [] },   // each: [{ symbol, shares, cost }]
@@ -27,14 +33,15 @@ const DEFAULTS = {
   alwaysOnTop: false,
   locked: false,
   launchAtLogin: false,
-  refreshSeconds: 5,
+  refreshSeconds: 2,
   displayMode: 0,
   theme: 'default',        // default | oled
   watchlist: [],           // ['TSLA', ...]
   alerts: [],              // [{ id, symbol, type: above|below|move, value, active }]
   history: [],             // [{ d: 'YYYY-MM-DD', t, i, r }] daily portfolio values
   trades: [],              // imported buys and sells: [{ d, sym, qty (+buy / -sell), price, a: 'individual'|'roth' }]
-  view: 'list',            // list | alloc | hist
+  view: 'list',            // list | insights | alloc | hist | night
+  benchmark: 'SPY', showMarkers: true, listOrder: 'default', insightTab: 'impact',
   autoImport: true,        // pick up Fidelity positions CSVs from Downloads
   lastAutoImport: null,
   botEnabled: false,       // host the Midnight Market Discord bot on this PC
@@ -52,7 +59,7 @@ const storePath = () => path.join(app.getPath('userData'), 'widget-data.json');
 function load() {
   let d;
   try { d = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(storePath(), 'utf8')) }; }
-  catch { d = { ...DEFAULTS }; }
+  catch { d = { ...DEFAULTS, autoImport:app.isPackaged }; }
   // migrate v1 (single holdings list) -> Individual account
   if (Array.isArray(d.holdings)) {
     d.accounts = { individual: d.holdings, roth: [] };
@@ -97,6 +104,8 @@ function sessionNow(m) {
   return 'closed';
 }
 
+// live chart bars and the two-second quote come from the same market response.
+const recentBars = new Map();
 async function fetchQuote(symbol) {
   const qs = 'range=1d&interval=1m&includePrePost=true';
   const hosts = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
@@ -104,7 +113,7 @@ async function fetchQuote(symbol) {
   for (const host of hosts) {
     try {
       const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?${qs}&_=${Date.now()}`;
-      const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, cache: 'no-store' });
+      const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, cache: 'no-store', signal: globalThis.AbortSignal?.timeout?.(10000) });
       const j = await r.json().catch(() => null);
       const res = j?.chart?.result?.[0];
       if (!res) {
@@ -118,10 +127,11 @@ async function fetchQuote(symbol) {
       const reg = period(m, 'regular');
 
       // regular-session points for the sparkline; last point overall for extended hours
-      const spark = [];
+      const spark = [], points = [];
       let lastIdx = -1;
       for (let i = 0; i < ts.length; i++) {
         if (cl[i] == null) continue;
+        if (Number.isFinite(ts[i]) && Number.isFinite(cl[i]) && cl[i]>0) points.push({t:ts[i]*1000,v:cl[i]});
         lastIdx = i;
         if (!reg || (ts[i] >= reg.start && ts[i] < reg.end)) spark.push(cl[i]);
       }
@@ -137,11 +147,15 @@ async function fetchQuote(symbol) {
         if (extSession) { extPrice = cl[lastIdx]; extTime = t * 1000; }
       }
 
+      if (points.length>1 || m.instrumentType==='MUTUALFUND') {
+        recentBars.set(symbol,{at:Date.now(),data:{points,currency:m.currency || null,prevClose,instrumentType:m.instrumentType}});
+        if (recentBars.size>200) recentBars.delete(recentBars.keys().next().value);
+      }
       const session = sessionNow(m);
       return {
         symbol: symbol.toUpperCase(),
         name: m.shortName || m.longName || symbol.toUpperCase(),
-        price, prevClose,
+        price, prevClose, instrumentType:m.instrumentType,
         extPrice, extSession, extTime,
         currency: m.currency || 'USD',
         spark: spark.length >= 2 ? spark : cl.filter(v => v != null),
@@ -170,20 +184,22 @@ ipcMain.handle('quotes:fetch', async (_e, symbols) => {
 // ---------- charts for the detail / history views ----------
 const CHART_RANGES = { live: '1m', week: '5m', pm1: '60m', pm3: '60m', py1: '1d', py5: '1d', '1d': '5m', '5d': '15m', '1mo': '1d', '3mo': '1d', '6mo': '1d', '1y': '1d', '5y': '1wk', ytd: '1d' };
 async function fetchChart(symbol, range) {
+  const recent=range==='live' && recentBars.get(symbol);
+  if (recent && Date.now()-recent.at<45000) return recent.data;
   const interval = CHART_RANGES[range];
   if (!interval) throw new Error('bad range');
   let lastErr;
   for (const host of ['query1.finance.yahoo.com', 'query2.finance.yahoo.com']) {
     try {
       const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${({ live: '1d', week: '5d', pm1: '1mo', pm3: '3mo', py1: '1y', py5: '5y' })[range] || range}&interval=${interval}&includePrePost=${range === 'live' || range === '1d' || range === '5d'}&_=${Date.now()}`;
-      const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, cache: 'no-store' });
+      const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, cache: 'no-store', signal: globalThis.AbortSignal?.timeout?.(10000) });
       const j = await r.json().catch(() => null);
       const res = j?.chart?.result?.[0];
       if (!res) throw new Error(j?.chart?.error?.description || `HTTP ${r.status}`);
       const ts = res.timestamp || [], cl = res.indicators?.quote?.[0]?.close || [];
       const points = [];
       for (let i = 0; i < ts.length; i++) if (cl[i] != null) points.push({ t: ts[i] * 1000, v: cl[i] });
-      return { points, prevClose: res.meta?.chartPreviousClose ?? res.meta?.previousClose ?? null };
+      return { points, instrumentType:res.meta?.instrumentType, currency:res.meta?.currency || null, prevClose: res.meta?.chartPreviousClose ?? res.meta?.previousClose ?? null };
     } catch (e) { lastErr = e; }
   }
   throw lastErr || new Error('Failed');
@@ -282,7 +298,8 @@ function parseFidelityActivity(text) {
     if (/split/i.test(act)) continue;                                          // chart prices are already split-adjusted
     let qty = num(r[iQty]);
     if (/dividend received|interest earned|cap gain/i.test(act) && iAmt >= 0 && num(r[iAmt]) > 0) {   // cash dividends, for the dividend tracker
-      divs.push({ d: `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`, sym, amt: num(r[iAmt]),
+      const kind = /cap gain/i.test(act) ? 'Capital gain' : /interest/i.test(act) ? 'Interest' : 'Dividend';
+      divs.push({ kind, d: `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`, sym, amt: num(r[iAmt]),
         acct: [iAcct >= 0 ? r[iAcct] : '', iNum >= 0 ? r[iNum] : ''].join(' ').trim(), num: iNum >= 0 ? String(r[iNum] || '').trim() : '' });
       continue;
     }
@@ -297,10 +314,12 @@ function parseFidelityActivity(text) {
 }
 // add trades to the saved history, replacing whatever was saved for the same accounts and dates (so importing twice is safe)
 function applyTrades(list, fallback) {
-  const single = !list.some(t => t.acct);
+  const receipts = list.divs || [];
+  const single = ![...list, ...receipts].some(t => t.acct);
   const bucket = (a) => /roth/i.test(a) ? 'roth' : /individual|brokerage|joint/i.test(a) ? 'individual' : (single ? fallback : 'individual');
   const add = list.map(t => ({ d: t.d, sym: t.sym, qty: t.qty, price: t.price, amt: t.amt, act: t.act, n: t.num || '', a: bucket(t.acct) }));
-  if (!add.length) return null;
+  const dAdd = receipts.map(t => ({ d:t.d, sym:t.sym, amt:t.amt, n:t.num || '', a:bucket(t.acct), kind:t.kind || 'Payout' }));
+  if (!add.length && !dAdd.length) return null;
   const span = {};
   for (const t of add) { const x = span[t.a] || (span[t.a] = { lo: t.d, hi: t.d }); if (t.d < x.lo) x.lo = t.d; if (t.d > x.hi) x.hi = t.d; }
   // a different Fidelity account number for the same tab means a different person's history: drop the old one entirely
@@ -308,16 +327,29 @@ function applyTrades(list, fallback) {
   const keep = (data.trades || []).filter(t => !(span[t.a] && t.d >= span[t.a].lo && t.d <= span[t.a].hi))
     .filter(t => !(nums[t.a] && !nums[t.a].has(t.n || '')));
   data.trades = [...keep, ...add].sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
-  // dividends from the same file (same replace-by-dates rule)
-  const dAdd = (list.divs || []).map(t => ({ d: t.d, sym: t.sym, amt: t.amt, n: t.num || '', a: bucket(t.acct) }));
-  data.dividends = [...(data.dividends || []).filter(t => !(span[t.a] && t.d >= span[t.a].lo && t.d <= span[t.a].hi)).filter(t => !(nums[t.a] && !nums[t.a].has(t.n || ''))), ...dAdd]
-    .sort((a, b) => a.d < b.d ? -1 : 1);
+  // Dividend-only downloads replace payouts independently of trades. A payout
+  // outside the file's trade dates must not be duplicated on a second import.
+  const dSpan = {}, dNums = {...nums};
+  for (const t of dAdd) {
+    const x = dSpan[t.a] ||= { lo:t.d, hi:t.d };
+    if (t.d < x.lo) x.lo = t.d;
+    if (t.d > x.hi) x.hi = t.d;
+    if (t.n) (dNums[t.a] ||= new Set()).add(t.n);
+  }
+  data.dividends = [...(data.dividends || []).filter(t => {
+    const x = dSpan[t.a];
+    return !(x && t.d >= x.lo && t.d <= x.hi) && (!dNums[t.a] || dNums[t.a].has(t.n || ''));
+  }), ...dAdd].sort((a,b) => a.d.localeCompare(b.d));
+  if (!add.length) {
+    save();
+    return `Imported ${dAdd.length} payout${dAdd.length === 1 ? '' : 's'}`;
+  }
   // buys and sells newer than your last positions update change your share counts (so the history file alone keeps you current)
   const changed = [];
   for (const a of Object.keys(span)) {
     const asOf = (data.holdingsAsOf || {})[a];
     if (!asOf) { (data.holdingsAsOf = data.holdingsAsOf || {})[a] = span[a].hi; continue; }   // first import: assume positions are current
-    const newer = add.filter(t => t.a === a && t.d > asOf);
+    const newer = add.filter(t => t.a === a && t.d > asOf).sort((a,b) => a.d.localeCompare(b.d));
     if (!newer.length) continue;
     const list2 = (data.accounts[a] || []).map(h => ({ ...h }));
     for (const t of newer) {
@@ -349,19 +381,33 @@ ipcMain.handle('import:activity', async (_e, fallback) => {
   });
   if (r.canceled || !r.filePaths.length) return { canceled: true };
   // each file only replaces its own dates, so several 90-day downloads stack into one long history
-  let files = 0, trades = 0; const bad = [];
+  let files = 0, trades = 0, payouts = 0;
+  const bad = [], batches = [], initial = { ...(data.holdingsAsOf || {}) };
   for (const f of r.filePaths) {
     try {
       const list = parseFidelityActivity(fs.readFileSync(f, 'utf8'));
-      if (!list.length) { bad.push(path.basename(f)); continue; }
-      applyTrades(list, ACCOUNTS.includes(fallback) ? fallback : 'individual');
-      files++; trades += list.length;
+      if (!list.length && !list.divs.length) { bad.push(path.basename(f)); continue; }
+      batches.push(list);
     } catch { bad.push(path.basename(f)); }
   }
-  if (!files) return { error: bad.length > 1 ? 'None of those files had Fidelity buys or sells in them.' : 'That file doesn\'t look like Fidelity history (Activity & Orders → History → Download).' };
+  if (!batches.length) return { error: 'No trades or payouts found. Choose a Fidelity activity history CSV.' };
+  // Apply chronologically. First-time imports assume the positions already
+  // represent the latest snapshot, even when several files are selected.
+  const latest = list => list.reduce((d,t) => t.d>d ? t.d : d,'');
+  batches.sort((a,b) => latest(a).localeCompare(latest(b)));
+  const firstAsOf = {};
+  for (const list of batches) {
+    for (const a of ACCOUNTS) if (!initial[a]) delete (data.holdingsAsOf || {})[a];
+    applyTrades(list, ACCOUNTS.includes(fallback) ? fallback : 'individual');
+    for (const a of ACCOUNTS) if (!initial[a] && data.holdingsAsOf?.[a] > (firstAsOf[a] || '')) firstAsOf[a] = data.holdingsAsOf[a];
+    files++; trades += list.length; payouts += list.divs.length;
+  }
+  data.holdingsAsOf = { ...(data.holdingsAsOf || {}), ...firstAsOf };
+  save();
   const all = data.trades || [];
   const since = all.length ? new Date(all[0].d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
-  return { summary: `Imported ${trades} buys and sells from ${files} file${files > 1 ? 's' : ''}. History now goes back to ${since}` + (bad.length ? ` (skipped ${bad.join(', ')})` : ''), store: publicData() };
+  const counts = [trades && `${trades} buys and sells`, payouts && `${payouts} payout${payouts === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
+  return { summary: `Imported ${counts} from ${files} file${files > 1 ? 's' : ''}` + (since ? `. History starts ${since}` : '') + (bad.length ? ` (skipped ${bad.join(', ')})` : ''), store: publicData() };
 });
 ipcMain.handle('trades:clear', () => { data.trades = []; data.dividends = []; data.holdingsAsOf = {}; save(); return publicData(); });
 
@@ -598,9 +644,9 @@ async function weeklyReturn() {
 }
 
 // ---------- stock info from Nasdaq (sector, dividends) and the earnings calendar; cached ----------
-const todayET = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+const todayET = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York' }).format(new Date());
 async function nasdaq(p) {
-  const r = await require('electron').net.fetch('https://api.nasdaq.com' + p, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) MidnightMarket', Accept: 'application/json' } });
+  const r = await require('electron').net.fetch('https://api.nasdaq.com' + p, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) MidnightMarket', Accept: 'application/json' }, signal:globalThis.AbortSignal?.timeout?.(9000) });
   if (!r.ok) throw new Error('Nasdaq ' + r.status);
   return r.json();
 }
@@ -647,8 +693,8 @@ ipcMain.handle('zacks:get', (_e, sym) => zacksStats(sym).catch(() => null));
 const infoCache = {};
 async function stockInfo(sym) {
   const c = infoCache[sym] || (data.infoCache || {})[sym];
-  if (c && Date.now() - c.at < 12 * 3600e3) return c;
-  const out = { sym, at: Date.now(), sector: null, industry: null, fund: false, annualDiv: null, upcoming: [] };
+  if (c && Date.now() - c.at < (c.unavailable ? 15*60e3 : 12*3600e3)) return c;
+  const out = { sym, at: Date.now(), sector: null, industry: null, fund: false, annualDiv: null, upcoming: [], unavailable:true };
   for (const cls of ['stocks', 'etf', 'mutualfunds']) {
     try {
       const j = await nasdaq(`/api/quote/${encodeURIComponent(sym)}/summary?assetclass=${cls}`);
@@ -658,6 +704,7 @@ async function stockInfo(sym) {
       out.industry = sd.Industry ? sd.Industry.value : null;
       try {
         const d = (await nasdaq(`/api/quote/${encodeURIComponent(sym)}/dividends?assetclass=${cls}`)).data || {};
+        out.unavailable = false;
         const ad = parseFloat(String(d.annualizedDividend || '').replace(/[$,]/g, ''));
         out.annualDiv = isFinite(ad) && ad > 0 ? ad : null;
         const today = todayET();
@@ -667,13 +714,26 @@ async function stockInfo(sym) {
       break;
     } catch {}
   }
+  if (out.unavailable && c) {
+    if (!out.sector) { out.sector = c.sector; out.industry=c.industry; out.fund=c.fund; }
+    const cachedAt = c.cachedAt || c.at;
+    if (c.annualDiv && Date.now()-cachedAt < 7*864e5) {
+      out.annualDiv=c.annualDiv; out.upcoming=c.upcoming||[]; out.cachedAt=cachedAt;
+    }
+  }
   infoCache[sym] = out;
   data.infoCache = { ...(data.infoCache || {}), [sym]: out };
   return out;
 }
 ipcMain.handle('info:get', async (_e, syms) => {
   const out = {};
-  for (const s of (syms || []).slice(0, 60)) { try { out[s] = await stockInfo(s); } catch {} }
+  const queue = [...new Set(syms || [])].slice(0,60);
+  await Promise.all(Array.from({length:Math.min(4,queue.length)}, async () => {
+    while (queue.length) {
+      const sym = queue.shift();
+      try { out[sym] = await stockInfo(sym); } catch {}
+    }
+  }));
   save();
   return out;
 });
@@ -742,6 +802,7 @@ setInterval(() => { syncDiscord(false).catch(() => {}); }, 30 * 60 * 1000);
 // ---------- store ----------
 function publicData() {
   const { alpacaSecretEnc, alpacaSecretPlain, botTokenEnc, xBearerEnc, discordLink, botState, ...pub } = data;
+  pub.displayName = typeof APP_NAME === 'string' ? APP_NAME : 'Midnight Market';
   pub.botHasToken = !!botTokenEnc;
   pub.botHasX = !!xBearerEnc;
   pub.discordLinked = !!discordLink;
@@ -801,7 +862,7 @@ function applySettings() {
   if (process.platform === 'darwin') win.setVisibleOnAllWorkspaces(!!data.alwaysOnTop);   // Mac: only follow you to every desktop when Keep on Top is on
   win.setMovable(!data.locked);
   const loginOpts = { openAtLogin: !!data.launchAtLogin };
-  if (!app.isPackaged) { loginOpts.path = process.execPath; loginOpts.args = [app.getAppPath()]; }
+  if (!app.isPackaged) return;
   try { app.setLoginItemSettings(loginOpts); } catch {}
 }
 
@@ -929,6 +990,7 @@ const crypto = require('crypto');
 
 // the version people see, like v1.0.1 (the build number keeps counting up for the updater)
 function localVersionName() {
+  if (!app.isPackaged) return 'v' + app.getVersion() + ' dev';
   try { const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'manifest.json'), 'utf8')); return m.name ? 'v' + m.name : 'v' + (m.version || 0); }
   catch { return 'v0'; }
 }
@@ -946,6 +1008,10 @@ function restartApp() {
   app.exit(0);
 }
 async function checkForUpdates(manual) {
+  if (!app.isPackaged) {
+    if (manual) send('ui:toast', 'Updates are disabled when running from source.');
+    return;
+  }
   if (updating) return;
   updating = true;
   try {
