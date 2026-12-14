@@ -12,12 +12,49 @@
     <!-- FRONT: the widget -->
     <section id="front" class="face">
       <header class="hdr drag">
+        <svg class="skyline" viewBox="0 0 800 122" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="aurora" x1="0" y1=".65" x2="1" y2=".32">
+              <stop stop-color="#805bff" stop-opacity="0"/><stop offset=".34" stop-color="#8756fa"/><stop offset=".58" stop-color="#428aff"/><stop offset=".77" stop-color="#2eefd5"/><stop offset=".93" stop-color="#5082ff"/><stop offset="1" stop-color="#ac66fb"/>
+            </linearGradient>
+            <linearGradient id="peak" x1=".1" x2=".95" y1="0" y2="0">
+              <stop stop-color="#08091b"/><stop offset=".4" stop-color="#282568"/><stop offset=".72" stop-color="#134964"/><stop offset="1" stop-color="#121535"/>
+            </linearGradient>
+            <linearGradient id="fadeSky"><stop stop-color="white" stop-opacity="0"/><stop offset=".32" stop-color="white"/></linearGradient>
+            <mask id="leftFade"><rect width="800" height="122" fill="url(#fadeSky)"/></mask>
+            <filter id="skyglow" x="-20%" y="-100%" width="140%" height="300%"><feGaussianBlur stdDeviation="12"/></filter>
+            <path id="veil" d="M0 88C134 71 189 104 279 77S375 38 447 49C552 65 559 26 640 14S736 5 835 -27"/>
+            <path id="pine" d="M0 0l-2 7 1 -1 -3 6 2 -1 -4 7 3 -1 -5 8 7 -2v5h2v-5l7 2 -5 -8 3 1 -4 -7 2 1 -3 -6 1 1Z"/>
+            <path id="star" d="M0 -4 .9 -.9 4 0 .9 .9 0 4 -.9 .9 -4 0 -.9 -.9Z"/>
+          </defs>
+          <g mask="url(#leftFade)">
+            <g fill="none" stroke="url(#aurora)">
+              <use href="#veil" stroke-width="39" opacity=".64" filter="url(#skyglow)"/>
+              <use href="#veil" stroke-width="17" opacity=".41" filter="url(#skyglow)" transform="translate(1 21)"/>
+              <g id="ribbons"></g>
+            </g>
+            <g fill="#d6ebff" id="stars">
+              <use href="#star" x="374" y="24"/><use href="#star" x="538" y="56"/><use href="#star" x="270" y="61"/>
+            </g>
+            <path fill="url(#peak)" d="M0 118 96 104 148 109 237 87 255 93 285 87 303 91 330 82 390 99 441 79 460 83 485 70 501 76 528 65 547 70 594 49 611 58 627 55 687 85 712 74 737 82 772 66 820 84V130H0Z"/>
+            <path fill="#78c8e9" opacity=".44" d="M539 77 594 49 579 63 581 63 570 71 585 65 545 86ZM432 93 485 70 461 90 469 81ZM598 54 617 64 627 55 626 62 643 76 617 66 611 69Z"/>
+            <path fill="#0c1535" d="M0 123 161 105 238 110 300 98 333 91 344 93 382 73 400 80 411 79 460 103 518 89 555 94 635 73 660 81 711 56 735 67 768 53 808 74V130H0Z"/>
+            <path fill="#546dbc" opacity=".45" d="M329 99 382 73 364 88 367 87 356 93ZM658 86 711 56 702 68 689 72 693 73Z"/>
+            <g fill="var(--bg)"><path d="M0 122 122 115 244 105 297 94 385 108 448 101 507 109 600 92 664 96 714 83 803 77V132H0Z"/><g id="treeLine"></g></g>
+          </g>
+        </svg>
         <div class="hdr-row">
-          <span id="acctTitle" class="title">Total Portfolio</span>
-          <span id="status" class="status"><i class="dot"></i><span id="statusText">Loading…</span></span>
+          <svg class="moon-mark" viewBox="0 0 26 26" width="23" height="23" aria-hidden="true">
+            <defs><linearGradient id="moonTint" x1="0" y1="1" x2=".9" y2="0"><stop stop-color="#7378ff"/><stop offset="1" stop-color="#b9caff"/></linearGradient></defs>
+            <path fill="url(#moonTint)" d="M14 1.9A11.2 11.2 0 1 0 24 17a10 10 0 0 1-10-15.1Z"/>
+            <path fill="#7cecd3" d="m19.3 1.5 1.4 4.2L25 7.1l-4.3 1.4-1.4 4.3-1.4-4.3-4.3-1.4 4.3-1.4Z"/>
+          </svg>
+          <span id="acctTitle" class="title">Midnight Market</span>
+          <button id="status" title="Refresh prices" class="status no-drag"><i class="dot"></i><span id="statusText">Loading…</span></button>
           <button id="menuBtn" class="icon-btn no-drag" title="Menu">&#8943;</button>
         </div>
-        <div id="total" class="total">—</div>
+        <div class="balance"><div id="total" class="total">—</div>
+        <span id="totalScope">Both accounts</span></div>
         <div class="stats">
           <div class="stat" id="statDay">
             <span class="lbl">Today</span>
@@ -25,7 +62,7 @@
             <span class="pct"></span>
           </div>
           <div class="stat" id="statLife">
-            <span class="lbl">All Time</span>
+            <span class="lbl" title="Unrealized gain or loss on current holdings">Open P&amp;L</span>
             <span class="amt">—</span>
             <span class="pct"></span>
           </div>
@@ -37,25 +74,44 @@
         </div>
       </header>
 
+      <nav class="vseg no-drag" id="viewSeg" aria-label="Portfolio views">
+        <button data-view="list"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10h18M6 6h12a2 2 0 0 1 2 2v11H4V8a2 2 0 0 1 2-2ZM9 6V3h6v3M9 10v2m6-2v2"/></svg>Holdings</button>
+        <button data-view="insights"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 19v-5m6 5v-9m6 9v-6m5 6V5M3 9l6-5 6 3 5-5"/></svg>Insights</button>
+        <button data-view="alloc"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3a9 9 0 1 0 11 11H10ZM14 3v7h7a8 8 0 0 0-7-7Z"/></svg>Allocation</button>
+        <button data-view="hist"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l4 2"/></svg>History</button>
+        <button data-view="night"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12Zm-3-12v6m-3-3h6"/></svg>Overnight</button>
+      </nav>
       <div id="listWrap" class="list-wrap">
-        <div class="list-cap">
-          <span id="holdCount">Holdings</span>
-          <div class="cap-right no-drag">
-            <span id="modeLbl" class="mode" title="Change what the colored numbers show">Today % ⇅</span>
-            <div class="vseg" id="viewSeg">
-              <button data-view="list" title="List"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 2.5h10M1 6h10M1 9.5h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
-              <button data-view="alloc" title="Allocation"><svg width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6 6V1.4A4.6 4.6 0 0 1 10.6 6Z" fill="currentColor"/></svg></button>
-              <button data-view="hist" title="History"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 10l3.2-3.6 2.4 2L11 2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-              <button data-view="night" title="Overnight moves"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M8.9 8.6A4.6 4.6 0 0 1 4.2 1.3a4.6 4.6 0 1 0 6.3 6.2 4.6 4.6 0 0 1-1.6 1.1Z" fill="currentColor"/></svg></button>
-            </div>
-          </div>
-        </div>
         <div id="pchart" class="pchart no-drag" hidden>
-          <div class="pc-h"><div class="pc-chg" id="pcChg">…</div></div>
+          <div class="pc-h"><div class="pc-chg" id="pcChg">Portfolio</div><span id="pcNote" hidden></span>
+            <button id="compareBtn" type="button" title="Choose a benchmark" aria-haspopup="dialog">Compare</button>
+          </div>
           <div id="pcPlot" class="pc-plot"></div>
           <div class="pc-seg" id="pcSeg"><button data-r="1h">1H</button><button data-r="1d">1D</button><button data-r="1w">1W</button><button data-r="1m">1M</button><button data-r="3m">3M</button><button data-r="ytd">YTD</button><button data-r="1y">1Y</button><button data-r="5y">5Y</button></div>
         </div>
+        <div class="list-cap" id="listCap">
+          <span id="holdCount">Holdings</span>
+          <div class="cap-right no-drag">
+            <label class="sort-icon" title="Sort holdings">
+              <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h9M2 8h6M2 12h3M13 4v11m-3-3 3 3 3-3"/></svg>
+              <select id="sortList" aria-label="Sort holdings">
+                <option value="default">Default order</option><option value="best">Biggest gainers</option>
+                <option value="worst">Biggest decliners</option><option value="impact">Largest dollar moves</option><option value="alpha">Ticker A–Z</option>
+              </select>
+            </label>
+            <button id="modeLbl" type="button" class="mode" title="Change what the colored numbers show">Today %</button>
+          </div>
+        </div>
         <div id="list" class="list"></div>
+        <section id="insights" class="panel no-drag" hidden>
+          <div class="tool-head">
+            <div id="toolTabs" class="seg" role="group" aria-label="Analysis">
+              <button data-tool="impact">Impact</button><button data-tool="income">Income</button><button data-tool="risk">Risk</button><button data-tool="scenario">What if</button>
+            </div>
+            <button id="scopeBtn" type="button" title="Switch between both accounts and the selected account">Both</button>
+          </div>
+          <div id="toolBody"></div>
+        </section>
         <div id="alloc" class="panel" hidden></div>
         <div id="hist" class="panel" hidden></div>
         <div id="night" class="panel" hidden></div>
@@ -78,6 +134,37 @@
     <!-- DETAIL: tap a stock -->
     <section id="detail" class="face detail" hidden>
       <header class="hdr drag">
+        <svg class="skyline" viewBox="0 0 800 122" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="aurora" x1="0" y1=".65" x2="1" y2=".32">
+              <stop stop-color="#805bff" stop-opacity="0"/><stop offset=".34" stop-color="#8756fa"/><stop offset=".58" stop-color="#428aff"/><stop offset=".77" stop-color="#2eefd5"/><stop offset=".93" stop-color="#5082ff"/><stop offset="1" stop-color="#ac66fb"/>
+            </linearGradient>
+            <linearGradient id="peak" x1=".1" x2=".95" y1="0" y2="0">
+              <stop stop-color="#08091b"/><stop offset=".4" stop-color="#282568"/><stop offset=".72" stop-color="#134964"/><stop offset="1" stop-color="#121535"/>
+            </linearGradient>
+            <linearGradient id="fadeSky"><stop stop-color="white" stop-opacity="0"/><stop offset=".32" stop-color="white"/></linearGradient>
+            <mask id="leftFade"><rect width="800" height="122" fill="url(#fadeSky)"/></mask>
+            <filter id="skyglow" x="-20%" y="-100%" width="140%" height="300%"><feGaussianBlur stdDeviation="12"/></filter>
+            <path id="veil" d="M0 88C134 71 189 104 279 77S375 38 447 49C552 65 559 26 640 14S736 5 835 -27"/>
+            <path id="pine" d="M0 0l-2 7 1 -1 -3 6 2 -1 -4 7 3 -1 -5 8 7 -2v5h2v-5l7 2 -5 -8 3 1 -4 -7 2 1 -3 -6 1 1Z"/>
+            <path id="star" d="M0 -4 .9 -.9 4 0 .9 .9 0 4 -.9 .9 -4 0 -.9 -.9Z"/>
+          </defs>
+          <g mask="url(#leftFade)">
+            <g fill="none" stroke="url(#aurora)">
+              <use href="#veil" stroke-width="39" opacity=".64" filter="url(#skyglow)"/>
+              <use href="#veil" stroke-width="17" opacity=".41" filter="url(#skyglow)" transform="translate(1 21)"/>
+              <g id="ribbons"></g>
+            </g>
+            <g fill="#d6ebff" id="stars">
+              <use href="#star" x="374" y="24"/><use href="#star" x="538" y="56"/><use href="#star" x="270" y="61"/>
+            </g>
+            <path fill="url(#peak)" d="M0 118 96 104 148 109 237 87 255 93 285 87 303 91 330 82 390 99 441 79 460 83 485 70 501 76 528 65 547 70 594 49 611 58 627 55 687 85 712 74 737 82 772 66 820 84V130H0Z"/>
+            <path fill="#78c8e9" opacity=".44" d="M539 77 594 49 579 63 581 63 570 71 585 65 545 86ZM432 93 485 70 461 90 469 81ZM598 54 617 64 627 55 626 62 643 76 617 66 611 69Z"/>
+            <path fill="#0c1535" d="M0 123 161 105 238 110 300 98 333 91 344 93 382 73 400 80 411 79 460 103 518 89 555 94 635 73 660 81 711 56 735 67 768 53 808 74V130H0Z"/>
+            <path fill="#546dbc" opacity=".45" d="M329 99 382 73 364 88 367 87 356 93ZM658 86 711 56 702 68 689 72 693 73Z"/>
+            <g fill="var(--bg)"><path d="M0 122 122 115 244 105 297 94 385 108 448 101 507 109 600 92 664 96 714 83 803 77V132H0Z"/><g id="treeLine"></g></g>
+          </g>
+        </svg>
         <div class="hdr-row">
           <button id="dBack" class="icon-btn back-btn no-drag" title="Back">‹</button>
           <div class="d-title"><span id="dSym" class="d-sym">—</span><span id="dName" class="d-name"></span></div>
@@ -93,6 +180,7 @@
           <button data-r="6mo">6M</button><button data-r="ytd">YTD</button><button data-r="1y">1Y</button><button data-r="5y">5Y</button>
         </div>
         <div id="dChart" class="d-chart"></div>
+        <div id="dActivity"></div>
         <div id="dRange52"></div>
         <div id="dStats" class="d-grid"></div>
         <div id="dVal" class="d-grid d-val"></div>
@@ -117,6 +205,37 @@
     <!-- BACK: settings -->
     <section id="back" class="face back" hidden>
       <header class="hdr drag">
+        <svg class="skyline" viewBox="0 0 800 122" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="aurora" x1="0" y1=".65" x2="1" y2=".32">
+              <stop stop-color="#805bff" stop-opacity="0"/><stop offset=".34" stop-color="#8756fa"/><stop offset=".58" stop-color="#428aff"/><stop offset=".77" stop-color="#2eefd5"/><stop offset=".93" stop-color="#5082ff"/><stop offset="1" stop-color="#ac66fb"/>
+            </linearGradient>
+            <linearGradient id="peak" x1=".1" x2=".95" y1="0" y2="0">
+              <stop stop-color="#08091b"/><stop offset=".4" stop-color="#282568"/><stop offset=".72" stop-color="#134964"/><stop offset="1" stop-color="#121535"/>
+            </linearGradient>
+            <linearGradient id="fadeSky"><stop stop-color="white" stop-opacity="0"/><stop offset=".32" stop-color="white"/></linearGradient>
+            <mask id="leftFade"><rect width="800" height="122" fill="url(#fadeSky)"/></mask>
+            <filter id="skyglow" x="-20%" y="-100%" width="140%" height="300%"><feGaussianBlur stdDeviation="12"/></filter>
+            <path id="veil" d="M0 88C134 71 189 104 279 77S375 38 447 49C552 65 559 26 640 14S736 5 835 -27"/>
+            <path id="pine" d="M0 0l-2 7 1 -1 -3 6 2 -1 -4 7 3 -1 -5 8 7 -2v5h2v-5l7 2 -5 -8 3 1 -4 -7 2 1 -3 -6 1 1Z"/>
+            <path id="star" d="M0 -4 .9 -.9 4 0 .9 .9 0 4 -.9 .9 -4 0 -.9 -.9Z"/>
+          </defs>
+          <g mask="url(#leftFade)">
+            <g fill="none" stroke="url(#aurora)">
+              <use href="#veil" stroke-width="39" opacity=".64" filter="url(#skyglow)"/>
+              <use href="#veil" stroke-width="17" opacity=".41" filter="url(#skyglow)" transform="translate(1 21)"/>
+              <g id="ribbons"></g>
+            </g>
+            <g fill="#d6ebff" id="stars">
+              <use href="#star" x="374" y="24"/><use href="#star" x="538" y="56"/><use href="#star" x="270" y="61"/>
+            </g>
+            <path fill="url(#peak)" d="M0 118 96 104 148 109 237 87 255 93 285 87 303 91 330 82 390 99 441 79 460 83 485 70 501 76 528 65 547 70 594 49 611 58 627 55 687 85 712 74 737 82 772 66 820 84V130H0Z"/>
+            <path fill="#78c8e9" opacity=".44" d="M539 77 594 49 579 63 581 63 570 71 585 65 545 86ZM432 93 485 70 461 90 469 81ZM598 54 617 64 627 55 626 62 643 76 617 66 611 69Z"/>
+            <path fill="#0c1535" d="M0 123 161 105 238 110 300 98 333 91 344 93 382 73 400 80 411 79 460 103 518 89 555 94 635 73 660 81 711 56 735 67 768 53 808 74V130H0Z"/>
+            <path fill="#546dbc" opacity=".45" d="M329 99 382 73 364 88 367 87 356 93ZM658 86 711 56 702 68 689 72 693 73Z"/>
+            <g fill="var(--bg)"><path d="M0 122 122 115 244 105 297 94 385 108 448 101 507 109 600 92 664 96 714 83 803 77V132H0Z"/><g id="treeLine"></g></g>
+          </g>
+        </svg>
         <div class="hdr-row">
           <button id="setBack" class="back-btn no-drag" hidden>‹ Settings</button>
           <span class="title" id="setTitle">Settings</span>
@@ -195,7 +314,10 @@
             <div class="tprev" id="pvPChart"></div>
           </div>
           <div class="tcard" data-for="setBench">
-            <div class="tcard-h"><div><b>Compare to the S&amp;P 500</b><small>A faint dashed S&amp;P line on the portfolio chart, and how it did over the same time</small></div><label class="switch"><input type="checkbox" id="setBench"><i></i></label></div>
+            <div class="tcard-h"><div><b>Show benchmark</b><small>Tap the ticker above the chart to choose a stock or ETF. SPY is the default.</small></div><label class="switch"><input type="checkbox" id="setBench"><i></i></label></div>
+          </div>
+          <div class="tcard" data-for="setMarkers">
+            <div class="tcard-h"><div><b>Activity markers</b><small>Show Fidelity trades and payouts on charts. Tap a marker to see the details.</small></div><label class="switch"><input type="checkbox" id="setMarkers"><i></i></label></div>
           </div>
           <div class="tcard" data-for="setSpark">
             <div class="tcard-h"><div><b>Mini charts</b><small>Today’s little chart next to each stock</small></div><label class="switch"><input type="checkbox" id="setSpark"><i></i></label></div>
@@ -270,8 +392,23 @@
       </div>
     </section>
 
+    <dialog id="compareDialog" class="sheet no-drag" aria-labelledby="compareTitle">
+      <div class="sheet-title"><b id="compareTitle">Compare performance</b><button class="sheet-close" aria-label="Close">×</button></div>
+      <p class="caption">Choose a price benchmark for the portfolio chart and risk view.</p>
+      <div id="comparePresets"></div>
+      <form id="compareForm"><input aria-label="Stock or ETF ticker" id="compareInput" placeholder="Stock or ETF ticker" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="14">
+        <button class="pill-btn" type="submit">Apply</button></form>
+      <p id="compareMsg" role="status"></p>
+      <button type="button" class="link-btn" id="compareOff">Hide comparison line</button>
+    </dialog>
+    <dialog id="eventsDialog" class="sheet no-drag" aria-labelledby="eventsTitle">
+      <div class="sheet-title"><b id="eventsTitle">Activity</b><button class="sheet-close" aria-label="Close">×</button></div>
+      <div id="eventBody"></div>
+    </dialog>
     <div id="sizeTip" class="size-tip" hidden></div>
   </div>
+  <script src="metrics.js"></script>
+  <script src="insights.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>
