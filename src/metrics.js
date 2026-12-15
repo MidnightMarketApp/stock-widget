@@ -24,6 +24,56 @@ const MM = (() => {
     const s = String(value || '').trim().toUpperCase();
     return /^[A-Z][A-Z0-9]{0,9}([.-][A-Z0-9]{1,3})?$/.test(s) ? s : '';
   }
+  // Never replace a newer regular trade with an older extended bar.
+  function livePrice(q) {
+    if (!q) return null;
+    if (q.session==='open' || !Number.isFinite(q.extPrice) || q.extPrice<=0 ||
+        (q.extTime && q.time && q.extTime<q.time)) return q.price;
+    return q.extPrice;
+  }
+  // During regular trading, the last completed close is the prior one.
+  // Outside that session regularMarketPrice is the completed regular price.
+  // A fund still publishing yesterday's NAV must not roll back another day.
+  function closingValue(items, quotes, errors={}, now=Date.now()) {
+    const today=etDay(now);
+    let value=0, count=0;
+    for (const {symbol,shares} of items) {
+      if (!(shares>0)) continue;
+      const q=quotes[symbol];
+      if (!q || errors[symbol] || (q.currency && q.currency!=='USD')) return null;
+      const intraday=q.session==='open' && (!q.time || etDay(q.time)===today);
+      const price=intraday ? (q.hasPrevClose===false ? null : q.prevClose) : q.price;
+      if (!Number.isFinite(price) || price<=0) return null;
+      value+=price*shares;
+      count++;
+    }
+    return count ? value : null;
+  }
+  // Arithmetic mean of individual price/EPS multiples, weighted by live
+  // market value. Only positive, available EPS belongs in the denominator.
+  function weightedPE(items,quotes,stats,errors={}) {
+    const shares=new Map();
+    for (const h of items) if (h.shares>0) shares.set(h.symbol,(shares.get(h.symbol)||0)+Number(h.shares));
+    let total=0, covered=0, sum=0, cached=false;
+    const excluded=[], missing=[];
+    for (const [symbol,qty] of shares) {
+      const q=quotes[symbol], price=livePrice(q);
+      if (!Number.isFinite(price) || price<=0 || (q.currency && q.currency!=='USD')) {
+        missing.push(symbol); continue;
+      }
+      if (errors[symbol]) cached=true;
+      const value=qty*price;
+      total+=value;
+      const eps=stats[symbol]?.eps;
+      if (!Number.isFinite(eps) || eps<=0 || q.instrumentType==='MUTUALFUND' || q.instrumentType==='ETF') {
+        excluded.push(symbol); continue;
+      }
+      covered+=value;
+      sum+=value*(price/eps);
+    }
+    return {ratio:covered ? sum/covered : null,coverage:total ? covered/total : null,
+      excluded,missing,cached,count:shares.size-excluded.length-missing.length};
+  }
   function summarize(items, quotes, errors = {}) {
     const positions = new Map();
     for (const h of items) {
@@ -188,7 +238,7 @@ const MM = (() => {
     }
     return groups;
   }
-  return { etDay, marketTime, pollDelay, ticker, summarize, shock, income, riskSeries, risk, events, clusters };
+  return { etDay, marketTime, pollDelay, ticker, livePrice, closingValue, weightedPE, summarize, shock, income, riskSeries, risk, events, clusters };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = MM;
 

@@ -921,7 +921,7 @@ html.mobile .stat .pct {font-size:11px}
   #list .columns span:nth-child(n+5) {text-align:right}
   #list .columns .c-range,#list .columns .c-trend {text-align:center}
   #list .columns .c-ext {color:var(--ext)}
-  #list .row.tap {min-height:clamp(64px,5.95vh,86px);padding-block:8px;}
+  #list .row.tap {min-height:clamp(62px,5.64vh,86px);padding-block:7px;}
   #list .row.tap .left {display:contents}
   #list .identity {grid-column:1;gap:clamp(7px,1.12vw,11px);padding-right:8px}
   .ticker-mark {width:clamp(33px,3.9vw,44px);border-radius:12px;font-size:14px}
@@ -989,3 +989,78 @@ html.mobile .stat .pct {font-size:11px}
 }
 .compact #front #status {padding:0 2px;border:0;background:none;box-shadow:none}
 .compact .skyline {display:none}
+
+/* Header names are local to this portfolio. Keep empty header space draggable. */
+#front #acctTitle{background:none;padding:2px 0;border:0;display:flex;align-items:center;gap:6px;min-width:0;text-align:left;border-radius:5px}
+#front #acctTitle:before{flex:none;margin-right:0}
+#portfolioLabel,#namePreview{display:block;overflow:hidden;white-space:nowrap;min-width:0;text-overflow:ellipsis}
+#front #acctTitle svg {width:13px;height:13px;flex:none;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;color:var(--muted);opacity:.7}
+#front #acctTitle:hover svg,#front #acctTitle:focus-visible svg{color:var(--accent);opacity:1}
+#front #acctTitle:is(:hover,:focus-visible) {color:#c6d6ff}
+@media(max-width:374px){#front #acctTitle svg{display:none}}
+#front .hdr-row #status {flex-shrink:0}
+.name-setting {border-radius:14px;padding:12px 13px;border:1px solid #91aaff33;background:linear-gradient(128deg,#7186ff12,transparent),var(--surface);margin:4px 0 16px}
+.name-row {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.name-row label {font-size:14px;font-weight:650}
+#resetPortfolioName {font-size:12px;border:0;line-height:1.5;border-radius:6px;color:#beccff;padding:3px 7px;background:#8da3ff1c;font-weight:600}
+#resetPortfolioName:not(:disabled):hover{background:#96acff35}
+#setPortfolioName {width:100%;font:inherit;font-size:15px;font-weight:550;color:var(--text);background:#050b19aa;border:1px solid #90aff047;border-radius:9px;min-height:39px;padding:8px 10px;margin:8px 0;outline:none;user-select:text}
+html.mobile #setPortfolioName{font-size:16px}
+#setPortfolioName:focus{border-color:var(--accent);box-shadow:0 0 0 3px #8ea2ff1a}
+#setPortfolioName::placeholder{color:var(--muted)}
+.name-row small{color:var(--muted);font-size:11.5px;line-height:1.4}
+#nameCount{white-space:nowrap}
+.name-example{display:flex;gap:8px;align-items:center;background:radial-gradient(ellipse at 85% 130%,#21667766,transparent 62%),linear-gradient(106deg,#060a19,#1f2a57);padding:11px;border-radius:9px;margin-top:11px}
+.name-example svg,.name-example span{flex:none}
+.name-example span{margin-left:auto;font-size:11px;color:#c3d0fa}
+#namePreview{font-size:15px;letter-spacing:-.25px;font-weight:650}
+
+/* The balance always combines both accounts. Only the plot has a scope. */
+#closingLine {display:flex;align-items:baseline;gap:7px;white-space:nowrap;margin-top:3px;color:#afbfda;font-size:12px;line-height:1.3;font-variant-numeric:tabular-nums}
+#closingLine b {color:#dae4fb;font-weight:600}
+#quoteNote {font-size:11px;overflow:hidden;text-overflow:ellipsis}
+#quoteNote:not(:empty)::before {content:'·';margin-right:7px}
+#total {transition:color .36s}
+#total.flash-up {color:#8df6ce}
+#total.flash-down {color:#ffacbc}
+.compact #closingLine {font-size:10px;gap:4px;margin-top:0}
+.compact #quoteNote {display:none}
+.compact.short #front .hdr {padding:6px 10px 2px}
+.compact.short #front .hdr-row {min-height:24px;gap:4px}
+.compact.short #front #menuBtn {line-height:1;font-size:17px}
+.compact.short #front .stats {margin-top:5px;gap:3px}
+.compact.short #front .stat {line-height:1.15}
+.compact.short .ftr {padding:3px 7px 6px}
+.compact.short #front .stat .lbl {font-size:9.5px}
+.compact.short #front .stat .amt {font-size:12px}
+.chart-head {display:flex;align-items:center;gap:clamp(12px,2vw,22px);margin-bottom:4px}
+.chart-head .pc-h {flex:1;min-width:0}
+#chartAccounts {display:flex;flex:none;gap:2px;padding:3px;background:#90a5ff10;border:1px solid #a4b9ff19;border-radius:10px}
+#chartAccounts button {background:transparent;color:var(--muted);border:0;white-space:nowrap;line-height:1.3;padding:5px clamp(7px,1.1vw,14px);border-radius:7px;font-size:12px;font-weight:600;flex:1}
+#chartAccounts button[aria-pressed=true]{background:linear-gradient(105deg,#43599880,#6751ad73);color:#f1f5ff;box-shadow:inset 0 0 0 1px #a8baff36}
+#chartAccounts button:hover {color:white}
+#peCard {padding:11px 13px;border-radius:14px;background:linear-gradient(116deg,#526de51f,#4f317317),var(--surface);border:1px solid #89a6fa29;font-variant-numeric:tabular-nums}
+#peCard summary {display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px 8px;cursor:pointer;list-style:none}
+#peCard summary::-webkit-details-marker {display:none}
+.peTitle {font-weight:650;letter-spacing:-.1px;font-size:13px}
+.peTitle small {font-size:10.5px;color:#b8c6ff;display:inline-block;margin-left:4px;font-weight:550}
+#peValue {font-size:22px;line-height:1;letter-spacing:-.6px;grid-area:1/2/3/3;color:#ccdaff}
+#peCoverage {font-size:11.5px;color:#b1bfd6}
+#peCoverage:after {content:' ⌄';color:#c5cfff}
+#peCard[open] #peCoverage:after {content:' ⌃'}
+.peTrack {grid-column:1/-1;background:#859ee029;height:4px;border-radius:9px;overflow:hidden;margin-top:4px}
+#peBar {display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#849afe,#76ded1)}
+#peDetails {overflow-wrap:anywhere;font-size:12px;color:var(--label);line-height:1.5;margin:10px 0 0}
+@media(max-width:759px){
+  .chart-head{display:block}
+  #chartAccounts {margin:0 0 5px}
+  #chartAccounts button {font-size:11.5px;padding:5px}
+  #totalScope.warn {display:none}
+}
+@media(max-height:550px) {
+  #closingLine {font-size:10px;margin-top:1px}
+  #chartAccounts {padding:2px;margin-bottom:2px}
+  #chartAccounts button {padding-block:3px}
+  .chart-head {margin-bottom:0}
+}
+@media(prefers-reduced-motion:reduce) {#total {transition:none} #total:is(.flash-up,.flash-down) {color:var(--text)}}

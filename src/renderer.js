@@ -47,7 +47,7 @@ const fmtBig = (v) => (v == null || !isFinite(v)) ? '—' : v >= 1e9 ? (v / 1e9)
 const cls = (v) => (v == null || !isFinite(v) || Math.abs(v) < 1e-9) ? '' : (v > 0 ? 'up' : 'down');
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const extLabel = (s) => s === 'pre' ? 'Pre-Market' : s === 'overnight' ? 'Overnight' : 'After Hours';
-const livePrice = (q) => q.extPrice ?? q.price;
+const livePrice = MM.livePrice;
 
 // ---------- math ----------
 // Average cost per share worked out from imported buy/sell history (the same average-cost method Fidelity shows),
@@ -76,7 +76,7 @@ function positionStats(h) {
   const shares = +h.shares || 0;
   const cost = costOf(h);
   const prev = q.prevClose ?? q.price;
-  const hasExt = q.extPrice != null;
+  const hasExt = q.extPrice != null && livePrice(q)===q.extPrice;
   return {
     q, shares,
     value: shares * q.price,
@@ -428,7 +428,11 @@ function rhChart(el, args) {
   }
 }
 
-// ---------- live portfolio chart (both accounts) under the view bar ----------
+// ---------- chart scope is independent of the header and holdings tabs ----------
+const CHART_SCOPES=['total','individual','roth'];
+const chartScope=()=>CHART_SCOPES.includes(store.chartScope) ? store.chartScope : 'total';
+const chartHoldings=scope=>scope==='total' ? mergeHoldings(store.accounts.individual || [],store.accounts.roth || []) : mergeHoldings(store.accounts[scope] || [],[]);
+const scopeLabel=scope=>ACCT_LABEL[scope] || 'Combined';
 const showPChart = () => store.showPChart !== false;
 const PC_RANGES = ['1h', '1d', '1w', '1m', '3m', 'ytd', '1y', '5y'];
 const pcRange = () => PC_RANGES.includes(store.pcRange) ? store.pcRange : '1d';
@@ -436,10 +440,10 @@ let pcHover = false, pcSequence = 0, pcSeqKey = '', pcPending = '';
 const PC_LBL = { '1h': 'past hour', '1d': 'today', '1w': 'past week', '1m': 'past month', '3m': 'past 3 months', ytd: 'this year', '1y': 'past year', '5y': 'past 5 years' };
 // longer ranges: [chart range, bucket size, cache time]
 const PC_LONG = { '1w': ['week', 5 * 60e3, 5 * 60e3], '1m': ['pm1', 3600e3, 15 * 60e3], '3m': ['pm3', 3600e3, 15 * 60e3], '1y': ['py1', 864e5, 60 * 60e3], ytd: ['py1', 864e5, 60 * 60e3], '5y': ['py5', 864e5, 60 * 60e3] };
-// yesterday's close for both accounts together (so 1D matches the Today number at the top)
-function prevCloseTotal() {
+// The 1D reference uses the selected positions only.
+function prevCloseTotal(scope) {
   let v = 0;
-  for (const h of mergeHoldings(store.accounts.individual || [], store.accounts.roth || [])) {
+  for (const h of chartHoldings(scope)) {
     const q = quotes[h.symbol]; if (!q || (q.prevClose ?? q.price) == null) return null;
     v += h.shares * (q.prevClose ?? q.price);
   }
@@ -448,18 +452,18 @@ function prevCloseTotal() {
 // live samples of your total, recorded every refresh (keeps 1H dense after hours / overnight).
 // Saved to disk for the whole trading day (8 PM to 8 PM New York time, when overnight trading starts),
 // so quitting or restarting the app doesn't reset the hour. The iPhone home screen widget adds samples too.
-let pcSamples = [], pcSampleKey = '', pcSavedAt = 0, pcLoad = null, pcDay = '';
-const pcHoldKey = () => mergeHoldings(store.accounts.individual || [], store.accounts.roth || []).map(h => h.symbol + ':' + h.shares).join(',');
+const recordings = new Map();
+const pcHoldKey = (scope='total') => chartHoldings(scope).map(h => h.symbol + ':' + h.shares).join(',');
 // trading day id: the New York date four hours from now (so it rolls over at 8 PM, when overnight trading opens)
 const tradeDay = (t = Date.now()) => MM.etDay(t + 4 * 3600e3);
 const kvGet = async (k) => { if (api.kvGet) return api.kvGet(k); try { return JSON.parse(localStorage.getItem('mm-' + k) || 'null'); } catch { return null; } };
 const kvSet = async (k, v) => { if (api.kvSet) return api.kvSet(k, v); try { localStorage.setItem('mm-' + k, JSON.stringify(v)); } catch {} };
-function livePortfolioValue() {
+function livePortfolioValue(scope=chartScope()) {
   let v = 0;
-  for (const h of mergeHoldings(store.accounts.individual || [], store.accounts.roth || [])) {
+  for (const h of chartHoldings(scope)) {
     if (!(h.shares > 0)) continue;
     const q = quotes[h.symbol]; if (!q || errors[h.symbol] || q.price == null || (q.currency && q.currency!=='USD')) return null;
-    v += h.shares * (q.extPrice ?? q.price);
+    v += h.shares * livePrice(q);
   }
   return v || null;
 }
@@ -472,32 +476,45 @@ function thinSamples(list, now) {
   }
   return out;
 }
-async function loadSamples(key, day) {
-  const j = await kvGet('pc-samples').catch(() => null);
-  const saved = j && j.key === key && j.day === day ? (j.s || []) : [];
-  if (pcSampleKey!==key || day!==pcDay) return;
-  const have = new Set(pcSamples.map(p => p.t));
-  pcSamples = thinSamples([...saved.filter(p => !have.has(p.t)), ...pcSamples], Date.now());
+// Keep all three series warm. The original combined cache is also used by
+// the iPhone. A scope or share change can never borrow another series.
+async function mergeSamples(track) {
+  const saved=await kvGet(track.file).catch(()=>null);
+  if (recordings.get(track.scope)!==track) return;
+  const have=new Set(track.points.map(p=>p.t));
+  if (saved?.key===track.key && saved.day===track.day && Array.isArray(saved.s)) {
+    for (const p of saved.s) if (p && Number.isFinite(p.t) && p.t<=Date.now() &&
+      Number.isFinite(p.v) && p.v>0 && !have.has(p.t)) {
+      track.points.push(p); have.add(p.t);
+    }
+  }
+  track.points=thinSamples(track.points,Date.now());
 }
 function recordSample() {
-  const key = pcHoldKey(), day = tradeDay(), now = Date.now();
-  if (key !== pcSampleKey || day !== pcDay) {   // new trading day or different holdings: start fresh, then pick up what's saved
-    pcSampleKey = key; pcDay = day; pcSamples = [];
-    pcLoad = loadSamples(key, day);
-  }
-  const v = livePortfolioValue(); if (v == null) return;
-  if (pcSamples.at(-1)?.t===now) pcSamples.at(-1).v=v;
-  else pcSamples.push({ t: now, v });
-  if (now - pcSavedAt > 30e3) {
-    pcSavedAt = now;
-    Promise.resolve(pcLoad).then(async () => {
-      // merge with anything the iPhone widget saved meanwhile, then save
-      const j = await kvGet('pc-samples').catch(() => null);
-      if (key!==pcSampleKey || day!==pcDay) return;
-      if (j && j.key === key && j.day === day) { const have = new Set(pcSamples.map(p => p.t)); pcSamples.push(...(j.s || []).filter(p => !have.has(p.t))); }
-      pcSamples = thinSamples(pcSamples, Date.now());
-      kvSet('pc-samples', { key, day, s: pcSamples });
-    });
+  const now=Date.now(),day=tradeDay(now);
+  for (const scope of CHART_SCOPES) {
+    const key=pcHoldKey(scope);
+    if (!key) {recordings.delete(scope); continue;}
+    let track=recordings.get(scope);
+    if (!track || key!==track.key || day!==track.day) {
+      track={scope,key,day,points:[],savedAt:0,file:scope==='total'?'pc-samples':'pc-samples-'+scope};
+      recordings.set(scope,track);
+      track.loaded=mergeSamples(track);
+    }
+    const v=livePortfolioValue(scope);
+    if (v==null) continue;
+    if (track.points.at(-1)?.t===now) track.points.at(-1).v=v;
+    else track.points.push({t:now,v});
+    if (now-track.savedAt>30000) {
+      const first=!track.savedAt;
+      track.savedAt=now;
+      track.loaded.then(async()=>{
+        if (!first && scope==='total') await mergeSamples(track);
+        else track.points=thinSamples(track.points,Date.now());
+        if (recordings.get(scope)===track)
+          await kvSet(track.file,{key,day,s:track.points});
+      }).catch(()=>{track.savedAt=0;});
+    }
   }
 }
 // ---------- imported buy/sell history (Fidelity activity CSV) ----------
@@ -571,17 +588,18 @@ async function holdingSeries(sym,range,long) {
   return {daily:true,currency:daily?.currency || q?.currency,points};
 }
 
-function savedPortfolio(range) {
-  if (allHoldings().some(h=>quotes[h.symbol]?.currency && quotes[h.symbol].currency!=='USD')) return [];
-  if (PC_LONG[range] || pcSampleKey!==pcHoldKey() || pcDay!==tradeDay()) return [];
+function savedPortfolio(range,scope) {
+  const track=recordings.get(scope);
+  if (chartHoldings(scope).some(h=>quotes[h.symbol]?.currency && quotes[h.symbol].currency!=='USD')) return [];
+  if (PC_LONG[range] || !track || track.key!==pcHoldKey(scope) || track.day!==tradeDay()) return [];
   const now=Date.now(), start=range==='1h'?now-3600e3:now-864e5;
-  return pcSamples.filter(p=>p.t>=start && p.t<=now && Number.isFinite(p.v) && p.v>0);
+  return track.points.filter(p=>p.t>=start && p.t<=now && Number.isFinite(p.v) && p.v>0);
 }
 
-async function portfolioSeries(range) {
+async function portfolioSeries(range,scope=chartScope()) {
   const cur = {};
-  for (const h of mergeHoldings(store.accounts.individual || [], store.accounts.roth || [])) cur[h.symbol] = (cur[h.symbol] || 0) + (+h.shares || 0);
-  const held = sharesOverTime('total', cur), syms = held.syms(Date.now() - SPAN_MS[range]);   // includes stocks sold during this range
+  for (const h of chartHoldings(scope)) cur[h.symbol] = (cur[h.symbol] || 0) + (+h.shares || 0);
+  const held = sharesOverTime(scope, cur), syms = held.syms(Date.now() - SPAN_MS[range]);   // includes stocks sold during this range
   if (!syms.length || syms.some(s=>quotes[s]?.currency && quotes[s].currency!=='USD')) return null;
   const long = PC_LONG[range];
   const step = long ? long[1] : 60e3;
@@ -621,7 +639,7 @@ async function portfolioSeries(range) {
     }
     return v;
   };
-  const now = Date.now(), liveV = livePortfolioValue();
+  const now = Date.now(), liveV = livePortfolioValue(scope);
 
   if (long) {
     // every bar any stock traded (5-minute, hourly or daily), overnight/weekend gaps removed (drawn evenly like Robinhood)
@@ -645,7 +663,7 @@ async function portfolioSeries(range) {
   const out = [];
   for (let t = Math.min(start, tFirst); t <= end; t += step) { const v = valueAt(t); if (t >= start && Number.isFinite(v)) out.push({ t, v, d: dataT }); }
   // live samples are more precise than minute bars: use them where we have them
-  const samp = pcSamples.filter(p => p.t >= start - 30 * 60e3);
+  const samp = (recordings.get(scope)?.points || []).filter(p => p.t >= start - 30 * 60e3);
   if (samp.length) {
     const byMin = new Map(); for (const p of samp) byMin.set(Math.floor(p.t / step) * step, true);
     const merged = out.filter(p => !byMin.has(p.t)).concat(samp.map(p => ({ ...p, s: 1 }))).sort((a, b) => a.t - b.t);
@@ -665,8 +683,10 @@ async function renderPChart() {
   const on = showPChart() && allHoldings().length > 0 && !isWatchTab() && currentView() === 'list';
   box.hidden = !on;
   if (!on || overlay) { pcSequence++; pcPending=''; pcHover=false; return; }
+  const scope=chartScope();
+  for (const b of document.querySelectorAll('#chartAccounts button')) b.setAttribute('aria-pressed',String(b.dataset.scope===scope));
   const range = pcRange(), ref = Insights.benchSymbol(), plot = $('pcPlot');
-  const key = [range,ref,store.showBench!==false,store.showMarkers!==false,pcHoldKey(),tradeDay(),allHoldings().some(h=>quotes[h.symbol]?.currency && quotes[h.symbol].currency!=='USD'),(store.trades||[]).length,(store.dividends||[]).length].join('|');
+  const key = [scope,range,ref,store.showBench!==false,store.showMarkers!==false,pcHoldKey(scope),tradeDay(),chartHoldings(scope).some(h=>quotes[h.symbol]?.currency && quotes[h.symbol].currency!=='USD'),(store.trades||[]).length,(store.dividends||[]).length].join('|');
   if ((pcHover && key===pcSeqKey && plot.querySelector('svg')) || pcPending===key) return;
   const serial = ++pcSequence;
   pcPending=key;
@@ -700,11 +720,14 @@ async function renderPChart() {
     plot._zKey=null;
   }
   document.querySelectorAll('#pcSeg button').forEach(b => b.classList.toggle('on', b.dataset.r === range));
+  if (!chartHoldings(scope).length && !tradesFor(scope).length) {
+    clear('No '+scopeLabel(scope)+' holdings'); pcPending=''; return;
+  }
   const long=PC_LONG[range], step=long?long[1]:60e3;
   function paint(pts,reference,source,reason='') {
-    const first = (range === '1d' && prevCloseTotal()) || pts[0].v, last = pts[pts.length - 1].v;
+    const first = (range === '1d' && prevCloseTotal(scope)) || pts[0].v, last = pts[pts.length - 1].v;
     // with imported buys/sells in this range: Fidelity-style returns (deposits aren't gains), line drawn without the deposit jumps
-    const A = flowAdjust('total', pts), adj = A.hasFlow;
+    const A = flowAdjust(scope, pts), adj = A.hasFlow;
     // Hold the most recent benchmark bar only after its timestamp. Never
     // backfill earlier prices using a future price or show the last return on hover.
     const chartLine = adj ? A.line : pts;
@@ -752,7 +775,7 @@ async function renderPChart() {
       benchAt(pts[j].t,pts[i].t);
     };
     setLabel(null);
-    $('pcChg').title = `Both accounts combined, ${PC_LBL[range]}` + (adj ? '. Returns are time-weighted like Fidelity\'s rate of return: money you add isn\'t a gain.' : '');
+    $('pcChg').title = `${scopeLabel(scope)}, ${PC_LBL[range]}` + (adj ? '. Returns are time-weighted like Fidelity\'s rate of return: money you add isn\'t a gain.' : '');
     $('pchart').style.setProperty('--rh', color);
     const fmtT = (t) => new Date(t).toLocaleString('en-US', {timeZone:'America/New_York',...(range === '1w' ? { weekday: 'short', hour: 'numeric', minute: '2-digit' }
       : range === '1m' || range === '3m' ? { month: 'short', day: 'numeric', hour: 'numeric' }
@@ -761,15 +784,15 @@ async function renderPChart() {
     const open = etToday(9, 30), close = etToday(16, 0), lastT = pts[pts.length - 1].t;
     const tEnd = range === '1d' && lastT >= pts[0].t ? (lastT < close ? close : etToday(20, 0)) : null;   // 1H uses the most recent hour
     const minSpan = first * ({ '1h': 0.0014, '1d': 0.006, '1w': 0.02, '1m': 0.04, '3m': 0.06, ytd: 0.1, '1y': 0.12, '5y': 0.25 })[range];
-    const events = long && store.showMarkers!==false ? MM.events(store.trades||[],store.dividends||[]) : [];
+    const events = long && store.showMarkers!==false ? MM.events(store.trades||[],store.dividends||[],null,scope) : [];
     const height = Math.round(window.innerHeight<=520 ? Math.max(54,window.innerHeight*.16-15) : Math.min(167,window.innerHeight*.202-23));
-    rhChart(plot, { axis:window.innerHeight>550, zoomKey: range, events, bench, pts: chartLine, base: range === '1d' && !adj ? first : null, color, height, fmtT, onScrub: setLabel, onRange: setRange, minSpan, even: !!PC_LONG[range],
+    rhChart(plot, { axis:window.innerHeight>550, zoomKey:scope+range, events, bench, pts: chartLine, base: range === '1d' && !adj ? first : null, color, height, fmtT, onScrub: setLabel, onRange: setRange, minSpan, even: !!PC_LONG[range],
       tEnd: tEnd && tEnd > lastT && tEnd - lastT < 18 * 3600e3 ? tEnd : null, regular: range === '1d' ? [open, close] : null });
     status(source,pts.length,!!bench,reason);
   }
   const renderBest=(history,reference,reason)=>{
     if (serial!==pcSequence) return;
-    const saved=savedPortfolio(range);
+    const saved=savedPortfolio(range,scope);
     let pts=history,source=history?.hasDaily?'nav':'market';
     if (!pts || pts.length<2) { pts=saved; source='saved'; }
     if (pts.length>=2) {
@@ -784,20 +807,20 @@ async function renderPChart() {
       }
     }
     if (plot.querySelector('svg')) { status('previous',plot._zArgs?.pts?.length || 0,false,reason); return; }
-    const foreign=allHoldings().some(h=>quotes[h.symbol]?.currency && quotes[h.symbol].currency!=='USD');
+    const foreign=chartHoldings(scope).some(h=>quotes[h.symbol]?.currency && quotes[h.symbol].currency!=='USD');
     clear(foreign?'USD holdings required':long?'No history yet · retrying…':saved.length?'Collecting live prices…':'Waiting for prices…');
     status('waiting',0,false,reason);
   };
   try {
-    if (!long) await pcLoad;
+    if (!long) await recordings.get(scope)?.loaded;
     if (serial!==pcSequence) return;
-    if (!plot.querySelector('svg') && savedPortfolio(range).length>=2) renderBest(null,null,'loading');
+    if (!plot.querySelector('svg') && savedPortfolio(range,scope).length>=2) renderBest(null,null,'loading');
     let reference=null;
     const request=store.showBench===false?Promise.resolve(null):
       getChart(ref,long?long[0]:'live',long?long[2]:50e3).catch(()=>null);
     request.then(result=>{reference=result;});
     let reason='';
-    const pts=await portfolioSeries(range).catch(e=>{
+    const pts=await portfolioSeries(range,scope).catch(e=>{
       reason=e?.message==='Missing history'?'missing':e?.message==='USD prices required'?'currency':'history';
       return null;
     });
@@ -808,6 +831,15 @@ async function renderPChart() {
     if (serial===pcSequence) renderBest(null,null,'load');
   } finally { if (serial===pcSequence) pcPending=''; }
 }
+document.querySelectorAll('#chartAccounts button').forEach(b=>b.onclick=async()=>{
+  if (!store) return;
+  const selected=b.dataset.scope;
+  pcHover=false;
+  store.chartScope=selected;
+  renderPChart();
+  try { await api.setStore({chartScope:selected}); }
+  catch { toast('Could not save the chart account.'); }
+});
 document.querySelectorAll('#pcSeg button').forEach(b => b.onclick = async () => {
   store = await api.setStore({ pcRange: b.dataset.r });
   pcHover = false; renderPChart();
@@ -1090,14 +1122,36 @@ function render() {
 
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.acct === acct));
 
-  $('acctTitle').textContent=store.displayName || 'Midnight Market';
+  const heading=portfolioTitle(store.portfolioName);
+  $('portfolioLabel').textContent=heading;
+  $('acctTitle').title=heading+' · Edit portfolio name';
+  $('acctTitle').setAttribute('aria-label','Edit portfolio name, '+heading);
   const otherCurrency = everything.some(h=>quotes[h.symbol]?.currency && quotes[h.symbol].currency!=='USD');
   const incomplete = otherCurrency || everything.some(h=>!quotes[h.symbol]?.price);
   const partialCost = everything.some(h=>costOf(h)==null);
   $('totalScope').textContent=otherCurrency?'USD only':incomplete && t.any?'Partial total':'Both accounts';
   $('totalScope').classList.toggle('warn',incomplete);
   $('statLife').querySelector('.lbl').textContent=t.lifeGain!=null && partialCost?'Known P&L':'Open P&L';
-  $('total').textContent = t.any ? fmtMoney(t.value) : (everything.length ? (otherCurrency || everything.every(h=>errors[h.symbol]) ? '—' : '…') : '$0.00');
+  // Today and open P&L remain regular-session figures. The headline follows
+  // the freshest usable quote for each position, even when the chart is split.
+  const marked=t.any ? t.value+(t.extGain ?? 0) : null;
+  const lastClose=MM.closingValue(everything,quotes,errors);
+  $('closingLine').hidden=!everything.length;
+  $('closeLabel').textContent=everything.some(h=>quotes[h.symbol]?.session==='open')?'Previous close':'Last close';
+  $('closingValue').textContent=fmtMoney(lastClose);
+  $('closingLine').title=lastClose==null?'Waiting for complete regular closing prices.':
+    'Both accounts at the last regular closing prices, using the shares in this widget. Excludes untracked cash.';
+  const holdingStale=everything.some(h=>errors[h.symbol]);
+  const night=clockSession()==='overnight';
+  const indicative=everything.some(h=>quotes[h.symbol]?.extSession==='overnight');
+  const notice=incomplete && t.any?(otherCurrency?'USD only':'Partial total'):holdingStale?'Cached prices':
+    night && store.hasAlpaca && overnightError?'Overnight offline':
+    night && !indicative?'No overnight quotes':indicative?'Indicative quotes':'';
+  $('quoteNote').textContent=notice;
+  $('quoteNote').classList.toggle('warn',!!notice && notice!=='Indicative quotes');
+  $('total').title='Both accounts including available extended prices. Overnight prices use bid/ask midpoints.';
+  if (!incomplete && !holdingStale && marked!=null) flash($('total'),'headline',Math.round(marked*100));
+  $('total').textContent = t.any ? fmtMoney(marked) : (everything.length ? (otherCurrency || everything.every(h=>errors[h.symbol]) ? '—' : '…') : '$0.00');
   if (t.any) setStat('statDay', t.dayGain, t.dayPct); else setStat('statDay', null, null, everything.length ? (otherCurrency || everything.every(h=>errors[h.symbol]) ? 'unavailable':'loading') : ' ');
   if (t.lifeGain != null) setStat('statLife', t.lifeGain, t.lifePct);
   else setStat('statLife', null, null, t.any ? 'add avg cost' : ' ');
@@ -1743,17 +1797,33 @@ async function refresh() {
   if (detailSym && !syms.includes(detailSym)) syms.push(detailSym);
   try {
     if (syms.length) {
-      const res = await api.fetchQuotes(syms);
+      // Start the two live feeds together instead of adding their latencies.
+      const overnight=store.hasAlpaca && clockSession()==='overnight' && api.fetchOvernight
+        ? api.fetchOvernight(syms).then(data=>({data}),error=>({error})) : null;
+      const res = await api.fetchQuotes(syms).catch(()=>[]);
       const results = new Map((res || []).map(r=>[r.symbol,r]));
       let okCount = 0;
       for (const sym of syms) {
         const r=results.get(sym);
         if (r?.ok && Number.isFinite(r.data?.price) && r.data.price>0) {
-          quotes[sym] = r.data; delete errors[sym]; okCount++;
+          const next=r.data, old=quotes[sym];
+          // A missing bar on a subsequent poll must not undo a more recent
+          // quote. A new regular session always displaces overnight prices.
+          if (next.session!=='open' && old?.extTime>Math.max(next.time||0,next.extTime||0)
+              && old.extPrice>0 && Date.now()-old.extTime<12*3600e3) {
+            next.extTime=old.extTime; next.extSession=old.extSession; next.extPrice=old.extPrice;
+          }
+          if (next.session==='open' || livePrice(next)!==next.extPrice) {
+            next.extTime=null; next.extSession=null; next.extPrice=null;
+          }
+          quotes[sym] = next; delete errors[sym]; okCount++;
         } else errors[sym] = r?.error || 'No quote';
       }
       if (okCount===syms.length) lastUpdate=Date.now();
-      if (store.hasAlpaca && clockSession()==='overnight') await applyOvernight(syms);
+      if (overnight) {
+        const result=await overnight;
+        if (clockSession()==='overnight') applyOvernight(result);
+      }
     }
   } catch { for (const sym of syms) errors[sym]='Offline'; }
   fetching = false;
@@ -1767,17 +1837,20 @@ async function refresh() {
 
 // ---------- overnight prices (Alpaca) ----------
 let overnightError = null;
-async function applyOvernight(syms) {
+function applyOvernight({data:on,error}) {
   try {
-    const on = await api.fetchOvernight(syms);
+    if (error) throw error;
+    const now=Date.now();
+    const start=MM.marketTime(tradeDay(now),20)-864e5;
     overnightError = null;
     for (const [sym, o] of Object.entries(on)) {
       const q = quotes[sym];
-      if (!q || !o.price) continue;
+      if (!q || !Number.isFinite(o?.price) || o.price<=0 || !Number.isFinite(o.time) ||
+          o.time<Math.max(start,q.time||0,q.extTime||0) || o.time>now+60000) continue;
       q.extPrice = o.price; q.extSession = 'overnight'; q.extTime = o.time; q.session = 'overnight';
       logNight(sym, o.price);
     }
-  } catch (e) { overnightError = e.message || String(e); }
+  } catch (e) { overnightError = e?.message || String(e); }
 }
 
 // ---------- tabs ----------
@@ -1898,7 +1971,42 @@ document.querySelectorAll('#edTabs button').forEach(b => b.onclick = () => {
   stashRows(); $('edMsg').textContent = ''; showEdAccount(b.dataset.acct);
 });
 
+// A title is plain text in the local settings. It never changes account IDs,
+ // Discord identity, the app's storage directory or the device's default name.
+function cleanPortfolioName(value) {
+  if (typeof value!=='string') return '';
+  return value.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,' ')
+    .trim().replace(/\s+/g,' ').slice(0,40).replace(/[\ud800-\udbff]$/,'').trim();
+}
+function portfolioTitle(value) {
+  return cleanPortfolioName(value) || cleanPortfolioName(store?.displayName) || 'Midnight Market';
+}
+function previewPortfolioName() {
+  const value=$('setPortfolioName').value;
+  const title=portfolioTitle(value);
+  $('namePreview').textContent=title;
+  $('namePreview').title=title;
+  $('nameCount').textContent=value.length+' / 40';
+  $('resetPortfolioName').disabled=!value.length;
+}
+$('setPortfolioName').oninput=previewPortfolioName;
+$('resetPortfolioName').onclick=()=>{
+  $('setPortfolioName').value='';
+  previewPortfolioName();
+  $('setPortfolioName').focus();
+};
+$('acctTitle').onclick=async()=>{
+  if (!store || overlay) return;
+  await openEditor(undefined,'appearance');
+  $('setPortfolioName').focus({preventScroll:true});
+  $('setPortfolioName').select();
+};
+let openedHoldings=false;
 async function openEditor(tab, page) {
+  openedHoldings=false;
+  $('setPortfolioName').value=cleanPortfolioName(store.portfolioName);
+  $('setPortfolioName').placeholder=portfolioTitle('');
+  previewPortfolioName();
   drafts = {
     individual: (store.accounts.individual || []).map(h => ({ ...h })),
     roth: (store.accounts.roth || []).map(h => ({ ...h })),
@@ -1958,7 +2066,33 @@ function validate(list, watch) {
   return { out, problems };
 }
 
+function settingsPatch() {
+  const theme = document.querySelector('#setTheme button.on')?.dataset.theme || store.theme;
+  return {
+    portfolioName: cleanPortfolioName($('setPortfolioName').value),
+    theme,
+    refreshSeconds: +$('setRefresh').value,
+    alwaysOnTop: $('setTop').checked,
+    locked: $('setLock').checked,
+    launchAtLogin: $('setLogin').checked,
+    autoImport: $('setAuto').checked,
+    showValues: $('setValues').checked,
+    show52: $('set52').checked,
+    showPChart: $('setPChart').checked,
+    showBench: $('setBench').checked,
+    showMarkers: $('setMarkers').checked,
+    showSpark: $('setSpark').checked,
+    showExt: $('setExt').checked
+  };
+}
 async function closeEditor() {
+  // Don't reserialize positions or change import dates just to edit the header.
+  if (!openedHoldings) {
+    store=await api.setStore(settingsPatch());
+    exitOverlay();
+    refresh();
+    return;
+  }
   const visible = readRows();
   visible.forEach(r => r.el.querySelectorAll('input').forEach(i => i.classList.remove('bad')));
   const v = validate(visible, edAcct === 'watch');
@@ -1986,24 +2120,8 @@ async function closeEditor() {
     }
     results[tab] = r.out;
   }
-  const theme = document.querySelector('#setTheme button.on')?.dataset.theme || store.theme;
-  store = await api.setStore({
-    accounts: { individual: results.individual, roth: results.roth },
-    watchlist: results.watch,
-    theme,
-    refreshSeconds: +$('setRefresh').value,
-    alwaysOnTop: $('setTop').checked,
-    locked: $('setLock').checked,
-    launchAtLogin: $('setLogin').checked,
-    autoImport: $('setAuto').checked,
-    showValues: $('setValues').checked,
-    show52: $('set52').checked,
-    showPChart: $('setPChart').checked,
-    showBench: $('setBench').checked,
-    showMarkers: $('setMarkers').checked,
-    showSpark: $('setSpark').checked,
-    showExt: $('setExt').checked
-  });
+  store=await api.setStore({...settingsPatch(),
+    accounts:{individual:results.individual,roth:results.roth},watchlist:results.watch});
   const keep = new Set(allSymbols());
   for (const k of Object.keys(quotes)) if (!keep.has(k)) delete quotes[k];
   for (const k of Object.keys(errors)) if (!keep.has(k)) delete errors[k];
@@ -2025,7 +2143,7 @@ function showSetPage(page) {
   $('setScroll').scrollTop = 0;
   if (page === 'home') updateSetSummary();
   if (page === 'appearance') renderLookPreviews();
-  if (page === 'holdings') updateTradeStat();
+  if (page === 'holdings') { openedHoldings=true; updateTradeStat(); }
 }
 document.querySelectorAll('#back .snav').forEach(b => b.onclick = () => showSetPage(b.dataset.go));
 $('setBack').onclick = () => { if (setPage === 'holdings') stashRows(); showSetPage('home'); };
@@ -2294,7 +2412,7 @@ document.addEventListener('contextmenu', (e) => { if (!overlay) { e.preventDefau
 $('emptyAdd').onclick = () => openEditor(isWatchTab() ? 'watch' : store.activeAccount, 'holdings');
 $('addRow').onclick = () => { const r = edRow({}, edAcct === 'watch'); $('edRows').appendChild(r); r.querySelector('input').focus(); };
 $('doneBtn').onclick = closeEditor;
-document.addEventListener('keydown', (e) => { if (editing && e.key === 'Enter' && e.target.id !== 'aVal') closeEditor(); });
+document.addEventListener('keydown', (e) => { if (editing && !e.isComposing && e.key === 'Enter' && !['aVal','resetPortfolioName'].includes(e.target.id) && e.target.tagName!=='BUTTON') { e.preventDefault(); closeEditor(); } });
 $('aVal').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('aAdd').click(); });
 
 async function cycleMode() {
