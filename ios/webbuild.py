@@ -7,6 +7,10 @@ import os, re, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 rd = lambda p: open(os.path.join(ROOT, p), encoding='utf-8').read()
 version = sys.argv[1] if len(sys.argv) > 1 else '0'
+# "62" for a release, "62.1", "62.2"... for phone-only screen updates between releases.
+# version.txt holds build*100 + n so every update counts higher and the iPhone app downloads it by itself.
+_b, _, _n = version.partition('.')
+number = int(_b) * 100 + int(_n or 0)
 
 main = rd('main.js').split('\n')
 
@@ -59,5 +63,5 @@ html = html.replace('<script src="renderer.js"></script>', '<script>\n' + host +
 
 out = os.path.join(ROOT, 'ios', 'Web')
 open(os.path.join(out, 'index.html'), 'w', encoding='utf-8').write(html)
-open(os.path.join(out, 'version.txt'), 'w').write(str(version) + '\n')
+open(os.path.join(out, 'version.txt'), 'w').write(str(number) + '\n')
 print('ios web build v%s: %d bytes' % (version, len(html)))

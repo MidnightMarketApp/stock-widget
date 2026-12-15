@@ -192,7 +192,42 @@ function zoomPts(el, pts, args, fn) {
   const n = pts.length - 1, i0 = Math.max(0, Math.floor(z.a * n)), i1 = Math.min(n, Math.ceil(z.b * n));
   return { pts: pts.slice(i0, i1 + 1), frac: z.b - z.a };
 }
+// zoom buttons (shown on the phone, where there's no scroll wheel): + zooms in on the latest part, ‹ › slide back and forth
+function zoomStep(el, factor) {
+  if (!el._zArgs) return;
+  const z = el._z || { a: 0, b: 1 }, n = (el._zN || 2) - 1, minW = Math.min(1, 8 / Math.max(1, n));
+  const nw = Math.min(1, Math.max(minW, (z.b - z.a) * factor));
+  let b = z.b, a = b - nw; if (a < 0) { a = 0; b = nw; }
+  el._z = nw >= 0.999 ? null : { a, b };
+  el._zFn(el, el._zArgs);
+}
+function zoomPan(el, dir) {
+  const z = el._z; if (!z || !el._zArgs) return;
+  const w = z.b - z.a; let a = z.a + dir * w * 0.5;
+  a = Math.min(1 - w, Math.max(0, a));
+  el._z = { a, b: a + w };
+  el._zFn(el, el._zArgs);
+}
+function zoomButtons(el) {
+  if ((el._zN || 0) < 10) return;
+  const z = el._z, n = (el._zN || 2) - 1, minW = Math.min(1, 8 / Math.max(1, n));
+  const box = document.createElement('div');
+  box.className = 'zoom-btns mobile-only';
+  const btn = (label, title, on, fn, cls = '') => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = label; b.title = title; b.disabled = !on; if (cls) b.className = cls;
+    b.onclick = (e) => { e.stopPropagation(); fn(); };
+    b.onpointerdown = (e) => e.stopPropagation();
+    box.appendChild(b);
+  };
+  if (z) btn('‹', 'Earlier', z.a > 0.001, () => zoomPan(el, -1), 'zb-pan');
+  if (z) btn('›', 'Later', z.b < 0.999, () => zoomPan(el, 1), 'zb-pan');
+  btn('−', 'Zoom out', !!z, () => zoomStep(el, 2));
+  btn('+', 'Zoom in', !z || (z.b - z.a) > minW + 1e-6, () => zoomStep(el, 0.5));
+  el.appendChild(box);
+}
 function zoomPill(el) {
+  zoomButtons(el);
   if (!el._z) return;
   const b = document.createElement('button');
   b.className = 'zoom-pill'; b.title = 'Back to the full chart (or double-click the chart)';
