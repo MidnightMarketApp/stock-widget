@@ -316,6 +316,15 @@ async function runApp() {
       }
       else if (m.type === 'import') res = await importCsv();
       else if (m.type === 'chart') res = await fetchChart(m.symbol, m.range);
+      else if (m.type === 'eps') {
+        const sym=String(m.symbol).toUpperCase();
+        const req=new Request('https://quote-feed.zacks.com/index?t='+encodeURIComponent(sym));
+        req.timeoutInterval=8;
+        const payload=await req.loadJSON();
+        const raw=payload?.[sym]?.source?.sungard?.earnings;
+        const eps=Number(String(raw ?? '').replace(/[$,\s]/g,''));
+        res={eps:raw!=null && Number.isFinite(eps)?eps:null};
+      }
       else if (m.type === 'notify') { notifyNow(m.title, m.body); res = true; }
       else if (m.type === 'overnight') res = await fetchOvernight(m.symbols || []);
       else if (m.type === 'kvGet') res = kvRead(m.key);
@@ -599,7 +608,7 @@ async function buildWidget() {
   w.refreshAfterDate = new Date(Date.now() + (busy ? 1 : 15) * 60 * 1000);
   w.setPadding(14, 15, 12, 15);
 
-  const title = only ? ACCT_LABEL[only] : 'Total Portfolio';
+  const title = only ? ACCT_LABEL[only] : store.portfolioName || 'Total Portfolio';
   const statusText = { open: 'Open', pre: 'Pre-Market', post: 'After Hours', overnight: ext === 'overnight' ? 'Overnight' : 'Closed', closed: 'Closed' }[sess];
   const statusColor = sess === 'open' ? C.green : (statusText === 'Closed' ? C.muted : C.ext);
 
@@ -617,7 +626,14 @@ async function buildWidget() {
   head.addSpacer();
   txt(head, '● ' + statusText, family === 'small' ? 9 : 10, { color: statusColor, weight: 'semibold' });
 
-  txt(w, t.any ? money(t.value) : '…', family === 'small' ? 22 : family === 'medium' ? 24 : 30, { scale: 0.5 });
+  txt(w, t.any ? money(t.value+(t.extGain||0)) : '…', family === 'small' ? 22 : family === 'medium' ? 24 : 30, { scale: 0.5 });
+  if (t.any && holdings.every(h=>quotes[h.symbol]?.price>0)) {
+    const close=holdings.reduce((sum,h)=>{
+      const q=quotes[h.symbol];
+      return sum+h.shares*(q.session==='open' ? q.prevClose : q.price);
+    },0);
+    txt(w,'Last close  '+money(close),family==='small'?9:10,{color:C.muted,scale:.65});
+  }
 
   const sz = family === 'large' ? { lbl: 9, amt: 15, pct: 11 } : { lbl: 8, amt: 12, pct: 10 };
   const hasExt = t.extGain != null;
