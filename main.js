@@ -518,20 +518,48 @@ ipcMain.handle('alpaca:set', (_e, { id, secret }) => {
   save();
   return publicData();
 });
-async function fetchOvernight(symbols) {
-  const c = alpacaCreds();
-  if (!c) throw new Error('No Alpaca key saved');
-  const url = `https://data.alpaca.markets/v2/stocks/quotes/latest?symbols=${encodeURIComponent(symbols.join(','))}&feed=overnight`;
+// Alpaca uses BRK.B where Yahoo uses BRK-B, and has no indexes, crypto or currencies (^GSPC, BTC-USD, EURUSD=X).
+// One symbol Alpaca can't read makes it reject the whole request (error 400), so those are left out and bad ones are remembered.
+const alpacaBad = new Set();
+function alpacaSym(sym) {
+  const s = String(sym || '').toUpperCase().trim();
+  if (!/^[A-Z][A-Z0-9]{0,5}([.-][A-Z0-9]{1,2})?$/.test(s) || /-USD$/.test(s)) return null;
+  return s.replace('-', '.');
+}
+async function alpacaLatest(c, list) {
+  const url = `https://data.alpaca.markets/v2/stocks/quotes/latest?symbols=${encodeURIComponent(list.join(','))}&feed=overnight`;
   const r = await fetch(url, { headers: { 'APCA-API-KEY-ID': c.id, 'APCA-API-SECRET-KEY': c.secret, Accept: 'application/json' }, cache: 'no-store', signal: globalThis.AbortSignal?.timeout?.(5000) });
   if (r.status === 401 || r.status === 403) throw new Error('Alpaca didn\'t accept the key. Check the Key ID and Secret.');
   if (r.status === 429) throw new Error('Alpaca rate limit, slowing down');
+  if (r.status === 400) { const e = new Error('Alpaca error 400: ' + ((await r.text().catch(() => '')) || '').slice(0, 120)); e.bad = true; throw e; }
   if (!r.ok) throw new Error('Alpaca error ' + r.status);
-  const j = await r.json();
+  return (await r.json()).quotes || {};
+}
+async function fetchOvernight(symbols) {
+  const c = alpacaCreds();
+  if (!c) throw new Error('No Alpaca key saved');
+  const back = {};   // Alpaca symbol -> the widget's symbol
+  for (const s of symbols || []) { const a = alpacaSym(s); if (a && !alpacaBad.has(a)) back[a] = s; }
+  const list = Object.keys(back);
+  if (!list.length) return {};
+  let quotes;
+  try { quotes = await alpacaLatest(c, list); }
+  catch (e) {
+    if (!e.bad) throw e;
+    // find the symbol(s) Alpaca can't read, then carry on without them
+    quotes = {};
+    for (const sym of list) {
+      try { Object.assign(quotes, await alpacaLatest(c, [sym])); }
+      catch (e2) { if (e2.bad) alpacaBad.add(sym); else throw e2; }
+    }
+    if (alpacaBad.size >= list.length) throw e;
+  }
   const out = {};
-  for (const [sym, q] of Object.entries(j.quotes || {})) {
+  for (const [sym, q] of Object.entries(quotes)) {
     const bp = +q.bp, ap = +q.ap;
-    if (!(bp > 0 && ap > 0 && ap >= bp)) continue;
-    out[sym] = { price: +((bp + ap) / 2).toFixed(4), bid: bp, ask: ap, time: Date.parse(q.t) || Date.now() };
+    if (!back[sym] || !(bp > 0 && ap > 0 && ap >= bp)) continue;
+    const t = Date.parse(String(q.t || '').replace(/(\.\d{3})\d+/, '$1'));   // Safari can't read nanosecond timestamps
+    out[back[sym]] = { price: +((bp + ap) / 2).toFixed(4), bid: bp, ask: ap, time: t || Date.now() };
   }
   return out;
 }
@@ -539,6 +567,9 @@ ipcMain.handle('overnight:fetch', (_e, symbols) => fetchOvernight(symbols));
 // minute bars from the overnight session (8 PM to 4 AM New York time), so charts have no holes for the minutes the app wasn't open
 async function fetchOvernightBars(symbols, sinceMs, timeframe) {
   const c = alpacaCreds();
+  const back = {};
+  for (const x of symbols || []) { const a = alpacaSym(x); if (a && !alpacaBad.has(a)) back[a] = x; }
+  symbols = Object.keys(back);
   if (!c || !symbols.length) return {};
   const tf = ['1Min', '5Min', '15Min'].includes(timeframe) ? timeframe : '1Min';
   const start = new Date(Math.max(+sinceMs || 0, Date.now() - 8 * 864e5)).toISOString();
@@ -550,7 +581,7 @@ async function fetchOvernightBars(symbols, sinceMs, timeframe) {
     if (!r.ok) { console.error('overnight bars', r.status, (await r.text().catch(() => '')).slice(0, 200)); break; }
     const j = await r.json();
     for (const [sym, bars] of Object.entries(j.bars || {})) {
-      for (const b of bars || []) { const t = Date.parse(b.t); if (t && +b.c > 0) (out[sym] = out[sym] || []).push({ t, v: +b.c }); }
+      for (const b of bars || []) { const t = Date.parse(String(b.t).replace(/(\.\d{3})\d+/, '$1')); if (t && +b.c > 0 && back[sym]) (out[back[sym]] = out[back[sym]] || []).push({ t, v: +b.c }); }
     }
     if (!j.next_page_token) break;
     token = j.next_page_token;

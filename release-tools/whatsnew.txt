@@ -1,4 +1,2 @@
-- See the combined balance follow available extended prices, with the last regular close underneath. Overnight estimates use connected Alpaca quotes.
-- Select Individual, Roth IRA or Combined above the chart. Each account has its own history and trade markers.
-- Open Insights → Risk to see weighted P/E for both accounts. Tap the figure to see which holdings are excluded.
-- Click your portfolio title to rename it on this device. You can also change it in Settings → Appearance.
+- Open the Overnight tab to see a bar for each stock showing how many dollars it added to or took from your portfolio overnight, biggest first. Stocks without an overnight quote are listed below.
+- Overnight prices keep working when your list includes a symbol Alpaca can't price, like an index, crypto or BRK-B. If overnight prices stop, the warning now tells you why.

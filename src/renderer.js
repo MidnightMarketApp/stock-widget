@@ -1145,9 +1145,10 @@ function render() {
   const night=clockSession()==='overnight';
   const indicative=everything.some(h=>quotes[h.symbol]?.extSession==='overnight');
   const notice=incomplete && t.any?(otherCurrency?'USD only':'Partial total'):holdingStale?'Cached prices':
-    night && store.hasAlpaca && overnightError?'Overnight offline':
+    night && store.hasAlpaca && overnightError?(/accept the key|401|403/i.test(overnightError)?'Overnight: check Alpaca keys':/rate limit|429/i.test(overnightError)?'Overnight: rate limited':'Overnight offline'):
     night && !indicative?'No overnight quotes':indicative?'Indicative quotes':'';
   $('quoteNote').textContent=notice;
+  $('quoteNote').title=night && overnightError ? 'Overnight prices: '+overnightError : '';
   $('quoteNote').classList.toggle('warn',!!notice && notice!=='Indicative quotes');
   $('total').title='Both accounts including available extended prices. Overnight prices use bid/ask midpoints.';
   if (!incomplete && !holdingStale && marked!=null) flash($('total'),'headline',Math.round(marked*100));
@@ -1344,8 +1345,10 @@ function renderNight(list) {
     return;
   }
   const gain = have.reduce((a, r) => a + r.on.gain, 0), base = have.reduce((a, r) => a + r.on.base, 0);
-  have.sort((a, b) => b.on.gain - a.on.gain);
-  const missing = rows.filter(r => !r.on).map(r => r.h.symbol);
+  // biggest dollar effect on your portfolio first, whether up or down
+  have.sort((a, b) => Math.abs(b.on.gain) - Math.abs(a.on.gain) || a.h.symbol.localeCompare(b.h.symbol));
+  const worth = rows.reduce((a, r) => a + (+r.h.shares || 0) * (r.q?.price || 0), 0);
+  const missing = rows.filter(r => !r.on).sort((a, b) => (+b.h.shares || 0) * (b.q?.price || 0) - (+a.h.shares || 0) * (a.q?.price || 0));
   const asOf = Math.max(...have.map(r => r.q.extTime || 0));
   el.innerHTML = `
     <div class="night-sum">
@@ -1353,15 +1356,38 @@ function renderNight(list) {
         <b class="${cls(gain)}">${fmtSigned(gain)}</b> <span class="${cls(gain)}">${fmtArrowPct(base ? gain / base : 0)}</span></div>
       <span class="night-asof">vs 4 PM close${asOf ? ' · ' + new Date(asOf).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''}</span>
     </div>
-    <div class="night-head"><span>Stock</span><span>Overnight</span><span>Per share</span><span>Your shares</span></div>
-    ${have.map(r => `
-      <div class="night-row tap" data-sym="${esc(r.h.symbol)}">
+    ${nightBars(have)}
+    ${missing.map(r => `
+      <div class="nb-na tap" data-sym="${esc(r.h.symbol)}">
         <span class="n-sym">${esc(r.h.symbol)}</span>
-        <span class="n-px">${fmtMoney(r.on.price)}</span>
-        <span class="${cls(r.on.chg)}">${fmtSigned(r.on.chg)}<small>${fmtPct(r.on.pct)}</small></span>
-        <b class="${cls(r.on.gain)}">${fmtSigned(r.on.gain)}</b>
-      </div>`).join('')}
-    ${missing.length ? `<p class="alloc-note">No overnight trading for: ${missing.map(esc).join(', ')}.</p>` : ''}`;
+        <i>${/^[A-Z]{4}X$/.test(r.h.symbol) ? 'Fund, no overnight trading' : 'No overnight quote'}</i>
+        <span>—</span>
+      </div>`).join('')}`;
+}
+// one bar per stock: how many dollars it added to (right) or took from (left) your portfolio overnight
+function nightBars(have) {
+  const pos = Math.max(0, ...have.map(r => r.on.gain)), neg = Math.max(0, ...have.map(r => -r.on.gain));
+  const raw = Math.max(pos, neg) / 3 || 1, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(v => v >= raw);
+  const hi = Math.max(step, Math.ceil(pos / step) * step), lo = Math.max(neg ? Math.ceil(neg / step) * step : 0, pos ? step * (hi / step > 4 ? 1 : 0.5) : step);
+  const span = hi + lo, x = (v) => ((v + lo) / span) * 100, zero = x(0);
+  const ticks = []; for (let v = -Math.floor(lo / step) * step; v <= hi + 1e-9; v += step) ticks.push(v);
+  const money = (v) => (v < 0 ? '−$' : v > 0 ? '+$' : '$') + Math.abs(v).toFixed(step < 1 ? 2 : 0);
+  return `
+    <div class="nb-head"><span>Stock</span><span>Contribution (USD)</span><span>Overnight</span></div>
+    ${have.map(r => {
+      const g = r.on.gain, w = Math.abs(x(g) - zero), left = Math.min(x(g), zero), inside = w > 22;
+      const lbl = `<em class="${inside ? 'in' : 'out'}">${fmtSigned(g)}</em>`;
+      return `<div class="nb-row tap" data-sym="${esc(r.h.symbol)}">
+        <span class="n-sym">${esc(r.h.symbol)}</span>
+        <div class="nb-track"><i class="nb-zero" style="left:${zero}%"></i>
+          <div class="nb-bar ${g < 0 ? 'neg' : 'pos'}" style="left:${left}%;width:${Math.max(w, .6)}%">${inside ? lbl : ''}</div>
+          ${inside ? '' : `<span class="nb-out ${g < 0 ? 'neg' : 'pos'}" style="${g < 0 ? `right:${100 - left}%` : `left:${left + w}%`}">${lbl}</span>`}
+        </div>
+        <span class="${cls(r.on.pct)}">${fmtPct(r.on.pct)}</span>
+      </div>`;
+    }).join('')}
+    <div class="nb-axis"><span></span><div class="nb-ticks">${ticks.map(v => `<span style="left:${x(v)}%">${money(v)}</span>`).join('')}</div><span></span></div>`;
 }
 
 // ---------- portfolio history ----------

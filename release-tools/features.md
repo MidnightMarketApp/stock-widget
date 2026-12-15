@@ -30,7 +30,7 @@ Views
 - List view with a mini chart for every stock
 - Allocation pie chart
 - Portfolio history from 1 month to 5 years
-- Overnight view showing what each stock is up or down overnight, across both accounts
+- Overnight view with a bar for each stock showing how many dollars it added to or took from your portfolio overnight, across both accounts
 
 Stock details
 - Tap any stock for an interactive chart from 1 day to 5 years
