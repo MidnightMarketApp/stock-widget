@@ -52,6 +52,8 @@ Alerts and importing
 - Automatic import whenever you download your positions from Fidelity
 
 Look and feel
+- Accent colors, color-blind friendly up/down colors, text size and row spacing
+- Turn the top cards, tabs, logos, company names and other details on or off
 - A night sky header, ticker icons, a wide holdings table and two dark themes
 - Resize to any size, with a compact view for small sizes
 - Keep on top, lock position, and open at login

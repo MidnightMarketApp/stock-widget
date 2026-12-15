@@ -283,7 +283,7 @@ function drawChart(el, args) {
 }
 
 // ---------- Robinhood-style line chart (used by the portfolio chart) ----------
-const RH_UP = '#33edb1', RH_DOWN = '#ff7468';
+let RH_UP = '#33edb1', RH_DOWN = '#ff7468';
 // ms for today's hh:mm in New York time
 function etToday(h, m) {
   return MM.marketTime(etDate(), h, m);
@@ -1100,6 +1100,7 @@ function setStat(id, amt, pct, hint) {
 }
 
 function flash(el, key, val) {
+  if (!look().flash) return;
   const old = lastPrices[key];
   if (old != null && val != null && val !== old) {
     el.classList.add(val > old ? 'flash-up' : 'flash-down');
@@ -1109,7 +1110,8 @@ function flash(el, key, val) {
 }
 
 // ---------- render ----------
-function currentView() { return isWatchTab() ? 'list' : (store.view || 'list'); }
+const VIEW_TAB = { insights: 'tabInsights', alloc: 'tabAlloc', hist: 'tabHist', night: 'tabNight' };
+function currentView() { const v = isWatchTab() ? 'list' : (store.view || 'list'); return VIEW_TAB[v] && !look()[VIEW_TAB[v]] ? 'list' : v; }
 
 function render() {
   recordSample();
@@ -1137,10 +1139,26 @@ function render() {
   const marked=t.any ? t.value+(t.extGain ?? 0) : null;
   const lastClose=MM.closingValue(everything,quotes,errors);
   $('closingLine').hidden=!everything.length;
-  $('closeLabel').textContent=everything.some(h=>quotes[h.symbol]?.session==='open')?'Previous close':'Last close';
-  $('closingValue').textContent=fmtMoney(lastClose);
-  $('closingLine').title=lastClose==null?'Waiting for complete regular closing prices.':
-    'Both accounts at the last regular closing prices, using the shares in this widget. Excludes untracked cash.';
+  // what both accounts were worth at the 9:30 open and at the 4 PM close of the latest session
+  const regular=everything.some(h=>quotes[h.symbol]?.session==='open');
+  let openValue=0, openDay=null;
+  for (const h of everything) {
+    const q=quotes[h.symbol], sh=+h.shares||0;
+    if (!(sh>0)) continue;
+    const fund=q?.instrumentType==='MUTUALFUND';
+    const px=fund ? q?.prevClose : q?.dayOpen;
+    if (!q || errors[h.symbol] || !(px>0) || (q.currency && q.currency!=='USD')) { openValue=null; break; }
+    if (!fund && q.dayOpenTime) { const d=MM.etDay(q.dayOpenTime); if (openDay && d!==openDay) { openValue=null; break; } openDay=d; }
+    openValue+=px*sh;
+  }
+  if (!openDay) openValue=null;
+  // one figure that follows the day: the 9:30 AM open while the market is open, then the 4 PM close
+  const showOpen=regular && openValue!=null && openDay===MM.etDay(Date.now());
+  $('closeLabel').textContent=showOpen?'Day open':regular?'Prev close':'Day close';
+  $('closingValue').textContent=fmtMoney(showOpen?openValue:lastClose);
+  $('closingLine').title=showOpen?'Both accounts at today\'s 9:30 AM opening prices. Changes to the 4 PM close after the market closes. Funds count at the prior day\'s price.':
+    lastClose==null?'Waiting for complete regular closing prices.':
+    'Both accounts at the last 4 PM closing prices, using the shares in this widget. Excludes untracked cash. Changes to the 9:30 AM open when the market opens.';
   const holdingStale=everything.some(h=>errors[h.symbol]);
   const night=clockSession()==='overnight';
   const indicative=everything.some(h=>quotes[h.symbol]?.extSession==='overnight');
@@ -1185,7 +1203,7 @@ function render() {
     $('holdCount').innerHTML = `<b>Watchlist</b> · ${watchlist().length} stock${watchlist().length===1?'':'s'}`;
   } else {
     $('holdCount').innerHTML = `<b>${ACCT_LABEL[acct]}</b> · ${list.length}` +
-      (ta.any ? ` &nbsp; ${fmtMoney(ta.value)} <span class="${cls(ta.dayGain)}">${fmtSigned(ta.dayGain)}</span>` : '');
+      (ta.any ? ` &nbsp; <span class="money">${fmtMoney(ta.value)}</span> <span class="money ${cls(ta.dayGain)}">${fmtSigned(ta.dayGain)}</span>` : '');
   }
   const emptyNow = isWatchTab() ? !watchlist().length :
     view==='insights' ? !(everything.length || store.dividends?.length) :
@@ -1562,6 +1580,18 @@ function currentSession() {
   return c;
 }
 
+// ---------- appearance choices (Settings → Appearance) ----------
+const LOOK_DEFAULTS = { accent: 'violet', gain: 'classic', art: true, text: 'm', density: 'comfy',
+  dayLine: true, statDay: true, statLife: true, statExt: true, flash: true,
+  tabInsights: true, tabAlloc: true, tabHist: true, tabNight: true, logos: true, names: true };
+const look = () => ({ ...LOOK_DEFAULTS, ...((store && store.look) || {}) });
+const GAIN_COLORS = { classic: ['#33edb1', '#ff7468'], cb: ['#5aa9ff', '#ffa24c'] };
+function lookClasses(L) {
+  return ['acc-' + L.accent, 'gain-' + L.gain, L.art ? '' : 'no-art', 'txt-' + L.text, L.density === 'dense' ? 'dense' : '',
+    L.dayLine ? '' : 'no-dayline', L.statDay ? '' : 'no-stat-day', L.statLife ? '' : 'no-stat-life',
+    L.statExt ? '' : 'no-stat-ext', L.flash ? '' : 'no-flash', L.logos ? '' : 'no-logos', L.names ? '' : 'no-names',
+    ...Object.entries(VIEW_TAB).filter(([, k]) => !L[k]).map(([v]) => 'no-tab-' + v)].filter(Boolean);
+}
 function applyLayout() {
   const w = $('widget');
   const W = window.innerWidth, H = window.innerHeight;
@@ -1571,7 +1601,8 @@ function applyLayout() {
     store.theme === 'oled' ? 'theme-oled' : '',
     store.locked ? 'locked locked-size' : '',
     W < 330 ? 'narrow' : '',
-    compact ? 'compact' : '', compact && H < 270 ? 'short' : '', tiny ? 'tiny' : ''].filter(Boolean).join(' ');
+    compact ? 'compact' : '', compact && H < 270 ? 'short' : '', tiny ? 'tiny' : '', ...lookClasses(look())].filter(Boolean).join(' ');
+  [RH_UP, RH_DOWN] = GAIN_COLORS[look().gain] || GAIN_COLORS.classic;
 }
 window.addEventListener('resize', () => {
   if (!store) return;
@@ -2055,6 +2086,8 @@ async function openEditor(tab, page) {
   $('setMarkers').checked = store.showMarkers !== false;
   $('setSpark').checked = showSpark();
   $('setExt').checked = showExt();
+  setLookControls(look()); showLookGroup('style');
+  if (setPage === 'appearance') renderLookPreviews();
   if (api.version) api.version().then(v => { const t = /^v/.test(String(v)) ? v : 'v' + v; $('appVer').textContent = t; $('suVer').textContent = 'You have ' + t + ' · updates install by themselves'; }).catch(() => {});
   updateSetSummary();
   $('alpId').value = store.alpacaKeyId || '';
@@ -2108,7 +2141,8 @@ function settingsPatch() {
     showBench: $('setBench').checked,
     showMarkers: $('setMarkers').checked,
     showSpark: $('setSpark').checked,
-    showExt: $('setExt').checked
+    showExt: $('setExt').checked,
+    look: readLook()
   };
 }
 async function closeEditor() {
@@ -2197,8 +2231,34 @@ const PV_Q = (() => {
 })();
 function lookDraft() {
   return { showPChart: $('setPChart').checked, showSpark: $('setSpark').checked, show52: $('set52').checked,
-    showValues: $('setValues').checked, showExt: $('setExt').checked };
+    showValues: $('setValues').checked, showExt: $('setExt').checked, look: readLook() };
 }
+function readLook() {
+  const L = {};
+  document.querySelectorAll('#back [data-look]').forEach(i => { L[i.dataset.look] = i.checked; });
+  document.querySelectorAll('#back [data-lookseg]').forEach(g => { const on = g.querySelector('button.on'); if (on) L[g.dataset.lookseg] = on.dataset.v; });
+  return { ...LOOK_DEFAULTS, ...L };
+}
+function setLookControls(L) {
+  document.querySelectorAll('#back [data-look]').forEach(i => { i.checked = !!L[i.dataset.look]; });
+  document.querySelectorAll('#back [data-lookseg]').forEach(g => g.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === L[g.dataset.lookseg])));
+}
+function showLookGroup(g) {
+  document.querySelectorAll('#lkTabs button').forEach(b => b.classList.toggle('on', b.dataset.g === g));
+  document.querySelectorAll('#back .lk-group').forEach(x => { x.hidden = x.dataset.g !== g; });
+}
+document.querySelectorAll('#lkTabs button').forEach(b => b.onclick = () => showLookGroup(b.dataset.g));
+document.querySelectorAll('#back [data-lookseg] button').forEach(b => b.onclick = () => {
+  b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  renderLookPreviews();
+});
+document.querySelectorAll('#back [data-look]').forEach(i => i.addEventListener('change', renderLookPreviews));
+if ($('lkReset')) $('lkReset').onclick = () => {
+  setLookControls(LOOK_DEFAULTS);
+  ['setPChart', 'setBench', 'setMarkers', 'setSpark', 'set52', 'setValues', 'setExt'].forEach(id => { $(id).checked = true; });
+  markTheme('default'); $('widget').classList.remove('theme-oled');
+  renderLookPreviews(); toast('Appearance reset. Select Done to keep it.');
+};
 function withPreview(patch, fn) {
   const oldStore = store, had = Object.prototype.hasOwnProperty.call(quotes, PV_Q.symbol), oldQ = quotes[PV_Q.symbol];
   store = { ...store, ...patch }; quotes[PV_Q.symbol] = PV_Q;
@@ -2216,9 +2276,20 @@ function pvChartSeries() {
 function renderLookPreviews() {
   const d = lookDraft();
   // live preview: the main screen pieces with every switch as it is right now
+  const L = d.look, theme = document.querySelector('#setTheme button.on')?.dataset.theme || store.theme;
+  const [up] = GAIN_COLORS[L.gain] || GAIN_COLORS.classic;
   const chart = d.showPChart ? '<div class="pv-chart"></div>' : '';
-  $('pvLive').innerHTML = `<div class="pv-bar"><b>Individual</b> · 5 holdings</div>${chart}<div class="pv-rows">${pvRow(d)}</div>`;
-  if (d.showPChart) { const { pts, base } = pvChartSeries(); rhChart($('pvLive').querySelector('.pv-chart'), { noZoom: true, pts, base, color: RH_UP, height: 56, even: true, fmtT: t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) }); }
+  const tab = (v, t) => `<span class="pvx-tab${v === 'list' ? ' on' : ''}${v !== 'list' && !L[VIEW_TAB[v]] ? ' gone' : ''}">${t}</span>`;
+  const stat = (cls, k, amt, pct) => `<div class="pvx-stat ${cls}"><span>${k}</span><b class="up money">${amt}</b><i class="up">${pct}</i></div>`;
+  $('pvLive').innerHTML = `<div class="pvx ${theme === 'oled' ? 'theme-oled' : ''} ${lookClasses(L).join(' ')}">
+    <div class="pvx-hdr"><div class="pvx-top"><span class="pvx-moon">☾</span><b>${esc(portfolioTitle(cleanPortfolioName($('setPortfolioName').value)))}</b><span class="pvx-pill">● Open</span></div>
+      <div class="pvx-bal money">$34,598.20</div>
+      <div class="pvx-day">Day open <b class="money">$34,210.44</b></div>
+      <div class="pvx-stats">${stat('s-day', 'Today', '+$387.76', '▲ 1.13%')}${stat('s-life', 'Open P&amp;L', '+$4,120.55', '▲ 13.5%')}${stat('s-ext', 'After hours', '+$41.90', '▲ 0.12%')}</div>
+    </div>
+    <div class="pvx-tabs">${tab('list', 'Holdings')}${tab('insights', 'Insights')}${tab('alloc', 'Allocation')}${tab('hist', 'History')}${tab('night', 'Overnight')}</div>
+    ${chart}<div class="pv-rows">${pvRow(d)}</div></div>`;
+  if (d.showPChart) { const { pts, base } = pvChartSeries(); rhChart($('pvLive').querySelector('.pv-chart'), { noZoom: true, pts, base, color: up, height: 56, even: true, fmtT: t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) }); }
   // each card shows just its own piece, always in the "on" look; cards that are off are dimmed
   const { pts, base } = pvChartSeries();
   rhChart($('pvPChart'), { noZoom: true, pts, base, color: RH_UP, height: 50, even: true, fmtT: t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) });
@@ -2226,7 +2297,7 @@ function renderLookPreviews() {
   $('pv52').innerHTML = `<div class="pv-piece pv-left">${withPreview({ show52: true }, () => range52Line(PV_Q))}</div>`;
   $('pvValues').innerHTML = `<div class="pv-piece pv-left"><div class="sym">NVDA</div><div class="sub">NVIDIA Corp.</div><div class="pos-val"><b>$2,140.80</b> · 12 sh · 31.0%</div></div>`;
   $('pvExt').innerHTML = `<div class="pv-piece pv-ext">${withPreview({ showExt: true }, () => extLine(PV_Q, PV_Q.symbol))}</div>`;
-  document.querySelectorAll('#back .tcard').forEach(c => c.classList.toggle('off', !$(c.dataset.for).checked));
+  document.querySelectorAll('#back .tcard').forEach(c => c.classList.toggle('off', !$(c.dataset.for)?.checked));
 }
 ['setPChart', 'setSpark', 'set52', 'setValues', 'setExt'].forEach(id => $(id).addEventListener('change', renderLookPreviews));
 $('setRefresh').addEventListener('change', updateSetSummary);

@@ -1096,6 +1096,91 @@ html.mobile #setPortfolioName{font-size:16px}
 .nb-na span:last-child { color: var(--muted); }
 .nb-na .n-sym { min-width: 56px; }
 
+/* ---------- Appearance choices (1.12) ---------- */
+/* accent colors */
+:is(.widget,.pvx).acc-blue {--violet:#6fb4ff;--accent:#6fb4ff}
+:is(.widget,.pvx).acc-mint {--violet:#4fe3bd;--accent:#4fe3bd}
+:is(.widget,.pvx).acc-gold {--violet:#ffc857;--accent:#ffc857}
+:is(.widget,.pvx).acc-rose {--violet:#ff8fb8;--accent:#ff8fb8}
+.widget:is(.acc-blue,.acc-mint,.acc-gold,.acc-rose) #viewSeg button.on {background:color-mix(in srgb,var(--accent) 22%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 35%,transparent);color:var(--text)}
+.widget:is(.acc-blue,.acc-mint,.acc-gold,.acc-rose) .moon-mark path:first-child {fill:var(--accent)}
+.widget:is(.acc-blue,.acc-mint,.acc-gold,.acc-rose) .pill-btn {background:var(--accent)}
+/* color-blind friendly up/down */
+:is(.widget,.pvx).gain-cb {--green:#5aa9ff;--red:#ffa24c;--green-bg:#5aa9ff1c;--red-bg:#ffa24c1c}
+.widget.gain-cb #total.flash-up {color:#a9d2ff}
+.widget.gain-cb #total.flash-down {color:#ffc896}
+/* night sky header off */
+.widget.no-art .skyline {display:none}
+.widget.no-art #front .hdr {background:var(--bg)}
+.widget.no-art .hdr:after {display:none}
+/* text size and row spacing */
+.widget.txt-s #front {zoom:.92}
+.widget.txt-l #front {zoom:1.1}
+.widget.dense #list .row {padding-top:6px;padding-bottom:6px}
+.widget.dense #list .row .ticker-mark {width:26px;border-radius:8px}
+/* what's on the main screen */
+.widget.no-dayline #closingLine {display:none!important}
+.widget.no-stat-day #statDay, .widget.no-stat-life #statLife, .widget.no-stat-ext #statExt {display:none!important}
+.widget.no-tab-insights #viewSeg [data-view=insights], .widget.no-tab-alloc #viewSeg [data-view=alloc],
+.widget.no-tab-hist #viewSeg [data-view=hist], .widget.no-tab-night #viewSeg [data-view=night] {display:none}
+.widget.no-logos #list .ticker-mark {display:none}
+.widget.no-names #list .row .company .sub {display:none}
+
+/* Appearance page layout */
+.lk-sticky {position:sticky;top:-1px;z-index:3;margin:0 -2px 10px;padding:8px 2px 10px;background:linear-gradient(var(--bg) 88%,transparent)}
+.lk-cap {font-size:10px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--label);margin:0 0 6px 4px}
+.lk-tabs {display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 0 12px;padding:3px;border-radius:12px;background:rgba(255,255,255,.05)}
+.lk-tabs button {flex:1;border:0;border-radius:9px;padding:8px 10px;font:inherit;font-size:12.5px;font-weight:650;color:var(--muted);background:none;cursor:pointer;white-space:nowrap}
+.lk-tabs button.on {color:var(--text);background:rgba(255,255,255,.12);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.lk-note {font-size:11.5px;color:var(--muted);margin:0 2px 10px}
+.lk-swatches {display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:6px}
+.lk-swatches button {border:0;background:rgba(255,255,255,.05);border-radius:12px;padding:10px 2px 8px;display:flex;flex-direction:column;align-items:center;gap:6px;font:inherit;font-size:11px;color:var(--muted);cursor:pointer}
+.lk-swatches button i {width:24px;height:24px;border-radius:50%;background:var(--sw);box-shadow:0 0 12px color-mix(in srgb,var(--sw) 55%,transparent)}
+.lk-swatches button.on {color:var(--text);box-shadow:inset 0 0 0 2px var(--sw)}
+.lk-box {background:rgba(255,255,255,.06);border-radius:12px;padding:4px 12px;margin-bottom:8px}
+.lk-row {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 10px;padding:9px 0;font-size:13px;font-weight:600}
+.lk-seg button {white-space:nowrap}
+.lk-row + .lk-row {border-top:1px solid var(--line)}
+.lk-seg {display:flex;padding:2px;border-radius:9px;background:rgba(0,0,0,.3)}
+.lk-seg button {border:0;background:none;color:var(--muted);font:inherit;font-size:12px;font-weight:650;padding:6px 10px;border-radius:7px;cursor:pointer;display:flex;align-items:center;gap:6px;min-width:34px;justify-content:center}
+.lk-seg button.on {background:rgba(255,255,255,.14);color:var(--text)}
+.lk-seg small {font-size:10px} .lk-seg big {font-size:15px}
+.lk-dot {width:12px;height:12px;border-radius:50%;background:linear-gradient(135deg,var(--a) 50%,var(--b) 50%)}
+.lk-reset {display:block;margin:14px auto 6px;border:0;background:none;color:var(--muted);font:inherit;font-size:12px;text-decoration:underline;cursor:pointer}
+.theme-oled .lk-box {background:#101012}
+
+/* live preview: a small copy of the main screen */
+.pvx {--bg:#080e1c;background:var(--bg);color:var(--text);font-size:12px}
+.pvx.theme-oled {--bg:#000}
+.pvx-hdr {padding:10px 12px 8px;background:radial-gradient(ellipse 60% 90% at 70% 0%,#30399666,transparent),var(--bg)}
+.pvx.no-art .pvx-hdr {background:var(--bg)}
+.pvx-top {display:flex;align-items:center;gap:6px;font-size:12px}
+.pvx-moon {color:var(--violet);font-size:14px}
+.pvx-pill {margin-left:auto;font-size:10px;color:var(--muted);border-radius:9em;padding:2px 8px;box-shadow:inset 0 0 0 1px #c7d7ff22}
+.pvx-pill::first-letter {color:var(--green)}
+.pvx-bal {font-size:24px;font-weight:700;letter-spacing:-.8px;margin-top:4px}
+.pvx-day {font-size:10.5px;color:var(--muted)} .pvx-day b {color:var(--text);font-weight:600}
+.pvx-stats {display:flex;gap:6px;margin-top:8px}
+.pvx-stat {flex:1;border-radius:9px;padding:6px 8px;background:var(--green-bg,#1edb941c);box-shadow:inset 0 0 0 1px #ffffff14;display:flex;flex-direction:column;gap:1px}
+.pvx-stat span {font-size:9.5px;color:var(--label)} .pvx-stat b {font-size:12.5px} .pvx-stat i {font-style:normal;font-size:9.5px}
+.pvx-stat.s-ext span {color:var(--ext)}
+.pvx .up {color:var(--green)}
+.pvx-tabs {display:flex;gap:4px;padding:6px 10px;border-bottom:1px solid var(--line);overflow:hidden}
+.pvx-tab {font-size:10.5px;font-weight:650;color:var(--muted);padding:4px 7px;border-radius:7px;white-space:nowrap}
+.pvx-tab.on {color:var(--text);background:color-mix(in srgb,var(--accent) 24%,transparent)}
+.pvx-tab.gone {display:none}
+.pvx.no-dayline .pvx-day, .pvx.no-stat-day .s-day, .pvx.no-stat-life .s-life, .pvx.no-stat-ext .s-ext {display:none}
+.pvx.no-logos .ticker-mark {display:none}
+.pvx.no-names .row .company .sub {display:none}
+.pvx.dense .row {padding-top:5px;padding-bottom:5px}
+.pvx.txt-s {zoom:.92} .pvx.txt-l {zoom:1.08}
+.pvx .pv-chart {padding:4px 8px 0}
+
+.lk-sticky .lprev {zoom:.82}
+.lk-sticky .pv-chart {display:none}
+@media (min-width:600px) { .lk-sticky .lprev {zoom:1} .lk-sticky .pv-chart {display:block} }
+.pvx .pos-val i {display:inline!important;font-style:normal}
+
 /* iPhone overrides on top of the desktop styles */
 html.mobile, html.mobile body { background: #000; }
 html.mobile .widget { border-radius: 0; border: none; }
@@ -1190,7 +1275,7 @@ html.ios-app .hdr { padding-right: max(18px, env(safe-area-inset-right, 0px)); }
         </div>
         <div class="balance"><div id="total" class="total">—</div>
         <span id="totalScope">Both accounts</span></div>
-        <div id="closingLine" hidden><span id="closeLabel">Last close</span><b id="closingValue">—</b><span id="quoteNote"></span></div>
+        <div id="closingLine" hidden><span id="closeLabel">Day close</span><b id="closingValue">—</b><span id="quoteNote"></span></div>
         <div class="stats">
           <div class="stat" id="statDay">
             <span class="lbl">Today</span>
@@ -1400,7 +1485,7 @@ html.ios-app .hdr { padding-right: max(18px, env(safe-area-inset-right, 0px)); }
           </div>
           <div class="sgroup-h">Look</div>
           <div class="sgroup">
-            <button class="snav" data-go="appearance"><span class="sic" style="--c:#bf5af2"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="#fff" stroke-width="1.5"/><path d="M8 2.4a5.6 5.6 0 0 1 0 11.2Z" fill="#fff"/></svg></span><span class="st"><b>Appearance</b><small>Theme, chart, 52-week range and more</small></span><span class="sval" id="svLook"></span><span class="chev">›</span></button>
+            <button class="snav" data-go="appearance"><span class="sic" style="--c:#bf5af2"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="#fff" stroke-width="1.5"/><path d="M8 2.4a5.6 5.6 0 0 1 0 11.2Z" fill="#fff"/></svg></span><span class="st"><b>Appearance</b><small>Theme, colors, layout and what’s shown</small></span><span class="sval" id="svLook"></span><span class="chev">›</span></button>
           </div>
           <div class="sgroup-h">Connections</div>
           <div class="sgroup">
@@ -1444,54 +1529,118 @@ html.ios-app .hdr { padding-right: max(18px, env(safe-area-inset-right, 0px)); }
         </div>
 
         <div class="spage" data-page="appearance" hidden>
-          <section class="name-setting">
-            <div class="name-row"><label for="setPortfolioName">Portfolio name</label>
-              <button id="resetPortfolioName" type="button">Use default</button>
+          <div class="lk-sticky"><div class="lk-cap">Live preview</div><div class="lprev" id="pvLive"></div></div>
+          <div class="lk-tabs" id="lkTabs" role="tablist">
+            <button type="button" data-g="style" class="on">Style</button><button type="button" data-g="top">Top</button><button type="button" data-g="tabs">Tabs</button><button type="button" data-g="stocks">Stocks</button><button type="button" data-g="charts">Charts</button>
+          </div>
+
+          <div class="lk-group" data-g="style">
+            <div class="sgroup-h">Theme</div>
+            <div class="theme-tiles seg" id="setTheme">
+              <button data-theme="default"><span class="tt-mini tt-default"><b>$34,598</b><i></i><i></i><i></i></span>Midnight</button>
+              <button data-theme="oled"><span class="tt-mini tt-oled"><b>$34,598</b><i></i><i></i><i></i></span>OLED Black</button>
             </div>
-            <input id="setPortfolioName" type="text" dir="auto" placeholder="Midnight Market" autocomplete="off" maxlength="40" spellcheck="false" aria-describedby="nameHint" />
-            <div class="name-row"><small id="nameHint">Only on this device. Select Done to save.</small><small id="nameCount"></small></div>
-            <div class="name-example">
-              <svg viewBox="0 0 26 26" width="22" height="22" aria-hidden="true">
-                <path fill="#a3acff" d="M14 1.9A11.2 11.2 0 1 0 24 17a10 10 0 0 1-10-15.1Z"/>
-                <path fill="#7cecd3" d="m19.3 1.5 1.4 4.2L25 7.1l-4.3 1.4-1.4 4.3-1.4-4.3-4.3-1.4 4.3-1.4Z"/>
-              </svg>
-              <b id="namePreview" dir="auto"></b><span>Preview</span>
+            <div class="sgroup-h">Accent color</div>
+            <div class="lk-swatches" data-lookseg="accent">
+              <button type="button" data-v="violet" style="--sw:#ac9aff" title="Violet"><i></i>Violet</button>
+              <button type="button" data-v="blue" style="--sw:#6fb4ff" title="Blue"><i></i>Blue</button>
+              <button type="button" data-v="mint" style="--sw:#4fe3bd" title="Mint"><i></i>Mint</button>
+              <button type="button" data-v="gold" style="--sw:#ffc857" title="Gold"><i></i>Gold</button>
+              <button type="button" data-v="rose" style="--sw:#ff8fb8" title="Rose"><i></i>Rose</button>
             </div>
-          </section>
-          <div class="sgroup-h">Theme</div>
-          <div class="theme-tiles seg" id="setTheme">
-            <button data-theme="default"><span class="tt-mini tt-default"><b>$34,598</b><i></i><i></i><i></i></span>Default</button>
-            <button data-theme="oled"><span class="tt-mini tt-oled"><b>$34,598</b><i></i><i></i><i></i></span>OLED Black</button>
+            <div class="sgroup-h">Layout</div>
+            <div class="lk-box">
+            <div class="lk-row"><span>Up and down colors</span><div class="lk-seg" data-lookseg="gain"><button type="button" data-v="classic"><i class="lk-dot" style="--a:#33edb1;--b:#ff7468"></i>Green / Red</button><button type="button" data-v="cb"><i class="lk-dot" style="--a:#5aa9ff;--b:#ffa24c"></i>Blue / Orange</button></div></div>
+            <div class="lk-row"><span>Text size</span><div class="lk-seg" data-lookseg="text"><button type="button" data-v="s"><small>A</small></button><button type="button" data-v="m">A</button><button type="button" data-v="l"><big>A</big></button></div></div>
+            <div class="lk-row"><span>Row spacing</span><div class="lk-seg" data-lookseg="density"><button type="button" data-v="comfy">Roomy</button><button type="button" data-v="dense">Compact</button></div></div>
+            </div>
+            <div class="tcard" data-for="lk_art">
+              <div class="tcard-h"><div><b>Night sky header</b><small>The moon, stars and mountains behind your balance</small></div><label class="switch"><input type="checkbox" id="lk_art" data-look="art"><i></i></label></div>
+            </div>
+            <div class="sgroup-h">Name</div>
+            <section class="name-setting">
+              <div class="name-row"><label for="setPortfolioName">Portfolio name</label>
+                <button id="resetPortfolioName" type="button">Use default</button>
+              </div>
+              <input id="setPortfolioName" type="text" dir="auto" placeholder="Midnight Market" autocomplete="off" maxlength="40" spellcheck="false" aria-describedby="nameHint" />
+              <div class="name-row"><small id="nameHint">Only on this device. Select Done to save.</small><small id="nameCount"></small></div>
+              <div class="name-example">
+                <svg viewBox="0 0 26 26" width="22" height="22" aria-hidden="true">
+                  <path fill="#a3acff" d="M14 1.9A11.2 11.2 0 1 0 24 17a10 10 0 0 1-10-15.1Z"/>
+                  <path fill="#7cecd3" d="m19.3 1.5 1.4 4.2L25 7.1l-4.3 1.4-1.4 4.3-1.4-4.3-4.3-1.4 4.3-1.4Z"/>
+                </svg>
+                <b id="namePreview" dir="auto"></b><span>Preview</span>
+              </div>
+            </section>
           </div>
-          <div class="sgroup-h">Live preview</div>
-          <div class="lprev" id="pvLive"></div>
-          <div class="sgroup-h">Main screen</div>
-          <div class="tcard" data-for="setPChart">
-            <div class="tcard-h"><div><b>Portfolio chart</b><small>Chart the Individual account, Roth IRA or both over 1H to 5Y</small></div><label class="switch"><input type="checkbox" id="setPChart"><i></i></label></div>
-            <div class="tprev" id="pvPChart"></div>
+
+          <div class="lk-group" data-g="top" hidden>
+            <div class="tcard" data-for="lk_dayLine">
+              <div class="tcard-h"><div><b>Day open / Day close</b><small>Your 9:30 AM opening value during the day, then the 4 PM close</small></div><label class="switch"><input type="checkbox" id="lk_dayLine" data-look="dayLine"><i></i></label></div>
+            </div>
+            <div class="tcard" data-for="lk_statDay">
+              <div class="tcard-h"><div><b>Today card</b><small>Today’s gain or loss in dollars and percent</small></div><label class="switch"><input type="checkbox" id="lk_statDay" data-look="statDay"><i></i></label></div>
+            </div>
+            <div class="tcard" data-for="lk_statLife">
+              <div class="tcard-h"><div><b>Open P&amp;L card</b><small>Gain or loss on what you hold, from your average cost</small></div><label class="switch"><input type="checkbox" id="lk_statLife" data-look="statLife"><i></i></label></div>
+            </div>
+            <div class="tcard" data-for="lk_statExt">
+              <div class="tcard-h"><div><b>After-hours card</b><small>Pre-market, after-hours and overnight change</small></div><label class="switch"><input type="checkbox" id="lk_statExt" data-look="statExt"><i></i></label></div>
+            </div>
+            <div class="tcard" data-for="lk_flash">
+              <div class="tcard-h"><div><b>Flash on price change</b><small>The balance glows green or red as it ticks</small></div><label class="switch"><input type="checkbox" id="lk_flash" data-look="flash"><i></i></label></div>
+            </div>
           </div>
-          <div class="tcard" data-for="setBench">
-            <div class="tcard-h"><div><b>Show benchmark</b><small>Tap the ticker above the chart to choose a stock or ETF. SPY is the default.</small></div><label class="switch"><input type="checkbox" id="setBench"><i></i></label></div>
+
+          <div class="lk-group" data-g="tabs" hidden>
+            <p class="lk-note">Holdings is always on. Hidden tabs come back here anytime.</p>
+            <div class="tcard" data-for="lk_tabInsights">
+              <div class="tcard-h"><div><b>Insights</b><small>Risk, weighted P/E, income and more</small></div><label class="switch"><input type="checkbox" id="lk_tabInsights" data-look="tabInsights"><i></i></label></div>
+            </div>
+            <div class="tcard" data-for="lk_tabAlloc">
+              <div class="tcard-h"><div><b>Allocation</b><small>Pie chart by stock or sector</small></div><label class="switch"><input type="checkbox" id="lk_tabAlloc" data-look="tabAlloc"><i></i></label></div>
+            </div>
+            <div class="tcard" data-for="lk_tabHist">
+              <div class="tcard-h"><div><b>History</b><small>Your portfolio value by day</small></div><label class="switch"><input type="checkbox" id="lk_tabHist" data-look="tabHist"><i></i></label></div>
+            </div>
+            <div class="tcard" data-for="lk_tabNight">
+              <div class="tcard-h"><div><b>Overnight</b><small>What each stock adds or takes overnight</small></div><label class="switch"><input type="checkbox" id="lk_tabNight" data-look="tabNight"><i></i></label></div>
+            </div>
           </div>
-          <div class="tcard" data-for="setMarkers">
-            <div class="tcard-h"><div><b>Activity markers</b><small>Show Fidelity trades and payouts on charts. Tap a marker to see the details.</small></div><label class="switch"><input type="checkbox" id="setMarkers"><i></i></label></div>
+
+          <div class="lk-group" data-g="stocks" hidden>
+            <div class="tcard" data-for="lk_logos">
+              <div class="tcard-h"><div><b>Stock logos</b><small>The colored badge next to each ticker</small></div><label class="switch"><input type="checkbox" id="lk_logos" data-look="logos"><i></i></label></div>
+            </div>
+            <div class="tcard" data-for="lk_names">
+              <div class="tcard-h"><div><b>Company names</b><small>The full name under each ticker</small></div><label class="switch"><input type="checkbox" id="lk_names" data-look="names"><i></i></label></div>
+            </div>
+            <div class="tcard" data-for="setSpark">
+              <div class="tcard-h"><div><b>Mini charts</b><small>Today’s little chart next to each stock</small></div><label class="switch"><input type="checkbox" id="setSpark"><i></i></label></div><div class="tprev" id="pvSpark"></div>
+            </div>
+            <div class="tcard" data-for="set52">
+              <div class="tcard-h"><div><b>52-week range</b><small>Where each price sits between its yearly low and high</small></div><label class="switch"><input type="checkbox" id="set52"><i></i></label></div><div class="tprev" id="pv52"></div>
+            </div>
+            <div class="tcard" data-for="setValues">
+              <div class="tcard-h"><div><b>How much you hold</b><small>Your value, shares and % of the account under each stock</small></div><label class="switch"><input type="checkbox" id="setValues"><i></i></label></div><div class="tprev" id="pvValues"></div>
+            </div>
+            <div class="tcard" data-for="setExt">
+              <div class="tcard-h"><div><b>After-hours line</b><small>After-hours, pre-market and overnight prices under each stock</small></div><label class="switch"><input type="checkbox" id="setExt"><i></i></label></div><div class="tprev" id="pvExt"></div>
+            </div>
           </div>
-          <div class="tcard" data-for="setSpark">
-            <div class="tcard-h"><div><b>Mini charts</b><small>Today’s little chart next to each stock</small></div><label class="switch"><input type="checkbox" id="setSpark"><i></i></label></div>
-            <div class="tprev" id="pvSpark"></div>
+
+          <div class="lk-group" data-g="charts" hidden>
+            <div class="tcard" data-for="setPChart">
+              <div class="tcard-h"><div><b>Portfolio chart</b><small>Chart the Individual account, Roth IRA or both over 1H to 5Y</small></div><label class="switch"><input type="checkbox" id="setPChart"><i></i></label></div><div class="tprev" id="pvPChart"></div>
+            </div>
+            <div class="tcard" data-for="setBench">
+              <div class="tcard-h"><div><b>Show benchmark</b><small>Tap the ticker above the chart to choose a stock or ETF. SPY is the default.</small></div><label class="switch"><input type="checkbox" id="setBench"><i></i></label></div>
+            </div>
+            <div class="tcard" data-for="setMarkers">
+              <div class="tcard-h"><div><b>Activity markers</b><small>Show Fidelity trades and payouts on charts. Tap a marker to see the details.</small></div><label class="switch"><input type="checkbox" id="setMarkers"><i></i></label></div>
+            </div>
           </div>
-          <div class="tcard" data-for="set52">
-            <div class="tcard-h"><div><b>52-week range</b><small>Where each price sits between its yearly low and high</small></div><label class="switch"><input type="checkbox" id="set52"><i></i></label></div>
-            <div class="tprev" id="pv52"></div>
-          </div>
-          <div class="tcard" data-for="setValues">
-            <div class="tcard-h"><div><b>How much you hold</b><small>Your value, shares and % of the account under each stock</small></div><label class="switch"><input type="checkbox" id="setValues"><i></i></label></div>
-            <div class="tprev" id="pvValues"></div>
-          </div>
-          <div class="tcard" data-for="setExt">
-            <div class="tcard-h"><div><b>After-hours line</b><small>After-hours, pre-market and overnight prices under each stock</small></div><label class="switch"><input type="checkbox" id="setExt"><i></i></label></div>
-            <div class="tprev" id="pvExt"></div>
-          </div>
+          <button type="button" id="lkReset" class="lk-reset">Reset appearance to default</button>
         </div>
 
         <div class="spage" data-page="discord" hidden>
@@ -1685,7 +1834,13 @@ async function fetchQuote(symbol) {
       const m = res.meta || {};
       const ts = res.timestamp || [];
       const cl = res.indicators?.quote?.[0]?.close || [];
+      const op = res.indicators?.quote?.[0]?.open || [];
       const reg = period(m, 'regular');
+      // the price at the 9:30 AM open of the session in this chart (none yet before the bell)
+      let dayOpen = null, dayOpenTime = null;
+      if (reg) for (let i = 0; i < ts.length; i++) {
+        if (ts[i] >= reg.start && ts[i] < reg.end && Number.isFinite(op[i] ?? cl[i]) && (op[i] ?? cl[i]) > 0) { dayOpen = op[i] ?? cl[i]; dayOpenTime = ts[i] * 1000; break; }
+      }
 
       // regular-session points for the sparkline; last point overall for extended hours
       const spark = [], points = [];
@@ -1717,7 +1872,7 @@ async function fetchQuote(symbol) {
         symbol: symbol.toUpperCase(),
         name: m.shortName || m.longName || symbol.toUpperCase(),
         price, prevClose, hasPrevClose:(m.chartPreviousClose ?? m.previousClose)>0, instrumentType:m.instrumentType,
-        extPrice, extSession, extTime,
+        extPrice, extSession, extTime, dayOpen, dayOpenTime,
         currency: m.currency || 'USD',
         spark: spark.length >= 2 ? spark : cl.filter(v => v != null),
         session,
@@ -2320,7 +2475,7 @@ ipcMain.handle('store:set', (_e, patch) => {
     discordLink: (code) => invoke('discord:link', code),
     discordUnlink: () => invoke('discord:unlink'),
     notify: (title, body) => { nativeCall('notify', { title, body }); },
-    version: async () => 'v' + (await nativeCall('version')) + ' (screens 61)',
+    version: async () => 'v' + (await nativeCall('version')) + ' (screens 62)',
     checkUpdates: () => { nativeCall('checkUpdates'); },
     kvGet: (k) => nativeCall('kvGet', { key: String(k) }).then(v => v == null ? null : JSON.parse(v)).catch(() => null),
     kvSet: (k, v) => nativeCall('kvSet', { key: String(k), value: JSON.stringify(v) }),
@@ -3207,7 +3362,7 @@ function drawChart(el, args) {
 }
 
 // ---------- Robinhood-style line chart (used by the portfolio chart) ----------
-const RH_UP = '#33edb1', RH_DOWN = '#ff7468';
+let RH_UP = '#33edb1', RH_DOWN = '#ff7468';
 // ms for today's hh:mm in New York time
 function etToday(h, m) {
   return MM.marketTime(etDate(), h, m);
@@ -4024,6 +4179,7 @@ function setStat(id, amt, pct, hint) {
 }
 
 function flash(el, key, val) {
+  if (!look().flash) return;
   const old = lastPrices[key];
   if (old != null && val != null && val !== old) {
     el.classList.add(val > old ? 'flash-up' : 'flash-down');
@@ -4033,7 +4189,8 @@ function flash(el, key, val) {
 }
 
 // ---------- render ----------
-function currentView() { return isWatchTab() ? 'list' : (store.view || 'list'); }
+const VIEW_TAB = { insights: 'tabInsights', alloc: 'tabAlloc', hist: 'tabHist', night: 'tabNight' };
+function currentView() { const v = isWatchTab() ? 'list' : (store.view || 'list'); return VIEW_TAB[v] && !look()[VIEW_TAB[v]] ? 'list' : v; }
 
 function render() {
   recordSample();
@@ -4061,10 +4218,26 @@ function render() {
   const marked=t.any ? t.value+(t.extGain ?? 0) : null;
   const lastClose=MM.closingValue(everything,quotes,errors);
   $('closingLine').hidden=!everything.length;
-  $('closeLabel').textContent=everything.some(h=>quotes[h.symbol]?.session==='open')?'Previous close':'Last close';
-  $('closingValue').textContent=fmtMoney(lastClose);
-  $('closingLine').title=lastClose==null?'Waiting for complete regular closing prices.':
-    'Both accounts at the last regular closing prices, using the shares in this widget. Excludes untracked cash.';
+  // what both accounts were worth at the 9:30 open and at the 4 PM close of the latest session
+  const regular=everything.some(h=>quotes[h.symbol]?.session==='open');
+  let openValue=0, openDay=null;
+  for (const h of everything) {
+    const q=quotes[h.symbol], sh=+h.shares||0;
+    if (!(sh>0)) continue;
+    const fund=q?.instrumentType==='MUTUALFUND';
+    const px=fund ? q?.prevClose : q?.dayOpen;
+    if (!q || errors[h.symbol] || !(px>0) || (q.currency && q.currency!=='USD')) { openValue=null; break; }
+    if (!fund && q.dayOpenTime) { const d=MM.etDay(q.dayOpenTime); if (openDay && d!==openDay) { openValue=null; break; } openDay=d; }
+    openValue+=px*sh;
+  }
+  if (!openDay) openValue=null;
+  // one figure that follows the day: the 9:30 AM open while the market is open, then the 4 PM close
+  const showOpen=regular && openValue!=null && openDay===MM.etDay(Date.now());
+  $('closeLabel').textContent=showOpen?'Day open':regular?'Prev close':'Day close';
+  $('closingValue').textContent=fmtMoney(showOpen?openValue:lastClose);
+  $('closingLine').title=showOpen?'Both accounts at today\'s 9:30 AM opening prices. Changes to the 4 PM close after the market closes. Funds count at the prior day\'s price.':
+    lastClose==null?'Waiting for complete regular closing prices.':
+    'Both accounts at the last 4 PM closing prices, using the shares in this widget. Excludes untracked cash. Changes to the 9:30 AM open when the market opens.';
   const holdingStale=everything.some(h=>errors[h.symbol]);
   const night=clockSession()==='overnight';
   const indicative=everything.some(h=>quotes[h.symbol]?.extSession==='overnight');
@@ -4109,7 +4282,7 @@ function render() {
     $('holdCount').innerHTML = `<b>Watchlist</b> · ${watchlist().length} stock${watchlist().length===1?'':'s'}`;
   } else {
     $('holdCount').innerHTML = `<b>${ACCT_LABEL[acct]}</b> · ${list.length}` +
-      (ta.any ? ` &nbsp; ${fmtMoney(ta.value)} <span class="${cls(ta.dayGain)}">${fmtSigned(ta.dayGain)}</span>` : '');
+      (ta.any ? ` &nbsp; <span class="money">${fmtMoney(ta.value)}</span> <span class="money ${cls(ta.dayGain)}">${fmtSigned(ta.dayGain)}</span>` : '');
   }
   const emptyNow = isWatchTab() ? !watchlist().length :
     view==='insights' ? !(everything.length || store.dividends?.length) :
@@ -4486,6 +4659,18 @@ function currentSession() {
   return c;
 }
 
+// ---------- appearance choices (Settings → Appearance) ----------
+const LOOK_DEFAULTS = { accent: 'violet', gain: 'classic', art: true, text: 'm', density: 'comfy',
+  dayLine: true, statDay: true, statLife: true, statExt: true, flash: true,
+  tabInsights: true, tabAlloc: true, tabHist: true, tabNight: true, logos: true, names: true };
+const look = () => ({ ...LOOK_DEFAULTS, ...((store && store.look) || {}) });
+const GAIN_COLORS = { classic: ['#33edb1', '#ff7468'], cb: ['#5aa9ff', '#ffa24c'] };
+function lookClasses(L) {
+  return ['acc-' + L.accent, 'gain-' + L.gain, L.art ? '' : 'no-art', 'txt-' + L.text, L.density === 'dense' ? 'dense' : '',
+    L.dayLine ? '' : 'no-dayline', L.statDay ? '' : 'no-stat-day', L.statLife ? '' : 'no-stat-life',
+    L.statExt ? '' : 'no-stat-ext', L.flash ? '' : 'no-flash', L.logos ? '' : 'no-logos', L.names ? '' : 'no-names',
+    ...Object.entries(VIEW_TAB).filter(([, k]) => !L[k]).map(([v]) => 'no-tab-' + v)].filter(Boolean);
+}
 function applyLayout() {
   const w = $('widget');
   const W = window.innerWidth, H = window.innerHeight;
@@ -4495,7 +4680,8 @@ function applyLayout() {
     store.theme === 'oled' ? 'theme-oled' : '',
     store.locked ? 'locked locked-size' : '',
     W < 330 ? 'narrow' : '',
-    compact ? 'compact' : '', compact && H < 270 ? 'short' : '', tiny ? 'tiny' : ''].filter(Boolean).join(' ');
+    compact ? 'compact' : '', compact && H < 270 ? 'short' : '', tiny ? 'tiny' : '', ...lookClasses(look())].filter(Boolean).join(' ');
+  [RH_UP, RH_DOWN] = GAIN_COLORS[look().gain] || GAIN_COLORS.classic;
 }
 window.addEventListener('resize', () => {
   if (!store) return;
@@ -4979,6 +5165,8 @@ async function openEditor(tab, page) {
   $('setMarkers').checked = store.showMarkers !== false;
   $('setSpark').checked = showSpark();
   $('setExt').checked = showExt();
+  setLookControls(look()); showLookGroup('style');
+  if (setPage === 'appearance') renderLookPreviews();
   if (api.version) api.version().then(v => { const t = /^v/.test(String(v)) ? v : 'v' + v; $('appVer').textContent = t; $('suVer').textContent = 'You have ' + t + ' · updates install by themselves'; }).catch(() => {});
   updateSetSummary();
   $('alpId').value = store.alpacaKeyId || '';
@@ -5032,7 +5220,8 @@ function settingsPatch() {
     showBench: $('setBench').checked,
     showMarkers: $('setMarkers').checked,
     showSpark: $('setSpark').checked,
-    showExt: $('setExt').checked
+    showExt: $('setExt').checked,
+    look: readLook()
   };
 }
 async function closeEditor() {
@@ -5121,8 +5310,34 @@ const PV_Q = (() => {
 })();
 function lookDraft() {
   return { showPChart: $('setPChart').checked, showSpark: $('setSpark').checked, show52: $('set52').checked,
-    showValues: $('setValues').checked, showExt: $('setExt').checked };
+    showValues: $('setValues').checked, showExt: $('setExt').checked, look: readLook() };
 }
+function readLook() {
+  const L = {};
+  document.querySelectorAll('#back [data-look]').forEach(i => { L[i.dataset.look] = i.checked; });
+  document.querySelectorAll('#back [data-lookseg]').forEach(g => { const on = g.querySelector('button.on'); if (on) L[g.dataset.lookseg] = on.dataset.v; });
+  return { ...LOOK_DEFAULTS, ...L };
+}
+function setLookControls(L) {
+  document.querySelectorAll('#back [data-look]').forEach(i => { i.checked = !!L[i.dataset.look]; });
+  document.querySelectorAll('#back [data-lookseg]').forEach(g => g.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === L[g.dataset.lookseg])));
+}
+function showLookGroup(g) {
+  document.querySelectorAll('#lkTabs button').forEach(b => b.classList.toggle('on', b.dataset.g === g));
+  document.querySelectorAll('#back .lk-group').forEach(x => { x.hidden = x.dataset.g !== g; });
+}
+document.querySelectorAll('#lkTabs button').forEach(b => b.onclick = () => showLookGroup(b.dataset.g));
+document.querySelectorAll('#back [data-lookseg] button').forEach(b => b.onclick = () => {
+  b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  renderLookPreviews();
+});
+document.querySelectorAll('#back [data-look]').forEach(i => i.addEventListener('change', renderLookPreviews));
+if ($('lkReset')) $('lkReset').onclick = () => {
+  setLookControls(LOOK_DEFAULTS);
+  ['setPChart', 'setBench', 'setMarkers', 'setSpark', 'set52', 'setValues', 'setExt'].forEach(id => { $(id).checked = true; });
+  markTheme('default'); $('widget').classList.remove('theme-oled');
+  renderLookPreviews(); toast('Appearance reset. Select Done to keep it.');
+};
 function withPreview(patch, fn) {
   const oldStore = store, had = Object.prototype.hasOwnProperty.call(quotes, PV_Q.symbol), oldQ = quotes[PV_Q.symbol];
   store = { ...store, ...patch }; quotes[PV_Q.symbol] = PV_Q;
@@ -5140,9 +5355,20 @@ function pvChartSeries() {
 function renderLookPreviews() {
   const d = lookDraft();
   // live preview: the main screen pieces with every switch as it is right now
+  const L = d.look, theme = document.querySelector('#setTheme button.on')?.dataset.theme || store.theme;
+  const [up] = GAIN_COLORS[L.gain] || GAIN_COLORS.classic;
   const chart = d.showPChart ? '<div class="pv-chart"></div>' : '';
-  $('pvLive').innerHTML = `<div class="pv-bar"><b>Individual</b> · 5 holdings</div>${chart}<div class="pv-rows">${pvRow(d)}</div>`;
-  if (d.showPChart) { const { pts, base } = pvChartSeries(); rhChart($('pvLive').querySelector('.pv-chart'), { noZoom: true, pts, base, color: RH_UP, height: 56, even: true, fmtT: t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) }); }
+  const tab = (v, t) => `<span class="pvx-tab${v === 'list' ? ' on' : ''}${v !== 'list' && !L[VIEW_TAB[v]] ? ' gone' : ''}">${t}</span>`;
+  const stat = (cls, k, amt, pct) => `<div class="pvx-stat ${cls}"><span>${k}</span><b class="up money">${amt}</b><i class="up">${pct}</i></div>`;
+  $('pvLive').innerHTML = `<div class="pvx ${theme === 'oled' ? 'theme-oled' : ''} ${lookClasses(L).join(' ')}">
+    <div class="pvx-hdr"><div class="pvx-top"><span class="pvx-moon">☾</span><b>${esc(portfolioTitle(cleanPortfolioName($('setPortfolioName').value)))}</b><span class="pvx-pill">● Open</span></div>
+      <div class="pvx-bal money">$34,598.20</div>
+      <div class="pvx-day">Day open <b class="money">$34,210.44</b></div>
+      <div class="pvx-stats">${stat('s-day', 'Today', '+$387.76', '▲ 1.13%')}${stat('s-life', 'Open P&amp;L', '+$4,120.55', '▲ 13.5%')}${stat('s-ext', 'After hours', '+$41.90', '▲ 0.12%')}</div>
+    </div>
+    <div class="pvx-tabs">${tab('list', 'Holdings')}${tab('insights', 'Insights')}${tab('alloc', 'Allocation')}${tab('hist', 'History')}${tab('night', 'Overnight')}</div>
+    ${chart}<div class="pv-rows">${pvRow(d)}</div></div>`;
+  if (d.showPChart) { const { pts, base } = pvChartSeries(); rhChart($('pvLive').querySelector('.pv-chart'), { noZoom: true, pts, base, color: up, height: 56, even: true, fmtT: t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) }); }
   // each card shows just its own piece, always in the "on" look; cards that are off are dimmed
   const { pts, base } = pvChartSeries();
   rhChart($('pvPChart'), { noZoom: true, pts, base, color: RH_UP, height: 50, even: true, fmtT: t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) });
@@ -5150,7 +5376,7 @@ function renderLookPreviews() {
   $('pv52').innerHTML = `<div class="pv-piece pv-left">${withPreview({ show52: true }, () => range52Line(PV_Q))}</div>`;
   $('pvValues').innerHTML = `<div class="pv-piece pv-left"><div class="sym">NVDA</div><div class="sub">NVIDIA Corp.</div><div class="pos-val"><b>$2,140.80</b> · 12 sh · 31.0%</div></div>`;
   $('pvExt').innerHTML = `<div class="pv-piece pv-ext">${withPreview({ showExt: true }, () => extLine(PV_Q, PV_Q.symbol))}</div>`;
-  document.querySelectorAll('#back .tcard').forEach(c => c.classList.toggle('off', !$(c.dataset.for).checked));
+  document.querySelectorAll('#back .tcard').forEach(c => c.classList.toggle('off', !$(c.dataset.for)?.checked));
 }
 ['setPChart', 'setSpark', 'set52', 'setValues', 'setExt'].forEach(id => $(id).addEventListener('change', renderLookPreviews));
 $('setRefresh').addEventListener('change', updateSetSummary);

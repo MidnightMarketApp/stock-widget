@@ -22,7 +22,15 @@ jobs:
           grep -q "BUILD SUCCEEDED" /tmp/build.log
       - name: Show errors
         if: failure()
-        run: grep -E "error:" -A3 /tmp/build.log | head -80 || true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep -E "error:" -A3 /tmp/build.log | head -80 > /tmp/errors.txt || true
+          cat /tmp/errors.txt
+          # readable without signing in: a draft-free prerelease named ios-build-errors
+          gh release delete ios-build-errors --yes --cleanup-tag 2>/dev/null || true
+          printf 'Build failed for %s\n\n```\n%s\n```\n' "$GITHUB_SHA" "$(head -c 60000 /tmp/errors.txt)" > /tmp/notes.md
+          gh release create ios-build-errors --prerelease --title "iPhone build errors" --notes-file /tmp/notes.md --target "$GITHUB_SHA" || true
       - name: Publish the Xcode project download
         env:
           GH_TOKEN: ${{ github.token }}

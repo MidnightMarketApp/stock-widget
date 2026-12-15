@@ -1,2 +1,3 @@
-- Open the Overnight tab to see a bar for each stock showing how many dollars it added to or took from your portfolio overnight, biggest first. Stocks without an overnight quote are listed below.
-- Overnight prices keep working when your list includes a symbol Alpaca can't price, like an index, crypto or BRK-B. If overnight prices stop, the warning now tells you why.
+- Open Settings → Appearance to pick an accent color, up/down colors, text size and row spacing, and to turn the top cards, tabs, logos, company names and other details on or off. A live preview shows each change.
+- Under your balance, Day open shows what both accounts were worth at the 9:30 AM open, then it switches to Day close after 4 PM.
+- iPhone: new home screen widgets with today's chart, a refresh button and options, plus a Stock widget for any ticker (reinstall the app once from Xcode).

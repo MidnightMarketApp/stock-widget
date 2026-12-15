@@ -55,7 +55,7 @@
         </div>
         <div class="balance"><div id="total" class="total">—</div>
         <span id="totalScope">Both accounts</span></div>
-        <div id="closingLine" hidden><span id="closeLabel">Last close</span><b id="closingValue">—</b><span id="quoteNote"></span></div>
+        <div id="closingLine" hidden><span id="closeLabel">Day close</span><b id="closingValue">—</b><span id="quoteNote"></span></div>
         <div class="stats">
           <div class="stat" id="statDay">
             <span class="lbl">Today</span>
@@ -265,7 +265,7 @@
           </div>
           <div class="sgroup-h">Look</div>
           <div class="sgroup">
-            <button class="snav" data-go="appearance"><span class="sic" style="--c:#bf5af2"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="#fff" stroke-width="1.5"/><path d="M8 2.4a5.6 5.6 0 0 1 0 11.2Z" fill="#fff"/></svg></span><span class="st"><b>Appearance</b><small>Theme, chart, 52-week range and more</small></span><span class="sval" id="svLook"></span><span class="chev">›</span></button>
+            <button class="snav" data-go="appearance"><span class="sic" style="--c:#bf5af2"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="#fff" stroke-width="1.5"/><path d="M8 2.4a5.6 5.6 0 0 1 0 11.2Z" fill="#fff"/></svg></span><span class="st"><b>Appearance</b><small>Theme, colors, layout and what’s shown</small></span><span class="sval" id="svLook"></span><span class="chev">›</span></button>
           </div>
           <div class="sgroup-h">Connections</div>
           <div class="sgroup">
@@ -309,54 +309,118 @@
         </div>
 
         <div class="spage" data-page="appearance" hidden>
-          <section class="name-setting">
-            <div class="name-row"><label for="setPortfolioName">Portfolio name</label>
-              <button id="resetPortfolioName" type="button">Use default</button>
+          <div class="lk-sticky"><div class="lk-cap">Live preview</div><div class="lprev" id="pvLive"></div></div>
+          <div class="lk-tabs" id="lkTabs" role="tablist">
+            <button type="button" data-g="style" class="on">Style</button><button type="button" data-g="top">Top</button><button type="button" data-g="tabs">Tabs</button><button type="button" data-g="stocks">Stocks</button><button type="button" data-g="charts">Charts</button>
+          </div>
+
+          <div class="lk-group" data-g="style">
+            <div class="sgroup-h">Theme</div>
+            <div class="theme-tiles seg" id="setTheme">
+              <button data-theme="default"><span class="tt-mini tt-default"><b>$34,598</b><i></i><i></i><i></i></span>Midnight</button>
+              <button data-theme="oled"><span class="tt-mini tt-oled"><b>$34,598</b><i></i><i></i><i></i></span>OLED Black</button>
             </div>
-            <input id="setPortfolioName" type="text" dir="auto" placeholder="Midnight Market" autocomplete="off" maxlength="40" spellcheck="false" aria-describedby="nameHint" />
-            <div class="name-row"><small id="nameHint">Only on this device. Select Done to save.</small><small id="nameCount"></small></div>
-            <div class="name-example">
-              <svg viewBox="0 0 26 26" width="22" height="22" aria-hidden="true">
-                <path fill="#a3acff" d="M14 1.9A11.2 11.2 0 1 0 24 17a10 10 0 0 1-10-15.1Z"/>
-                <path fill="#7cecd3" d="m19.3 1.5 1.4 4.2L25 7.1l-4.3 1.4-1.4 4.3-1.4-4.3-4.3-1.4 4.3-1.4Z"/>
-              </svg>
-              <b id="namePreview" dir="auto"></b><span>Preview</span>
+            <div class="sgroup-h">Accent color</div>
+            <div class="lk-swatches" data-lookseg="accent">
+              <button type="button" data-v="violet" style="--sw:#ac9aff" title="Violet"><i></i>Violet</button>
+              <button type="button" data-v="blue" style="--sw:#6fb4ff" title="Blue"><i></i>Blue</button>
+              <button type="button" data-v="mint" style="--sw:#4fe3bd" title="Mint"><i></i>Mint</button>
+              <button type="button" data-v="gold" style="--sw:#ffc857" title="Gold"><i></i>Gold</button>
+              <button type="button" data-v="rose" style="--sw:#ff8fb8" title="Rose"><i></i>Rose</button>
             </div>
-          </section>
-          <div class="sgroup-h">Theme</div>
-          <div class="theme-tiles seg" id="setTheme">
-            <button data-theme="default"><span class="tt-mini tt-default"><b>$34,598</b><i></i><i></i><i></i></span>Default</button>
-            <button data-theme="oled"><span class="tt-mini tt-oled"><b>$34,598</b><i></i><i></i><i></i></span>OLED Black</button>
+            <div class="sgroup-h">Layout</div>
+            <div class="lk-box">
+            <div class="lk-row"><span>Up and down colors</span><div class="lk-seg" data-lookseg="gain"><button type="button" data-v="classic"><i class="lk-dot" style="--a:#33edb1;--b:#ff7468"></i>Green / Red</button><button type="button" data-v="cb"><i class="lk-dot" style="--a:#5aa9ff;--b:#ffa24c"></i>Blue / Orange</button></div></div>
+            <div class="lk-row"><span>Text size</span><div class="lk-seg" data-lookseg="text"><button type="button" data-v="s"><small>A</small></button><button type="button" data-v="m">A</button><button type="button" data-v="l"><big>A</big></button></div></div>
+            <div class="lk-row"><span>Row spacing</span><div class="lk-seg" data-lookseg="density"><button type="button" data-v="comfy">Roomy</button><button type="button" data-v="dense">Compact</button></div></div>
+            </div>
+            <div class="tcard" data-for="lk_art">
+              <div class="tcard-h"><div><b>Night sky header</b><small>The moon, stars and mountains behind your balance</small></div><label class="switch"><input type="checkbox" id="lk_art" data-look="art"><i></i></label></div>
+            </div>
+            <div class="sgroup-h">Name</div>
+            <section class="name-setting">
+              <div class="name-row"><label for="setPortfolioName">Portfolio name</label>
+                <button id="resetPortfolioName" type="button">Use default</button>
+              </div>
+              <input id="setPortfolioName" type="text" dir="auto" placeholder="Midnight Market" autocomplete="off" maxlength="40" spellcheck="false" aria-describedby="nameHint" />
+              <div class="name-row"><small id="nameHint">Only on this device. Select Done to save.</small><small id="nameCount"></small></div>
+              <div class="name-example">
+                <svg viewBox="0 0 26 26" width="22" height="22" aria-hidden="true">
+                  <path fill="#a3acff" d="M14 1.9A11.2 11.2 0 1 0 24 17a10 10 0 0 1-10-15.1Z"/>
+                  <path fill="#7cecd3" d="m19.3 1.5 1.4 4.2L25 7.1l-4.3 1.4-1.4 4.3-1.4-4.3-4.3-1.4 4.3-1.4Z"/>
+                </svg>
+                <b id="namePreview" dir="auto"></b><span>Preview</span>
+              </div>
+            </section>
           </div>
-          <div class="sgroup-h">Live preview</div>
-          <div class="lprev" id="pvLive"></div>
-          <div class="sgroup-h">Main screen</div>
-          <div class="tcard" data-for="setPChart">
-            <div class="tcard-h"><div><b>Portfolio chart</b><small>Chart the Individual account, Roth IRA or both over 1H to 5Y</small></div><label class="switch"><input type="checkbox" id="setPChart"><i></i></label></div>
-            <div class="tprev" id="pvPChart"></div>
+
+          <div class="lk-group" data-g="top" hidden>
+            <div class="tcard" data-for="lk_dayLine">
+              <div class="tcard-h"><div><b>Day open / Day close</b><small>Your 9:30 AM opening value during the day, then the 4 PM close</small></div><label class="switch"><input type="checkbox" id="lk_dayLine" data-look="dayLine"><i></i></label></div>
+            </div>
+            <div class="tcard" data-for="lk_statDay">
+              <div class="tcard-h"><div><b>Today card</b><small>Today’s gain or loss in dollars and percent</small></div><label class="switch"><input type="checkbox" id="lk_statDay" data-look="statDay"><i></i></label></div>
+            </div>
+            <div class="tcard" data-for="lk_statLife">
+              <div class="tcard-h"><div><b>Open P&amp;L card</b><small>Gain or loss on what you hold, from your average cost</small></div><label class="switch"><input type="checkbox" id="lk_statLife" data-look="statLife"><i></i></label></div>
+            </div>
+            <div class="tcard" data-for="lk_statExt">
+              <div class="tcard-h"><div><b>After-hours card</b><small>Pre-market, after-hours and overnight change</small></div><label class="switch"><input type="checkbox" id="lk_statExt" data-look="statExt"><i></i></label></div>
+            </div>
+            <div class="tcard" data-for="lk_flash">
+              <div class="tcard-h"><div><b>Flash on price change</b><small>The balance glows green or red as it ticks</small></div><label class="switch"><input type="checkbox" id="lk_flash" data-look="flash"><i></i></label></div>
+            </div>
           </div>
-          <div class="tcard" data-for="setBench">
-            <div class="tcard-h"><div><b>Show benchmark</b><small>Tap the ticker above the chart to choose a stock or ETF. SPY is the default.</small></div><label class="switch"><input type="checkbox" id="setBench"><i></i></label></div>
+
+          <div class="lk-group" data-g="tabs" hidden>
+            <p class="lk-note">Holdings is always on. Hidden tabs come back here anytime.</p>
+            <div class="tcard" data-for="lk_tabInsights">
+              <div class="tcard-h"><div><b>Insights</b><small>Risk, weighted P/E, income and more</small></div><label class="switch"><input type="checkbox" id="lk_tabInsights" data-look="tabInsights"><i></i></label></div>
+            </div>
+            <div class="tcard" data-for="lk_tabAlloc">
+              <div class="tcard-h"><div><b>Allocation</b><small>Pie chart by stock or sector</small></div><label class="switch"><input type="checkbox" id="lk_tabAlloc" data-look="tabAlloc"><i></i></label></div>
+            </div>
+            <div class="tcard" data-for="lk_tabHist">
+              <div class="tcard-h"><div><b>History</b><small>Your portfolio value by day</small></div><label class="switch"><input type="checkbox" id="lk_tabHist" data-look="tabHist"><i></i></label></div>
+            </div>
+            <div class="tcard" data-for="lk_tabNight">
+              <div class="tcard-h"><div><b>Overnight</b><small>What each stock adds or takes overnight</small></div><label class="switch"><input type="checkbox" id="lk_tabNight" data-look="tabNight"><i></i></label></div>
+            </div>
           </div>
-          <div class="tcard" data-for="setMarkers">
-            <div class="tcard-h"><div><b>Activity markers</b><small>Show Fidelity trades and payouts on charts. Tap a marker to see the details.</small></div><label class="switch"><input type="checkbox" id="setMarkers"><i></i></label></div>
+
+          <div class="lk-group" data-g="stocks" hidden>
+            <div class="tcard" data-for="lk_logos">
+              <div class="tcard-h"><div><b>Stock logos</b><small>The colored badge next to each ticker</small></div><label class="switch"><input type="checkbox" id="lk_logos" data-look="logos"><i></i></label></div>
+            </div>
+            <div class="tcard" data-for="lk_names">
+              <div class="tcard-h"><div><b>Company names</b><small>The full name under each ticker</small></div><label class="switch"><input type="checkbox" id="lk_names" data-look="names"><i></i></label></div>
+            </div>
+            <div class="tcard" data-for="setSpark">
+              <div class="tcard-h"><div><b>Mini charts</b><small>Today’s little chart next to each stock</small></div><label class="switch"><input type="checkbox" id="setSpark"><i></i></label></div><div class="tprev" id="pvSpark"></div>
+            </div>
+            <div class="tcard" data-for="set52">
+              <div class="tcard-h"><div><b>52-week range</b><small>Where each price sits between its yearly low and high</small></div><label class="switch"><input type="checkbox" id="set52"><i></i></label></div><div class="tprev" id="pv52"></div>
+            </div>
+            <div class="tcard" data-for="setValues">
+              <div class="tcard-h"><div><b>How much you hold</b><small>Your value, shares and % of the account under each stock</small></div><label class="switch"><input type="checkbox" id="setValues"><i></i></label></div><div class="tprev" id="pvValues"></div>
+            </div>
+            <div class="tcard" data-for="setExt">
+              <div class="tcard-h"><div><b>After-hours line</b><small>After-hours, pre-market and overnight prices under each stock</small></div><label class="switch"><input type="checkbox" id="setExt"><i></i></label></div><div class="tprev" id="pvExt"></div>
+            </div>
           </div>
-          <div class="tcard" data-for="setSpark">
-            <div class="tcard-h"><div><b>Mini charts</b><small>Today’s little chart next to each stock</small></div><label class="switch"><input type="checkbox" id="setSpark"><i></i></label></div>
-            <div class="tprev" id="pvSpark"></div>
+
+          <div class="lk-group" data-g="charts" hidden>
+            <div class="tcard" data-for="setPChart">
+              <div class="tcard-h"><div><b>Portfolio chart</b><small>Chart the Individual account, Roth IRA or both over 1H to 5Y</small></div><label class="switch"><input type="checkbox" id="setPChart"><i></i></label></div><div class="tprev" id="pvPChart"></div>
+            </div>
+            <div class="tcard" data-for="setBench">
+              <div class="tcard-h"><div><b>Show benchmark</b><small>Tap the ticker above the chart to choose a stock or ETF. SPY is the default.</small></div><label class="switch"><input type="checkbox" id="setBench"><i></i></label></div>
+            </div>
+            <div class="tcard" data-for="setMarkers">
+              <div class="tcard-h"><div><b>Activity markers</b><small>Show Fidelity trades and payouts on charts. Tap a marker to see the details.</small></div><label class="switch"><input type="checkbox" id="setMarkers"><i></i></label></div>
+            </div>
           </div>
-          <div class="tcard" data-for="set52">
-            <div class="tcard-h"><div><b>52-week range</b><small>Where each price sits between its yearly low and high</small></div><label class="switch"><input type="checkbox" id="set52"><i></i></label></div>
-            <div class="tprev" id="pv52"></div>
-          </div>
-          <div class="tcard" data-for="setValues">
-            <div class="tcard-h"><div><b>How much you hold</b><small>Your value, shares and % of the account under each stock</small></div><label class="switch"><input type="checkbox" id="setValues"><i></i></label></div>
-            <div class="tprev" id="pvValues"></div>
-          </div>
-          <div class="tcard" data-for="setExt">
-            <div class="tcard-h"><div><b>After-hours line</b><small>After-hours, pre-market and overnight prices under each stock</small></div><label class="switch"><input type="checkbox" id="setExt"><i></i></label></div>
-            <div class="tprev" id="pvExt"></div>
-          </div>
+          <button type="button" id="lkReset" class="lk-reset">Reset appearance to default</button>
         </div>
 
         <div class="spage" data-page="discord" hidden>

@@ -124,7 +124,13 @@ async function fetchQuote(symbol) {
       const m = res.meta || {};
       const ts = res.timestamp || [];
       const cl = res.indicators?.quote?.[0]?.close || [];
+      const op = res.indicators?.quote?.[0]?.open || [];
       const reg = period(m, 'regular');
+      // the price at the 9:30 AM open of the session in this chart (none yet before the bell)
+      let dayOpen = null, dayOpenTime = null;
+      if (reg) for (let i = 0; i < ts.length; i++) {
+        if (ts[i] >= reg.start && ts[i] < reg.end && Number.isFinite(op[i] ?? cl[i]) && (op[i] ?? cl[i]) > 0) { dayOpen = op[i] ?? cl[i]; dayOpenTime = ts[i] * 1000; break; }
+      }
 
       // regular-session points for the sparkline; last point overall for extended hours
       const spark = [], points = [];
@@ -156,7 +162,7 @@ async function fetchQuote(symbol) {
         symbol: symbol.toUpperCase(),
         name: m.shortName || m.longName || symbol.toUpperCase(),
         price, prevClose, hasPrevClose:(m.chartPreviousClose ?? m.previousClose)>0, instrumentType:m.instrumentType,
-        extPrice, extSession, extTime,
+        extPrice, extSession, extTime, dayOpen, dayOpenTime,
         currency: m.currency || 'USD',
         spark: spark.length >= 2 ? spark : cl.filter(v => v != null),
         session,
