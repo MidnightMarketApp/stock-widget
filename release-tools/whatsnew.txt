@@ -1,5 +1,4 @@
-- Resize the widget to see the new skyline, ticker icons and a wider holdings table with after-hours prices.
-- Open Insights to see what moved your portfolio, explore income and risk, or test a price change without changing your holdings.
-- Compare your portfolio with a stock or ETF. Select chart markers to review trades and payouts.
-- The chart now uses daily fund prices and can fall back to recorded totals on 1H and 1D when price history is missing.
-- Sort your holdings, spot stale quotes and import Fidelity activity files that contain only payouts.
+- See the combined balance follow available extended prices, with the last regular close underneath. Overnight estimates use connected Alpaca quotes.
+- Select Individual, Roth IRA or Combined above the chart. Each account has its own history and trade markers.
+- Open Insights → Risk to see weighted P/E for both accounts. Tap the figure to see which holdings are excluded.
+- Click your portfolio title to rename it on this device. You can also change it in Settings → Appearance.

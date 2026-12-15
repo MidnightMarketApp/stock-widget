@@ -24,6 +24,7 @@
     getStore: async () => store,
     setStore: async (patch) => { store = Object.assign({}, store, patch); call('save', { store }); return store; },
     fetchQuotes: (symbols) => call('quotes', { symbols }),
+    zacks: symbol => call('eps', {symbol}),
     importFidelity: () => call('import'),
     fetchChart: (symbol, range) => call('chart', { symbol, range }),
     setAlpaca: async (id, secret) => { store = await call('alpacaSet', { id, secret }); return store; },

@@ -49,12 +49,13 @@
             <path fill="url(#moonTint)" d="M14 1.9A11.2 11.2 0 1 0 24 17a10 10 0 0 1-10-15.1Z"/>
             <path fill="#7cecd3" d="m19.3 1.5 1.4 4.2L25 7.1l-4.3 1.4-1.4 4.3-1.4-4.3-4.3-1.4 4.3-1.4Z"/>
           </svg>
-          <span id="acctTitle" class="title">Midnight Market</span>
+          <button id="acctTitle" class="title no-drag" type="button"><span id="portfolioLabel" dir="auto">Midnight Market</span><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m3 10 8-8 3 3-8 8-4 1Zm6-6 3 3"/></svg></button>
           <button id="status" title="Refresh prices" class="status no-drag"><i class="dot"></i><span id="statusText">Loading…</span></button>
           <button id="menuBtn" class="icon-btn no-drag" title="Menu">&#8943;</button>
         </div>
         <div class="balance"><div id="total" class="total">—</div>
         <span id="totalScope">Both accounts</span></div>
+        <div id="closingLine" hidden><span id="closeLabel">Last close</span><b id="closingValue">—</b><span id="quoteNote"></span></div>
         <div class="stats">
           <div class="stat" id="statDay">
             <span class="lbl">Today</span>
@@ -83,8 +84,15 @@
       </nav>
       <div id="listWrap" class="list-wrap">
         <div id="pchart" class="pchart no-drag" hidden>
+          <div class="chart-head">
+          <div id="chartAccounts" role="group" aria-label="Chart account">
+            <button type="button" data-scope="individual">Individual</button>
+            <button type="button" data-scope="roth">Roth IRA</button>
+            <button type="button" data-scope="total">Combined</button>
+          </div>
           <div class="pc-h"><div class="pc-chg" id="pcChg">Portfolio</div><span id="pcNote" hidden></span>
             <button id="compareBtn" type="button" title="Choose a benchmark" aria-haspopup="dialog">Compare</button>
+          </div>
           </div>
           <div id="pcPlot" class="pc-plot"></div>
           <div class="pc-seg" id="pcSeg"><button data-r="1h">1H</button><button data-r="1d">1D</button><button data-r="1w">1W</button><button data-r="1m">1M</button><button data-r="3m">3M</button><button data-r="ytd">YTD</button><button data-r="1y">1Y</button><button data-r="5y">5Y</button></div>
@@ -301,6 +309,20 @@
         </div>
 
         <div class="spage" data-page="appearance" hidden>
+          <section class="name-setting">
+            <div class="name-row"><label for="setPortfolioName">Portfolio name</label>
+              <button id="resetPortfolioName" type="button">Use default</button>
+            </div>
+            <input id="setPortfolioName" type="text" dir="auto" placeholder="Midnight Market" autocomplete="off" maxlength="40" spellcheck="false" aria-describedby="nameHint" />
+            <div class="name-row"><small id="nameHint">Only on this device. Select Done to save.</small><small id="nameCount"></small></div>
+            <div class="name-example">
+              <svg viewBox="0 0 26 26" width="22" height="22" aria-hidden="true">
+                <path fill="#a3acff" d="M14 1.9A11.2 11.2 0 1 0 24 17a10 10 0 0 1-10-15.1Z"/>
+                <path fill="#7cecd3" d="m19.3 1.5 1.4 4.2L25 7.1l-4.3 1.4-1.4 4.3-1.4-4.3-4.3-1.4 4.3-1.4Z"/>
+              </svg>
+              <b id="namePreview" dir="auto"></b><span>Preview</span>
+            </div>
+          </section>
           <div class="sgroup-h">Theme</div>
           <div class="theme-tiles seg" id="setTheme">
             <button data-theme="default"><span class="tt-mini tt-default"><b>$34,598</b><i></i><i></i><i></i></span>Default</button>
@@ -310,7 +332,7 @@
           <div class="lprev" id="pvLive"></div>
           <div class="sgroup-h">Main screen</div>
           <div class="tcard" data-for="setPChart">
-            <div class="tcard-h"><div><b>Portfolio chart</b><small>Live 1H to 5Y chart of your total, under the view buttons</small></div><label class="switch"><input type="checkbox" id="setPChart"><i></i></label></div>
+            <div class="tcard-h"><div><b>Portfolio chart</b><small>Chart the Individual account, Roth IRA or both over 1H to 5Y</small></div><label class="switch"><input type="checkbox" id="setPChart"><i></i></label></div>
             <div class="tprev" id="pvPChart"></div>
           </div>
           <div class="tcard" data-for="setBench">

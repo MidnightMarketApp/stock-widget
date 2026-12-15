@@ -1,20 +1,22 @@
 Features
 
 Live prices
-- Interactive portfolio chart (1H, 1D, 1W, 1M, 3M, YTD, 1Y, 5Y) for both accounts combined, right on the main screen
+- Interactive portfolio chart (1H, 1D, 1W, 1M, 3M, YTD, 1Y, 5Y) with Individual, Roth IRA and Combined views
 - Request fresh quotes as often as every 2 seconds during active sessions. Market data may be delayed.
 - Pre-market and after-hours prices
-- Overnight prices from the same overnight market Robinhood uses (requires free Alpaca keys)
+- Indicative overnight bid/ask midpoints when available with connected Alpaca keys
 - A live indicator that shows when prices last updated
 - Daily closing values for mutual funds and a recorded portfolio fallback for the hour and day charts
 
 Your portfolio
-- Separate Individual and Roth IRA accounts, with combined totals at the top
+- Separate Individual and Roth IRA accounts, with a live combined balance and last regular close at the top
+- A customizable portfolio name on each device
 - Daily change, open profit or loss, and extended hours moves in dollars and percent
 - How much you hold in each stock and its share of the account
 - A watchlist for stocks you don't own
 
 Insights
+- Portfolio P/E weighted by market value, with earnings coverage and excluded holdings
 - See daily gains, losses and percentage-point contributions by holding
 - Review imported income and estimate annual and monthly dividend payments
 - Compare beta, correlation, annualized volatility and drawdown against a stock or ETF

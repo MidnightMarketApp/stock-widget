@@ -112,17 +112,61 @@ const Insights = (() => {
       <polygon points="0,4 ${points} 320,4" fill="url(#riskFill)"/><path d="M0 4H320" stroke="var(--line)"/>
       <polyline points="${points}" stroke="var(--red)" stroke-width="1.6" stroke-linejoin="round" fill="none"/></svg>`;
   }
+  // The quote loop never waits for fundamentals. Only the Risk view requests
+  // missing earnings, once per symbol, with at most three requests in flight.
+  const earningsCache=new Map(), pendingEPS=new Set();
+  function showPortfolioPE() {
+    const el=$('peCard');
+    if (!el || currentView()!=='insights' || tool()!=='risk') return;
+    const list=allHoldings(), stats=Object.create(null), now=Date.now();
+    const symbols=new Set(list.map(h=>h.symbol));
+    let loading=false;
+    for (const symbol of symbols) {
+      const q=quotes[symbol];
+      if (!q || (q.currency && q.currency!=='USD') || ['ETF','MUTUALFUND'].includes(q.instrumentType)) continue;
+      const cached=earningsCache.get(symbol);
+      const detail=zacksMap[symbol] || store.zacksCache?.[symbol];
+      if (Number.isFinite(detail?.eps) && now-detail.at<21600000) stats[symbol]=detail;
+      else if (cached && now<cached.until) stats[symbol]=cached;
+      else if (api.zacks) {
+        loading=true;
+        if (pendingEPS.has(symbol) || pendingEPS.size>=3) continue;
+        pendingEPS.add(symbol);
+        Promise.resolve().then(()=>api.zacks(symbol,true)).catch(()=>null).then(z=>{
+          pendingEPS.delete(symbol);
+          const eps=z?.eps;
+          earningsCache.set(symbol,{eps,until:Date.now()+(Number.isFinite(eps)?21600000:300000)});
+          showPortfolioPE();
+        });
+      }
+    }
+    const r=MM.weightedPE(list,quotes,stats,errors);
+    const pct=r.coverage==null?'—':(100*r.coverage).toFixed(1)+'%';
+    const label=loading?'Loading earnings…':r.ratio==null?'No eligible earnings':
+      pct+(r.missing.length?' of priced value':' of portfolio')+' · '+r.count+' '+(r.count===1?'stock':'stocks');
+    $('peValue').textContent=loading?'…':r.ratio==null?'—':r.ratio.toFixed(2)+'×';
+    $('peCoverage').textContent=label+(r.cached?' · cached prices':'');
+    $('peBar').style.width=loading?'0%':pct==='—'?'0%':pct;
+    $('peDetails').textContent='Both accounts. Each stock’s price divided by earnings per share, weighted by position value. Funds and stocks with missing or nonpositive earnings are excluded.'+
+      (!loading && r.excluded.length?' Excluded: '+r.excluded.join(', ')+'.':'')+
+      (r.missing.length?' Missing USD prices: '+r.missing.join(', ')+'.':'');
+  }
   async function loadRisk() {
     const ref = benchSymbol(), account = scope(), shares = {};
     for (const h of scopedHoldings()) shares[h.symbol] = (shares[h.symbol] || 0) + Number(h.shares);
     const key = JSON.stringify([account,ref,period,shares,etDate(),tradesFor(account).map(t=>[t.sym,t.d,t.qty,t.price,t.amt,t.act])]);
-    if (riskKey===key && Date.now()-riskTime < 15*60000 && $('riskReadout')) return;
+    if (riskKey===key && Date.now()-riskTime < 15*60000 && $('riskReadout')) {showPortfolioPE();return;}
     const serial = ++riskSerial;
     riskKey=key; riskTime=Date.now();
     const body = $('toolBody');
     body.innerHTML = heading('Portfolio risk',switcher('period',{'3m':'3M','1y':'1Y'},period)) +
-      `<div class="ins-line"><span>Price benchmark</span><button data-bench class="token">${esc(ref)} ▾</button></div>
+      `<details id="peCard"><summary>
+        <span class="peTitle">Weighted P/E <small>Both accounts</small></span><strong id="peValue">…</strong>
+        <span id="peCoverage"></span><span class="peTrack"><i id="peBar"></i></span>
+      </summary><p id="peDetails"></p></details>
+      <div class="ins-line"><span>Price benchmark</span><button data-bench class="token">${esc(ref)} ▾</button></div>
       <div id="riskReadout" role="status">${note('Matching daily closing prices…')}</div>`;
+    showPortfolioPE();
     const target = $('riskReadout'), valid = () => serial===riskSerial && target.isConnected && tool()==='risk' && currentView()==='insights';
     const sinceTime = Date.now() - (period==='3m'?92:366)*dayMs;
     const held = sharesOverTime(account,shares);
