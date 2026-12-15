@@ -207,7 +207,7 @@ struct StockRow: View {
                 }
             }
             Spacer(minLength: 6)
-            if let q = quote, q.spark.count > 1 { Sparkline(values: q.spark, base: q.prevClose).frame(width: 64, height: 30) }
+            if let q = quote, q.spark.count > 1 { Sparkline(values: q.spark, base: q.chartBase).frame(width: 64, height: 30) }
             VStack(alignment: .trailing, spacing: 4) {
                 Text(quote.map { Fmt.money($0.price) } ?? "—").font(.subheadline.weight(.semibold)).monospacedDigit()
                 if let q = quote {

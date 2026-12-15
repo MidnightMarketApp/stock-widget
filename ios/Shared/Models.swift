@@ -69,10 +69,21 @@ struct Quote: Codable, Hashable {
     var extPrice: Double?          // pre-market / after-hours price when it differs
     var low52: Double?
     var high52: Double?
-    var spark: [Double]            // today's prices (5-minute)
+    var spark: [Double]            // the latest session's prices (5-minute), then any after-hours / pre-market prices after it
     var at: Date
+    var sparkBase: Double? = nil   // the close the chart is measured against when it shows the previous session
+
+    /// the dotted line the chart is drawn against
+    var chartBase: Double { sparkBase ?? prevClose }
 
     var change: Double { price - prevClose }
+
+    /// a fresh quote, keeping the older chart if the fresh one came back without one
+    static func merged(_ old: Quote, _ new: Quote) -> Quote {
+        if new.spark.count > 1 || old.spark.count < 2 { return new }
+        var q = new; q.spark = old.spark; q.sparkBase = old.sparkBase
+        return q
+    }
     var pct: Double { prevClose == 0 ? 0 : change / prevClose }
 }
 
@@ -139,9 +150,52 @@ enum Market {
         let prev = m.chartPreviousClose ?? m.previousClose ?? price
         let lastTs = ts.last ?? 0
         let ext = (lastTs >= end || lastTs < start) ? lastExt : nil
+        var post: [Double] = []
+        for (i, t) in ts.enumerated() where t >= end && i < closes.count { if let v = closes[i] { post.append(v) } }
+        var spark: [Double] = regular + post
+        var base: Double? = nil
+        if regular.count < 2, let last = try? await lastSession(sym) {
+            // overnight, pre-market, weekends: keep showing the last trading day (plus anything after it)
+            spark = last.values; base = last.base
+        }
         return Quote(symbol: sym, name: m.longName ?? m.shortName ?? sym, price: price, prevClose: prev,
                      extPrice: (ext.map { abs($0 - price) > 0.0001 } ?? false) ? ext : nil,
-                     low52: m.fiftyTwoWeekLow, high52: m.fiftyTwoWeekHigh, spark: regular, at: Date())
+                     low52: m.fiftyTwoWeekLow, high52: m.fiftyTwoWeekHigh, spark: spark, at: Date(), sparkBase: base)
+    }
+
+    /// The most recent trading day's 5-minute prices (9:30 AM to 4 PM New York time), followed by the
+    /// after-hours and pre-market prices since then, and the close of the trading day before it.
+    static func lastSession(_ sym: String) async throws -> (values: [Double], base: Double) {
+        let r = try await fetchRaw(sym, range: "5d", interval: "5m", prePost: true)
+        let ts = r.timestamp ?? [], closes = r.indicators.quote.first?.close ?? []
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/New_York")!
+        var days: [Int] = []                       // yyyymmdd of each regular-session day, oldest first
+        var regularByDay: [Int: [Double]] = [:]
+        for (i, t) in ts.enumerated() {
+            guard i < closes.count, let v = closes[i] else { continue }
+            let c = cal.dateComponents([.year, .month, .day, .hour, .minute], from: Date(timeIntervalSince1970: t))
+            let day: Int = (c.year ?? 0) * 10000 + (c.month ?? 0) * 100 + (c.day ?? 0)
+            let mins: Int = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+            if mins >= 570 && mins < 960 {
+                if regularByDay[day] == nil { days.append(day); regularByDay[day] = [] }
+                regularByDay[day]?.append(v)
+            }
+        }
+        guard let lastDay = days.last, let session = regularByDay[lastDay], session.count > 1 else { throw URLError(.cannotParseResponse) }
+        var base: Double = session.first ?? 0
+        if days.count > 1, let before = regularByDay[days[days.count - 2]]?.last { base = before }
+        // after-hours of that day and anything later (the next morning's pre-market)
+        var later: [Double] = []
+        for (i, t) in ts.enumerated() {
+            guard i < closes.count, let v = closes[i] else { continue }
+            let c = cal.dateComponents([.year, .month, .day, .hour, .minute], from: Date(timeIntervalSince1970: t))
+            let day: Int = (c.year ?? 0) * 10000 + (c.month ?? 0) * 100 + (c.day ?? 0)
+            let mins: Int = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+            if day == lastDay && mins >= 960 { later.append(v) }
+            else if day > lastDay { later.append(v) }
+        }
+        return (session + later, base)
     }
 
     static func quotes(_ syms: [String]) async -> [String: Quote] {

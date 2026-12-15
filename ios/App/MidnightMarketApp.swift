@@ -56,7 +56,7 @@ final class PortfolioModel: ObservableObject {
         guard !syms.isEmpty else { return }
         loading = true
         let q = await Market.quotes(syms)
-        if !q.isEmpty { quotes.merge(q) { $1 }; Store.saveQuotes(quotes); updated = Date() }
+        if !q.isEmpty { quotes.merge(q) { Quote.merged($0, $1) }; Store.saveQuotes(quotes); updated = Date() }
         await loadChart()
         loading = false
     }

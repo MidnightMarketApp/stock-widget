@@ -55,7 +55,7 @@ struct RefreshPricesIntent: AppIntent {
         let p = Store.load(), syms = p.allSymbols
         if !syms.isEmpty {
             var q = Store.loadQuotes()
-            q.merge(await Market.quotes(syms)) { $1 }
+            q.merge(await Market.quotes(syms)) { Quote.merged($0, $1) }
             Store.saveQuotes(q)
         }
         return .result()
@@ -124,13 +124,13 @@ struct Entry: TimelineEntry {
     /// today's value of the whole portfolio (or the average move of the watchlist), from each stock's 5-minute prices
     var daySeries: (values: [Double], base: Double) {
         if account == .watch {
-            let qs = rows.filter { $0.spark.count > 1 && $0.prevClose > 0 }
+            let qs = rows.filter { $0.spark.count > 1 && $0.chartBase > 0 }
             let n = qs.map(\.spark.count).max() ?? 0
             guard n > 1 else { return ([], 0) }
             var v: [Double] = []
             for i in 0..<n {
                 var sum: Double = 0
-                for q in qs { let p: Double = q.spark[min(i, q.spark.count - 1)]; sum += p / q.prevClose - 1 }
+                for q in qs { let p: Double = q.spark[min(i, q.spark.count - 1)]; sum += p / q.chartBase - 1 }
                 v.append(sum / Double(qs.count))
             }
             return (v, 0)
@@ -141,13 +141,15 @@ struct Entry: TimelineEntry {
         let charted = Set(qs.map { $0.symbol })
         var others: Double = 0
         for (sym, sh) in h where !charted.contains(sym) { let price: Double = quotes[sym]?.price ?? 0; others += sh * price }
+        var base: Double = others
+        for q in qs { let sh: Double = h[q.symbol] ?? 0; base += sh * q.chartBase }
         var v: [Double] = []
         for i in 0..<n {
             var total: Double = others
             for q in qs { let sh: Double = h[q.symbol] ?? 0; let p: Double = q.spark[min(i, q.spark.count - 1)]; total += sh * p }
             v.append(total)
         }
-        return (v, totals.prevValue)
+        return (v, base)
     }
     func changeText(_ q: Quote) -> String {
         if change == .dollars, account != .watch, let sh = held[q.symbol] { return Fmt.signed(q.change * sh) }
@@ -170,7 +172,7 @@ struct Provider: AppIntentTimelineProvider {
         let syms = p.allSymbols
         if !syms.isEmpty {
             let fresh = await Market.quotes(syms)
-            if !fresh.isEmpty { quotes.merge(fresh) { $1 }; Store.saveQuotes(quotes) }
+            if !fresh.isEmpty { quotes.merge(fresh) { Quote.merged($0, $1) }; Store.saveQuotes(quotes) }
         }
         // ask iOS to refresh again soon while markets are moving (iOS decides the final timing)
         let s = Session.now
@@ -391,7 +393,7 @@ struct DayChart: View {
         if s.values.count > 1 {
             Spark(values: s.values, base: s.base, fill: true, width: 1.8)
         } else {
-            Text(Session.now == .pre ? "Today's chart starts at 9:30 AM" : "Waiting for today's prices").font(.system(size: 9.5)).foregroundStyle(Palette.dim)
+            Text("Loading prices…").font(.system(size: 9.5)).foregroundStyle(Palette.dim)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -406,7 +408,7 @@ struct StockRow: View {
                 Text(q.symbol).font(.system(size: 12.5, weight: .bold, design: .rounded)).foregroundStyle(Palette.ink).lineLimit(1)
                 if !compact { Text(q.name).font(.system(size: 9)).foregroundStyle(Palette.dim).lineLimit(1) }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            if q.spark.count > 1 { Spark(values: q.spark, base: q.prevClose, width: 1.2).frame(width: compact ? 34 : 46, height: 16) }
+            if q.spark.count > 1 { Spark(values: q.spark, base: q.chartBase, width: 1.2).frame(width: compact ? 34 : 46, height: 16) }
             VStack(alignment: .trailing, spacing: 2) {
                 Text(Fmt.money(q.price)).font(.system(size: 11.5, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(Palette.ink).lineLimit(1)
                 Pill(text: e.changeText(q), v: q.change, size: 9.5)
@@ -550,7 +552,7 @@ struct StockView: View {
                     Pill(text: Fmt.pct(q.pct), v: q.change, size: 10)
                     if let x = q.extPrice, Session.now != .open { Text("\(Session.now == .pre ? "Pre" : "After") \(Fmt.money(x))").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(Palette.violet).lineLimit(1).minimumScaleFactor(0.7) }
                 }
-                if q.spark.count > 1 { Spark(values: q.spark, base: q.prevClose, fill: true, width: 1.6) } else { Spacer(minLength: 0) }
+                if q.spark.count > 1 { Spark(values: q.spark, base: q.chartBase, fill: true, width: 1.6) } else { Spacer(minLength: 0) }
                 if e.shares > 0, family != .systemSmall {
                     Text("You hold \(Fmt.shares(e.shares)) sh · \(Fmt.money(e.shares * q.price)) · today \(Fmt.signed(e.shares * q.change))").font(.system(size: 9.5, weight: .medium)).foregroundStyle(Palette.dim).lineLimit(1).minimumScaleFactor(0.7)
                 }
