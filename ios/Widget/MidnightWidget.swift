@@ -284,10 +284,12 @@ struct Pill: View {
 
 struct TickerBadge: View {
     let symbol: String; var size: CGFloat = 26
-    var body: some View {
+    var hue: Double {
         var code: Int = 0
         for u in symbol.unicodeScalars { code = (code &* 31 &+ Int(u.value)) % 360 }
-        let hue: Double = Double(code) / 360
+        return Double(code) / 360
+    }
+    var body: some View {
         Text(String(symbol.prefix(symbol.count > 4 ? 3 : 2)))
             .font(.system(size: size * 0.36, weight: .heavy, design: .rounded)).foregroundStyle(.white).minimumScaleFactor(0.6)
             .frame(width: size, height: size)
