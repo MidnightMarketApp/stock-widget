@@ -6,6 +6,22 @@ struct Entry: TimelineEntry {
     let holdings: [Holding]
     let quotes: [String: Quote]
     var totals: Totals { Totals(holdings, quotes) }
+    var title: String {
+        struct Header: Decodable { let portfolioName: String? }
+        guard let raw = Store.defaults.string(forKey: "webStore"),
+              let header = try? JSONDecoder().decode(Header.self, from: Data(raw.utf8)),
+              let name = header.portfolioName?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty else { return "Midnight Market" }
+        return String(name.prefix(40))
+    }
+    var balance: Double {
+        let t = totals
+        return Session.now == .open ? t.value : (t.extValue ?? t.value)
+    }
+    var close: Double? {
+        guard !holdings.isEmpty, holdings.allSatisfy({ (quotes[$0.symbol]?.price ?? 0) > 0 }) else { return nil }
+        return Session.now == .open ? totals.prevValue : totals.value
+    }
     var movers: [Quote] {
         Array(Set(holdings.map(\.symbol))).compactMap { quotes[$0] }.sorted { abs($0.pct) > abs($1.pct) }
     }
@@ -50,8 +66,11 @@ struct TotalBlock: View {
     var body: some View {
         let t = e.totals
         VStack(alignment: .leading, spacing: 2) {
-            Text("🌙 Midnight Market").font(.system(size: 10, weight: .bold)).foregroundStyle(Color.brand)
-            Text(Fmt.money(t.value, decimals: t.value >= 100_000 ? 0 : 2)).font(.system(size: big ? 26 : 20, weight: .bold, design: .rounded)).minimumScaleFactor(0.6).lineLimit(1)
+            Text("🌙 \(e.title)").font(.system(size: 10, weight: .bold)).foregroundStyle(Color.brand).lineLimit(1)
+            Text(Fmt.money(e.balance, decimals: e.balance >= 100_000 ? 0 : 2)).font(.system(size: big ? 26 : 20, weight: .bold, design: .rounded)).minimumScaleFactor(0.6).lineLimit(1)
+            if let close = e.close {
+                Text("Last close  \(Fmt.money(close))").font(.system(size: 10)).foregroundStyle(.secondary).minimumScaleFactor(0.7).lineLimit(1)
+            }
             Text("\(Fmt.signed(t.dayChange)) \(Fmt.pct(t.dayPct))").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.trend(t.dayChange)).minimumScaleFactor(0.7).lineLimit(1)
             if let x = t.extChange, Session.now != .open, Session.now != .closed {
                 Text("\(Session.now == .pre ? "Pre" : Session.now == .overnight ? "Night" : "AH") \(Fmt.signed(x))").font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.brand).lineLimit(1)
@@ -94,7 +113,7 @@ struct WidgetView: View {
     var body: some View {
         switch family {
         case .systemSmall:
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 3) {
                 TotalBlock(e: e)
                 Spacer(minLength: 0)
                 ForEach(e.movers.prefix(2), id: \.symbol) { q in
@@ -109,7 +128,7 @@ struct WidgetView: View {
         case .accessoryRectangular:
             let t = e.totals
             VStack(alignment: .leading, spacing: 1) {
-                Text("🌙 \(Fmt.money(t.value, decimals: 0))").font(.headline).widgetAccentable()
+                Text("🌙 \(Fmt.money(e.balance, decimals: 0))").font(.headline).widgetAccentable()
                 Text("Today \(Fmt.signed(t.dayChange)) (\(Fmt.pct(t.dayPct)))").font(.caption2)
                 if let x = t.extChange, Session.now != .open, Session.now != .closed { Text("\(Session.now.rawValue) \(Fmt.signed(x))").font(.caption2) }
                 else if let g = t.gain { Text("All time \(Fmt.signed(g))").font(.caption2) }
@@ -121,7 +140,7 @@ struct WidgetView: View {
                 VStack(spacing: 0) { Text(t.dayChange >= 0 ? "▲" : "▼").font(.system(size: 10)); Text(String(format: "%.1f%%", abs(t.dayPct * 100))).font(.system(size: 12, weight: .bold)).minimumScaleFactor(0.6) }
             }
         case .accessoryInline:
-            Text("🌙 \(Fmt.money(e.totals.value, decimals: 0)) \(Fmt.pct(e.totals.dayPct))")
+            Text("🌙 \(Fmt.money(e.balance, decimals: 0)) \(Fmt.pct(e.totals.dayPct))")
         default: // large
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top) { TotalBlock(e: e, big: true); Spacer(); Text(e.date, style: .time).font(.system(size: 9)).foregroundStyle(.secondary) }
