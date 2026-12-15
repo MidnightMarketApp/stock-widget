@@ -102,14 +102,20 @@ struct Entry: TimelineEntry {
         return (s == .pre ? "Pre-market" : s == .overnight ? "Overnight" : "After hours", x)
     }
     /// shares held per symbol (both accounts merged)
-    var held: [String: Double] { Dictionary(grouping: holdings, by: \.symbol).mapValues { $0.reduce(0) { $0 + $1.shares } } }
+    var held: [String: Double] {
+        var out: [String: Double] = [:]
+        for x in holdings { out[x.symbol, default: 0] += x.shares }
+        return out
+    }
     var rows: [Quote] {
         let syms = account == .watch ? watch : Array(held.keys)
         let qs = Array(Set(syms)).compactMap { quotes[$0] }
         let h = held
         switch sort {
         case .movers: return qs.sorted { abs($0.pct) > abs($1.pct) }
-        case .value: return qs.sorted { (h[$0.symbol] ?? 0) * $0.price > (h[$1.symbol] ?? 0) * $1.price }
+        case .value:
+            func worth(_ q: Quote) -> Double { let sh: Double = h[q.symbol] ?? 0; return sh * q.price }
+            return qs.sorted { worth($0) > worth($1) }
         case .gainers: return qs.sorted { $0.pct > $1.pct }
         case .losers: return qs.sorted { $0.pct < $1.pct }
         case .az: return qs.sorted { $0.symbol < $1.symbol }
@@ -121,14 +127,26 @@ struct Entry: TimelineEntry {
             let qs = rows.filter { $0.spark.count > 1 && $0.prevClose > 0 }
             let n = qs.map(\.spark.count).max() ?? 0
             guard n > 1 else { return ([], 0) }
-            let v = (0..<n).map { i in qs.reduce(0.0) { $0 + ($1.spark[min(i, $1.spark.count - 1)] / $1.prevClose - 1) } / Double(qs.count) }
+            var v: [Double] = []
+            for i in 0..<n {
+                var sum: Double = 0
+                for q in qs { let p: Double = q.spark[min(i, q.spark.count - 1)]; sum += p / q.prevClose - 1 }
+                v.append(sum / Double(qs.count))
+            }
             return (v, 0)
         }
         let h = held, qs = h.keys.compactMap { quotes[$0] }.filter { $0.spark.count > 1 }
         let n = qs.map(\.spark.count).max() ?? 0
         guard n > 1 else { return ([], 0) }
-        let others = h.reduce(0.0) { acc, kv in qs.contains { $0.symbol == kv.key } ? acc : acc + kv.value * (quotes[kv.key]?.price ?? 0) }
-        let v = (0..<n).map { i in qs.reduce(others) { $0 + (h[$1.symbol] ?? 0) * $1.spark[min(i, $1.spark.count - 1)] } }
+        let charted = Set(qs.map { $0.symbol })
+        var others: Double = 0
+        for (sym, sh) in h where !charted.contains(sym) { let price: Double = quotes[sym]?.price ?? 0; others += sh * price }
+        var v: [Double] = []
+        for i in 0..<n {
+            var total: Double = others
+            for q in qs { let sh: Double = h[q.symbol] ?? 0; let p: Double = q.spark[min(i, q.spark.count - 1)]; total += sh * p }
+            v.append(total)
+        }
         return (v, totals.prevValue)
     }
     func changeText(_ q: Quote) -> String {
@@ -168,7 +186,16 @@ struct Provider: AppIntentTimelineProvider {
     }
 
     static func sampleEntry(_ c: PortfolioIntent? = nil) -> Entry {
-        func spark(_ a: Double, _ b: Double, _ wiggle: Double) -> [Double] { (0..<60).map { i in a + (b - a) * Double(i) / 59 + sin(Double(i) / 4) * wiggle } }
+        func spark(_ a: Double, _ b: Double, _ wiggle: Double) -> [Double] {
+            var out: [Double] = []
+            for i in 0..<60 {
+                let t: Double = Double(i)
+                let line: Double = a + (b - a) * t / 59
+                let wave: Double = sin(t / 4) * wiggle
+                out.append(line + wave)
+            }
+            return out
+        }
         let q: [String: Quote] = [
             "NVDA": Quote(symbol: "NVDA", name: "NVIDIA", price: 182.5, prevClose: 178.1, low52: 90, high52: 210, spark: spark(178.1, 182.5, 0.9), at: .now),
             "AAPL": Quote(symbol: "AAPL", name: "Apple", price: 231.2, prevClose: 233.0, low52: 180, high52: 259, spark: spark(233, 231.2, 0.7), at: .now),
@@ -225,8 +252,12 @@ struct Stars: View {
             var seed: UInt64 = 7
             func rnd() -> Double { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Double(seed >> 33) / Double(1 << 31) }
             for _ in 0..<26 {
-                let x = rnd() * size.width, y = rnd() * size.height * 0.55, r = 0.4 + rnd() * 0.9
-                ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r, height: r)), with: .color(.white.opacity(0.25 + rnd() * 0.45)))
+                let fx: Double = rnd(), fy: Double = rnd(), fr: Double = rnd(), fo: Double = rnd()
+                let x: CGFloat = CGFloat(fx) * size.width
+                let y: CGFloat = CGFloat(fy * 0.55) * size.height
+                let r: CGFloat = CGFloat(0.4 + fr * 0.9)
+                let alpha: Double = 0.25 + fo * 0.45
+                ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r, height: r)), with: .color(.white.opacity(alpha)))
             }
         }
     }
@@ -254,7 +285,9 @@ struct Pill: View {
 struct TickerBadge: View {
     let symbol: String; var size: CGFloat = 26
     var body: some View {
-        let hue = Double(symbol.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 360 }) / 360
+        var code: Int = 0
+        for u in symbol.unicodeScalars { code = (code &* 31 &+ Int(u.value)) % 360 }
+        let hue: Double = Double(code) / 360
         Text(String(symbol.prefix(symbol.count > 4 ? 3 : 2)))
             .font(.system(size: size * 0.36, weight: .heavy, design: .rounded)).foregroundStyle(.white).minimumScaleFactor(0.6)
             .frame(width: size, height: size)
@@ -269,7 +302,12 @@ struct SparkShape: Shape {
         var p = Path()
         guard values.count > 1 else { return p }
         let lo = min(values.min()!, base), hi = max(values.max()!, base), span = max(hi - lo, 1e-9)
-        func pt(_ i: Int) -> CGPoint { CGPoint(x: r.minX + r.width * CGFloat(i) / CGFloat(values.count - 1), y: r.maxY - CGFloat((values[i] - lo) / span) * r.height) }
+        let last: CGFloat = CGFloat(values.count - 1)
+        func pt(_ i: Int) -> CGPoint {
+            let fx: CGFloat = CGFloat(i) / last
+            let fy: CGFloat = CGFloat((values[i] - lo) / span)
+            return CGPoint(x: r.minX + r.width * fx, y: r.maxY - fy * r.height)
+        }
         p.move(to: pt(0))
         for i in 1..<values.count { p.addLine(to: pt(i)) }
         if closed { p.addLine(to: CGPoint(x: r.maxX, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.maxY)); p.closeSubpath() }
@@ -295,7 +333,8 @@ struct BaseLine: Shape {
         var p = Path()
         guard values.count > 1 else { return p }
         let lo = min(values.min()!, base), hi = max(values.max()!, base), span = max(hi - lo, 1e-9)
-        let y = r.maxY - CGFloat((base - lo) / span) * r.height
+        let fy: CGFloat = CGFloat((base - lo) / span)
+        let y: CGFloat = r.maxY - fy * r.height
         p.move(to: CGPoint(x: r.minX, y: y)); p.addLine(to: CGPoint(x: r.maxX, y: y))
         return p
     }
@@ -484,7 +523,11 @@ struct StockProvider: AppIntentTimelineProvider {
         return Timeline(entries: [StockEntry(date: .now, q: q, symbol: s, shares: shares(s), style: c.style)], policy: .after(next))
     }
     func clean(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
-    func shares(_ s: String) -> Double { Store.load().holdings(nil).filter { $0.symbol == s }.reduce(0) { $0 + $1.shares } }
+    func shares(_ s: String) -> Double {
+        var total: Double = 0
+        for x in Store.load().holdings(nil) where x.symbol == s { total += x.shares }
+        return total
+    }
 }
 
 struct StockView: View {
