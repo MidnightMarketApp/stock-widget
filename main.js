@@ -155,7 +155,7 @@ async function fetchQuote(symbol) {
       return {
         symbol: symbol.toUpperCase(),
         name: m.shortName || m.longName || symbol.toUpperCase(),
-        price, prevClose, instrumentType:m.instrumentType,
+        price, prevClose, hasPrevClose:(m.chartPreviousClose ?? m.previousClose)>0, instrumentType:m.instrumentType,
         extPrice, extSession, extTime,
         currency: m.currency || 'USD',
         spark: spark.length >= 2 ? spark : cl.filter(v => v != null),
@@ -522,7 +522,7 @@ async function fetchOvernight(symbols) {
   const c = alpacaCreds();
   if (!c) throw new Error('No Alpaca key saved');
   const url = `https://data.alpaca.markets/v2/stocks/quotes/latest?symbols=${encodeURIComponent(symbols.join(','))}&feed=overnight`;
-  const r = await fetch(url, { headers: { 'APCA-API-KEY-ID': c.id, 'APCA-API-SECRET-KEY': c.secret, Accept: 'application/json' }, cache: 'no-store' });
+  const r = await fetch(url, { headers: { 'APCA-API-KEY-ID': c.id, 'APCA-API-SECRET-KEY': c.secret, Accept: 'application/json' }, cache: 'no-store', signal: globalThis.AbortSignal?.timeout?.(5000) });
   if (r.status === 401 || r.status === 403) throw new Error('Alpaca didn\'t accept the key. Check the Key ID and Secret.');
   if (r.status === 429) throw new Error('Alpaca rate limit, slowing down');
   if (!r.ok) throw new Error('Alpaca error ' + r.status);
@@ -654,12 +654,12 @@ const mdY = (s) => { const m = String(s || '').match(/^(\d{2})\/(\d{2})\/(\d{4})
 // ---------- valuation numbers and analyst price target (Zacks) ----------
 const zacksCache = {};
 async function zacksGet(url, json) {
-  const r = await require('electron').net.fetch(url, { headers: { 'User-Agent': UA, Accept: json ? 'application/json' : 'text/html', 'Accept-Language': 'en-US,en;q=0.9' } });
+  const r = await require('electron').net.fetch(url, { headers: { 'User-Agent': UA, Accept: json ? 'application/json' : 'text/html', 'Accept-Language': 'en-US,en;q=0.9' }, signal:globalThis.AbortSignal?.timeout?.(9000) });
   if (!r.ok) throw new Error('Zacks ' + r.status);
   return json ? r.json() : r.text();
 }
 const zNum = (v) => { const n = parseFloat(String(v == null ? '' : v).replace(/[$,%\s]/g, '')); return isFinite(n) ? n : null; };
-async function zacksStats(sym) {
+async function zacksStats(sym,epsOnly=false) {
   sym = String(sym || '').toUpperCase();
   const c = zacksCache[sym] || (data.zacksCache || {})[sym];
   if (c && Date.now() - c.at < 6 * 3600e3) return c;
@@ -672,6 +672,7 @@ async function zacksStats(sym) {
     out.eps = zNum(sg.earnings);
     out.mcap = zNum(sg.market_cap) || null;
   } catch {}
+  if (epsOnly) return out;
   try {   // quote page: PEG ratio (and market cap if the feed had none)
     const h = (await zacksGet(`https://www.zacks.com/stock/quote/${z}`)).replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
     const m = h.match(/PEG Ratio(?: More Info)? (-?[\d.,]+|NA)\b/i);
@@ -689,7 +690,7 @@ async function zacksStats(sym) {
   save();
   return out;
 }
-ipcMain.handle('zacks:get', (_e, sym) => zacksStats(sym).catch(() => null));
+ipcMain.handle('zacks:get', (_e, sym, epsOnly) => zacksStats(sym,epsOnly).catch(() => null));
 const infoCache = {};
 async function stockInfo(sym) {
   const c = infoCache[sym] || (data.infoCache || {})[sym];

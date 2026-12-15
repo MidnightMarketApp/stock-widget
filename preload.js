@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('widget', {
   importActivity: (acct) => ipcRenderer.invoke('import:activity', acct),
   clearTrades: () => ipcRenderer.invoke('trades:clear'),
   stockInfo: (syms) => ipcRenderer.invoke('info:get', syms),
-  zacks: (sym) => ipcRenderer.invoke('zacks:get', sym),
+  zacks: (sym,epsOnly=false) => ipcRenderer.invoke('zacks:get', sym,epsOnly),
   earnings: () => ipcRenderer.invoke('earnings:get'),
   fetchChart: (symbol, range) => ipcRenderer.invoke('chart:fetch', symbol, range),
   setAlpaca: (id, secret) => ipcRenderer.invoke('alpaca:set', { id, secret }),
