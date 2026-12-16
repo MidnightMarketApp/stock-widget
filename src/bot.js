@@ -8,6 +8,7 @@ const INTENTS = 1 | 2 | 512 | 32768;   // GUILDS, GUILD_MEMBERS, GUILD_MESSAGES,
 const UA = 'Midnight Market Widget MidnightMarketApp@users.noreply.github.com';   // SEC asks for a name and contact email
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const TICKER = /^[A-Z][A-Z0-9.\-]{0,9}$/;
+const POPULAR = ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL', 'META', 'TSLA', 'AMD', 'NFLX', 'AVGO', 'PLTR', 'SPY', 'QQQ', 'COIN', 'SOFI', 'HOOD', 'JPM', 'DIS', 'UBER', 'INTC'];
 const COLORS = { green: 0x30d158, red: 0xff453a, purple: 0xbf8cff, blue: 0x0a84ff, gold: 0xffd60a, grey: 0x8e8e93 };
 
 function createBot(opts) {
@@ -64,10 +65,9 @@ function createBot(opts) {
     roles.set(name, r);
     return r;
   }
+  // what someone follows is private: no $TICKER roles. Their own private feed channel is made the first time they follow something.
   async function setUserTickers(uid, before, after) {
-    const add = after.filter(t => !before.includes(t)), remove = before.filter(t => !after.includes(t));
-    for (const t of add) { const r = await ensureRole('$' + t, { color: 0x5865f2 }); await api('PUT', `/guilds/${guild.id}/members/${uid}/roles/${r.id}`).catch(e => log(e.message)); }
-    for (const t of remove) { const r = roles.get('$' + t); if (r) await api('DELETE', `/guilds/${guild.id}/members/${uid}/roles/${r.id}`).catch(e => log(e.message)); }
+    if (after.length && feeds) await feeds.ensure(uid).catch(e => log('feed', e.message));
   }
   async function follow(uid, tickers, kind = 'manual') {
     const before = userTickers(uid);
@@ -98,13 +98,35 @@ function createBot(opts) {
     await setUserTickers(uid, before, after);
     return after;
   }
-  const mentionFor = (tickers) => {
-    const ids = tickers.map(t => roles.get('$' + t)).filter(Boolean).map(r => r.id);
-    return { content: ids.map(id => `<@&${id}>`).join(' '), allowed_mentions: { roles: ids } };
+  // who follows each of these stocks (uid -> the ones they follow)
+  const holders = (tickers) => {
+    const out = new Map();
+    for (const uid of Object.keys(st.subs)) { const mine = userTickers(uid).filter(t => tickers.includes(t)); if (mine.length) out.set(uid, mine); }
+    return out;
   };
+  const mentionFor = () => ({ content: '', allowed_mentions: { parse: [] } });   // no role pings any more (kept for old callers)
+  let feeds = null;
 
   // ---------- setup (roles, channels) ----------
-  const NEWS_TOPIC = 'Headlines for the stocks you follow, rounded up once an hour. Price moves are in #market-moves, Reddit in #reddit-buzz. Posts clear after a day. Use /stocks to pick yours.';
+  const PULSE_TOPIC = 'The whole market at a glance: morning briefing, open and close for the big indexes, the day\'s biggest movers and polls. News for YOUR stocks is in your private channel under 📰 YOUR NEWS.';
+  const baseName = (n) => String(n || '').replace(/^.*┃/, '');   // "🌎┃market-pulse" -> "market-pulse"
+
+  // one-time privacy clean-up: the old shared news channels showed everyone's stocks, and the $TICKER roles showed what each person follows
+  async function migratePrivacy(chans) {
+    if (st.privacyV >= 1) return;
+    for (const c of chans) {
+      if (c.type === 0 && ['stock-news', 'reddit-buzz', 'pick-your-stocks'].includes(baseName(c.name)) && [st.channels.news, st.channels.buzz, st.channels.cmds].includes(c.id))
+        await api('DELETE', `/channels/${c.id}`, undefined, 'Replaced by private personal news feeds').catch(e => log('old feed', e.message));
+    }
+    const all = await api('GET', `/guilds/${guild.id}/roles`);
+    for (const r of all) {
+      if (!/^\$[A-Z][A-Z0-9.\-]{0,9}$/.test(r.name) || r.managed) continue;
+      await api('DELETE', `/guilds/${guild.id}/roles/${r.id}`, undefined, 'Holdings are private now').catch(e => log('role', e.message));
+      roles.delete(r.name); await sleep(300);
+    }
+    delete st.channels.news; delete st.channels.buzz; delete st.channels.cmds;
+    st.privacyV = 1; opts.save();
+  }
   async function setup(g) {
     guild = { id: g.id, name: g.name, owner: g.owner_id };
     roles = new Map((g.roles || []).map(r => [r.name, r]));
@@ -132,47 +154,39 @@ function createBot(opts) {
     brand();
 
     const everyone = guild.id;   // @everyone role id equals the guild id
-    let cat = byName('📈 STOCK NEWS', 4);
-    if (!cat) cat = await api('POST', `/guilds/${guild.id}/channels`, { name: '📈 STOCK NEWS', type: 4 });
-    let news = byName('stock-news');
-    if (!news) news = await api('POST', `/guilds/${guild.id}/channels`, {
-      name: 'stock-news', type: 0, parent_id: cat.id,
-      topic: NEWS_TOPIC,
-      permission_overwrites: [
-        { id: everyone, type: 0, deny: String(2048n | 274877906944n) },                       // members read only
-        { id: botUser.id, type: 1, allow: String(1024n | 2048n | 16384n | 65536n | 131072n) }  // bot: view, send, embed, history, mention
-      ]
-    });
-    if (news.topic !== NEWS_TOPIC) api('PATCH', `/channels/${news.id}`, { topic: NEWS_TOPIC }).catch(e => log('topic', e.message));
-    // separate read-only feeds so #stock-news stays just headlines
-    const feed = async (name, topic) => byName(name) || api('POST', `/guilds/${guild.id}/channels`, { name, type: 0, parent_id: cat.id, topic,
-      permission_overwrites: [
-        { id: everyone, type: 0, deny: String(2048n | 274877906944n) },
-        { id: botUser.id, type: 1, allow: String(1024n | 2048n | 16384n | 65536n | 131072n) }
-      ] });
-    const moves = await feed('market-moves', 'Market open and close recaps, plus alerts when a followed stock moves 5% or more. Posts clear after a day.').catch(e => { log('moves', e.message); return null; });
-    const buzz = await feed('reddit-buzz', 'Followed stocks that are trending on Reddit, rounded up once an hour. Posts clear after a day.').catch(e => { log('buzz', e.message); return null; });
-    let cmds = byName('pick-your-stocks');
-    if (!cmds) {
-      cmds = await api('POST', `/guilds/${guild.id}/channels`, { name: 'pick-your-stocks', type: 0, parent_id: cat.id,
-        topic: 'Use /stocks to pick from a list, /follow NVDA AAPL to add, /mystocks to see yours, /link to auto-sign-up from your widget.' });
-      await api('POST', `/channels/${cmds.id}/messages`, { content:
-        '**Pick the stocks you want news for**\n' +
-        '• `/stocks` pick from a list\n• `/follow NVDA AAPL` add any tickers\n• `/unfollow TSLA` stop one\n• `/mystocks` see what you follow\n' +
-        '• `/news NVDA` latest headlines\n• `/link` sign up automatically for the stocks in your Midnight Market widget (shares only the tickers, never amounts)\n\n' +
-        'You\'ll get pinged in #stock-news when something breaks for your stocks.' });
-    }
-    let sync = byName('widget-sync');
-    if (!sync) sync = await api('POST', `/guilds/${guild.id}/channels`, { name: 'widget-sync', type: 0, parent_id: cat.id,
+    const findCh = (id, names, type = 0) => chans.find(c => c.id === id && c.type === type) || chans.find(c => c.type === type && names.includes(baseName(c.name)));
+    const readOnly = [
+      { id: everyone, type: 0, deny: String(2048n | 274877906944n) },                       // members read only
+      { id: botUser.id, type: 1, allow: String(1024n | 2048n | 16384n | 32768n | 65536n) }  // bot: view, send, embed, attach, history
+    ];
+    // 📈 MARKET: the market-wide channel (no one's personal stocks) and the tools panel
+    let cat = chans.find(c => c.type === 4 && c.id === st.channels.marketCat) || chans.find(c => c.type === 4 && ['📈 STOCK NEWS', '📈 MARKET'].includes(c.name));
+    if (!cat) cat = await api('POST', `/guilds/${guild.id}/channels`, { name: '📈 MARKET', type: 4 });
+    st.channels.marketCat = cat.id;
+    const moves = findCh(st.channels.moves, ['market-moves', 'market-pulse']) || await api('POST', `/guilds/${guild.id}/channels`, { name: '🌎┃market-pulse', type: 0, parent_id: cat.id,
+      topic: PULSE_TOPIC, permission_overwrites: readOnly });
+    const sync = findCh(st.channels.sync, ['widget-sync']) || await api('POST', `/guilds/${guild.id}/channels`, { name: 'widget-sync', type: 0, parent_id: cat.id,
       topic: 'Used by the bot to receive ticker lists from linked widgets. Hidden.',
       permission_overwrites: [{ id: everyone, type: 0, deny: String(1024n) }, { id: botUser.id, type: 1, allow: String(1024n | 2048n | 8192n | 536870912n | 65536n) }] });
     const ann = chans.find(c => /announcements/.test(c.name) && (c.type === 0 || c.type === 5));
     const reqCh = chans.find(c => c.name === 'feature-requests' && c.type === 0);
-    st.channels = { news: news.id, moves: moves ? moves.id : null, buzz: buzz ? buzz.id : null, cmds: cmds.id, sync: sync.id, friends: friends.id, ann: ann ? ann.id : null, req: reqCh ? reqCh.id : null };
+    Object.assign(st.channels, { moves: moves.id, sync: sync.id, friends: friends.id, ann: ann ? ann.id : null, req: reqCh ? reqCh.id : null });
+    await feeds.setup(chans, everyone).catch(e => log('feeds', e.message));
+    // everyone who already follows stocks gets their private feed right away
+    (async () => { for (const uid of Object.keys(st.subs)) if (userTickers(uid).length && !(st.feeds || {})[uid]) { await feeds.ensure(uid).catch(e => log('feed', e.message)); await sleep(800); } })();
+    await migratePrivacy(chans).catch(e => log('privacy migration', e.message));
     await setupDownloads(chans, everyone).catch(e => log('downloads', e.message));
     await setupHistory(chans, everyone, ann).catch(e => { log('history', e.message); status.sources.history = 'error: ' + e.message; });
     await setupTickets(chans, everyone).catch(e => { log('tickets', e.message); status.sources.tickets = 'error: ' + e.message; });
     await extras.setup(await api('GET', `/guilds/${guild.id}/channels`), everyone, cat).catch(e => { log('extras', e.message); status.sources.extras = 'error: ' + e.message; });
+    await organize(everyone).catch(e => { log('organize', e.message); status.sources.layout = 'error: ' + e.message; });
+    await serverNote().catch(e => log('server note', e.message));
+    // credit the newest update post too, in case it went out while the bot was off
+    try {
+      const msgs = await api('GET', `/channels/${st.channels.ann}/messages?limit=20`);
+      const latest = msgs.filter(m => updateVersion(m) != null).sort((a, b) => (BigInt(b.id) > BigInt(a.id) ? 1 : -1))[0];
+      if (latest && Date.now() - Date.parse(latest.timestamp) < 3 * 864e5) await creditUpdate(latest);
+    } catch (e) { log('credit latest', e.message); }
     archiveUpdates().then(() => cleanAnnouncements()).catch(e => { log('announcements', e.message); status.sources.history = 'archive error: ' + e.message; });
     // give Friends to everyone already here (except bots and the owner)
     try {
@@ -197,6 +211,7 @@ function createBot(opts) {
       { name: 'mystocks', description: 'See the stocks you follow' },
       { name: 'news', description: 'Latest headlines for a stock', options: [{ type: 3, name: 'ticker', description: 'Ticker, like NVDA', required: true }] },
       { name: 'link', description: 'Auto-follow the stocks in your Midnight Market widget' },
+      { name: 'mynews', description: 'Open your private news feed (only you can see it)' },
       { name: 'unlink', description: 'Stop auto-following from your widget' },
       { name: 'chart', description: 'A chart card for any stock', options: [{ type: 3, name: 'ticker', description: 'Ticker, like NVDA', required: true },
         { type: 3, name: 'range', description: 'Time range', required: false, choices: ['1D', '1W', '1M', '3M', '6M', '1Y', '5Y'].map(v => ({ name: v, value: v })) }] },
@@ -208,9 +223,85 @@ function createBot(opts) {
     syncOwner();
   }
 
+  // ---------- server layout: tidy categories, emoji channel names, a fixed order ----------
+  // Runs every start, but only changes what's different, and only touches channels the bot looks after
+  // (plus #announcements). Channels you made yourself keep their place below these sections.
+  const LAYOUT_V = 1;
+  async function organize(everyone) {
+    let chans = await api('GET', `/guilds/${guild.id}/channels`);
+    const X = extras.channels();
+    const byId = (id) => id && chans.find(c => c.id === id);
+    const readOnly = [{ id: everyone, type: 0, deny: String(2048n | 274877906944n | 64n), allow: String(1024n | 65536n) },
+      { id: botUser.id, type: 1, allow: String(1024n | 2048n | 16384n | 32768n | 65536n) }];
+    const category = async (key, name) => {
+      let c = byId(st.channels[key]) || chans.find(x => x.type === 4 && x.name === name);
+      if (!c) { c = await api('POST', `/guilds/${guild.id}/channels`, { name, type: 4 }); chans.push(c); }
+      st.channels[key] = c.id; return c;
+    };
+    const welcome = await category('welcomeCat', '🌙 WELCOME');
+    const support = await category('supportCat', '🛟 SUPPORT');
+    // the roadmap board
+    if (!byId(st.channels.roadmap)) {
+      const c = await api('POST', `/guilds/${guild.id}/channels`, { name: '🗺️┃roadmap', type: 0, parent_id: welcome.id,
+        topic: 'Ideas from the community that are being built, and the ones that shipped. Updates by itself.', permission_overwrites: readOnly });
+      chans.push(c); st.channels.roadmap = c.id; st.roadmapMsg = null;
+    }
+    opts.save();
+    // [channel id, styled name, category, position in it]
+    const want = [
+      [X.start, '👋┃start-here', welcome, 0], [st.channels.ann, '📣┃announcements', welcome, 1], [st.channels.hist, '📜┃update-history', welcome, 2], [st.channels.roadmap, '🗺️┃roadmap', welcome, 3],
+      [st.guides && st.guides.windows && st.guides.windows.ch, '🪟┃windows', byId(st.channels.dlCat), 0], [st.guides && st.guides.mac && st.guides.mac.ch, '🍎┃mac', byId(st.channels.dlCat), 1],
+      [st.guides && st.guides.iphone && st.guides.iphone.ch, '📱┃iphone', byId(st.channels.dlCat), 2],
+      [st.channels.moves, '🌎┃market-pulse', byId(st.channels.marketCat), 0], [X.tools, '🎛️┃stock-tools', byId(st.channels.marketCat), 1], [st.channels.sync, 'widget-sync', byId(st.channels.marketCat), 9],
+      [st.channels.help, '🎫┃get-help', support, 0], [st.channels.idea, '💡┃suggestions', support, 1]
+    ];
+    // the bot needs to manage webhooks in #announcements to repost an update with the suggester tagged
+    if (st.channels.ann) await api('PUT', `/channels/${st.channels.ann}/permissions/${botUser.id}`, { type: 1, allow: String(1024n | 2048n | 8192n | 16384n | 65536n | 536870912n), deny: '0' }).catch(e => log('ann perms', e.message));
+    if (st.layoutV !== LAYOUT_V) {
+      for (const [id, name, cat, pos] of want) {
+        const c = byId(id); if (!c || !cat) continue;
+        const patch = {};
+        if (c.name !== name) patch.name = name;
+        if (c.parent_id !== cat.id) { patch.parent_id = cat.id; patch.lock_permissions = false; }
+        if (Object.keys(patch).length) { await api('PATCH', `/channels/${c.id}`, patch, 'Tidy server layout').catch(e => log('layout', c.name, e.message)); await sleep(500); }
+      }
+      if (byId(st.channels.marketCat) && byId(st.channels.marketCat).name !== '📈 MARKET') await api('PATCH', `/channels/${st.channels.marketCat}`, { name: '📈 MARKET' }).catch(() => {});
+      chans = await api('GET', `/guilds/${guild.id}/channels`);
+      // categories in this order, then any of your own after them (in the order they were)
+      const mine = [X.statCat, st.channels.welcomeCat, st.channels.dlCat, st.channels.feedCat, st.channels.marketCat, st.channels.supportCat, st.channels.tickets].filter(id => byId(id));
+      const others = chans.filter(c => c.type === 4 && !mine.includes(c.id)).sort((a, b) => a.position - b.position).map(c => c.id);
+      const order = [...mine, ...others].map((id, k) => ({ id, position: k }));
+      // and the channels inside each of the bot's sections
+      for (const [id, , cat, pos] of want) if (byId(id) && cat) order.push({ id, position: pos });
+      await api('PATCH', `/guilds/${guild.id}/channels`, order, 'Tidy server layout').catch(e => log('order', e.message));
+      // drop a category that was left empty by the move (only empty ones, and never one with channels in it)
+      for (const c of chans.filter(c => c.type === 4 && !mine.includes(c.id))) {
+        if (!chans.some(x => x.parent_id === c.id) && ['📈 STOCK NEWS'].includes(c.name)) await api('DELETE', `/channels/${c.id}`).catch(() => {});
+      }
+      st.layoutV = LAYOUT_V; opts.save();
+    }
+    status.sources.layout = 'ready';
+    await renderRoadmap().catch(e => log('roadmap', e.message));
+  }
+
+  // a one-time post in #announcements explaining the new layout
+  async function serverNote() {
+    if (st.serverNoteV >= 1 || !st.channels.ann) return;
+    await api('POST', `/channels/${st.channels.ann}/messages`, { allowed_mentions: { parse: [] }, embeds: [{
+      title: '🌙 The server got a makeover', color: COLORS.purple,
+      description: 'Everything is easier to find, and **your stocks are private now**.',
+      fields: [
+        { name: '📰 Your own news feed', value: 'Everyone gets a private channel under **📰 YOUR NEWS** with news, big moves, the open and close, and earnings for **their** stocks only. Nobody else can see what you follow, and you won\'t see anyone else\'s news. Type `/mynews` to jump to yours.' },
+        { name: '🌎 market-pulse', value: 'The whole market at a glance: morning briefing, indexes at the open and close, the biggest movers and the daily poll.' },
+        { name: '🗺️ roadmap', value: 'See which ideas are being built and which ones shipped. When your suggestion ships, you get tagged in the update post.' },
+        { name: '💡 Got an idea?', value: st.channels.idea ? `Press **Make a suggestion** in <#${st.channels.idea}>.` : 'Open a suggestion ticket.' }
+      ], footer: { text: 'Midnight Market' }, timestamp: new Date().toISOString() }] });
+    st.serverNoteV = 1; opts.save();
+  }
+
   // profile picture, banner and bio (done once per design version)
   async function brand() {
-    const V = 1;
+    const V = 2;
     if (st.brandV === V) return;
     const fs = require('fs'), path = require('path');
     const img = (f) => 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, '..', 'assets', f)).toString('base64');
@@ -218,7 +309,7 @@ function createBot(opts) {
     catch (e) { log('banner', e.message); try { await api('PATCH', '/users/@me', { avatar: img('bot-avatar.png') }); } catch (e2) { log('avatar', e2.message); return; } }
     try {
       await api('PATCH', '/applications/@me', { description:
-        '🌙 Live stock news for the Midnight Market crew.\nBenzinga, SEC filings, Yahoo Finance and Reddit, pinged to whoever follows each stock.\nUse /stocks to pick yours, or /link your Midnight Market widget.' });
+        '🌙 Live stock news for the Midnight Market crew.\nBenzinga, SEC filings, Yahoo Finance and Reddit, sent to your own private feed for the stocks you follow.\nUse /stocks to pick yours, /mynews to open your feed, or /link your Midnight Market widget.' });
     } catch (e) { log('bio', e.message); }
     st.brandV = V; opts.save();
   }
@@ -236,13 +327,15 @@ function createBot(opts) {
   // ---------- interactions ----------
   const reply = (i, data, type = 4) => api('POST', `/interactions/${i.id}/${i.token}/callback`, { type, data: { flags: 64, ...data } });
   const list = (t) => t.length ? t.map(x => '`' + x + '`').join(' ') : '_none yet_';
+  const feedNote = (uid) => st.feeds && st.feeds[uid] ? `\nYour news shows up in <#${st.feeds[uid].ch}>, which only you can see.` : '';
 
   function stocksPicker(i, uid) {
     const mine = userTickers(uid);
-    const pool = [...new Set([...mine, ...followed(), ...(opts.getOwnTickers() || [])])].filter(t => TICKER.test(t)).sort().slice(0, 25);
+    const own = uid === (guild && guild.owner) ? (opts.getOwnTickers() || []) : [];
+    const pool = [...new Set([...mine, ...own, ...POPULAR])].filter(t => TICKER.test(t)).slice(0, 25).sort();
     if (!pool.length) return reply(i, { content: 'No stocks in the list yet. Add any with `/follow NVDA AAPL`.' });
     return reply(i, {
-      content: 'Pick the stocks you want news for (stocks from your linked widget stay on):',
+      content: 'Pick the stocks you want news for. Only you can see this list, and the news goes to your own private feed. Stocks from your linked widget stay on, and `/follow` adds any ticker:',
       components: [{ type: 1, components: [{ type: 3, custom_id: 'pick', min_values: 0, max_values: pool.length,
         options: pool.map(t => ({ label: '$' + t, value: t, default: mine.includes(t) })) }] }]
     });
@@ -257,7 +350,7 @@ function createBot(opts) {
           const t = cleanList(opt('tickers'));
           if (!t.length) return reply(i, { content: 'Give me at least one ticker, like `/follow NVDA`.' });
           const now = await follow(uid, t);
-          return reply(i, { content: `✅ Following ${list(t)}. You now follow: ${list(now)}` });
+          return reply(i, { content: `✅ Following ${list(t)}. You now follow: ${list(now)}` + feedNote(uid) });
         }
         if (name === 'unfollow') {
           const t = cleanList(opt('tickers'));
@@ -266,9 +359,14 @@ function createBot(opts) {
         }
         if (name === 'mystocks') {
           const u = st.subs[uid] || {};
-          return reply(i, { content: `**You follow:** ${list(userTickers(uid))}` + ((u.auto || []).length ? `\nFrom your widget: ${list(u.auto)}` : '') });
+          return reply(i, { content: `**You follow:** ${list(userTickers(uid))}` + ((u.auto || []).length ? `\nFrom your widget: ${list(u.auto)}` : '') + feedNote(uid) + '\nOnly you can see this list.' });
         }
         if (name === 'stocks') return stocksPicker(i, uid);
+        if (name === 'mynews') {
+          if (!userTickers(uid).length) return reply(i, { content: 'Pick some stocks first with `/stocks` or `/follow NVDA`, and your private feed appears under 📰 YOUR NEWS.' });
+          const ch = await feeds.ensure(uid);
+          return reply(i, { content: ch ? `📰 Your private feed: <#${ch}>. Only you can see it.` : 'I couldn\'t make your feed just now. Try again in a minute.' });
+        }
         if (name === 'chart' || name === 'alert') {   // same as the buttons in #stock-tools
           const comps = name === 'chart' ? [['sym', opt('ticker')], ['range', opt('range') || '1M']] : [['sym', opt('ticker')], ['price', String(opt('price') ?? '')]];
           return extras.onInteraction({ ...i, type: 5, data: { custom_id: 'mm:f:' + name, components: comps.map(([custom_id, value]) => ({ components: [{ custom_id, value }] })) } }, uid);
@@ -290,6 +388,7 @@ function createBot(opts) {
           return reply(i, { content: 'Unlinked. Your widget no longer signs you up automatically. Stocks you picked yourself are still followed.' });
         }
       }
+      if (i.type === 3 && i.data.custom_id === 'fd:ping') return feeds.onInteraction(i, uid);
       if ((i.type === 3 || i.type === 5) && /^tk:/.test(i.data.custom_id || '')) return onTicket(i, uid);
       if ((i.type === 3 || i.type === 5) && /^mm:/.test(i.data.custom_id || '')) return extras.onInteraction(i, uid);
       if (i.type === 3 && /^fr:/.test(i.data.custom_id)) return onRequestButton(i, uid);
@@ -299,7 +398,7 @@ function createBot(opts) {
         const u = st.subs[uid] || { manual: [], auto: [] };
         const manual = [...new Set([...(u.manual || []).filter(t => !shown.includes(t)), ...chosen])];
         const now = await setManual(uid, manual);
-        return api('POST', `/interactions/${i.id}/${i.token}/callback`, { type: 7, data: { content: `✅ Saved. You follow: ${list(now)}`, components: [] } });
+        return api('POST', `/interactions/${i.id}/${i.token}/callback`, { type: 7, data: { content: `✅ Saved. You follow: ${list(now)}` + feedNote(uid), components: [] } });
       }
     } catch (e) {
       log('interaction', e.message);
@@ -370,10 +469,11 @@ function createBot(opts) {
   ];
   async function setupDownloads(chans, everyone) {
     st.guides = st.guides || {};
-    let cat = chans.find(c => c.name === '📥 DOWNLOADS' && c.type === 4);
+    let cat = chans.find(c => c.type === 4 && c.id === st.channels.dlCat) || chans.find(c => c.name === '📥 DOWNLOADS' && c.type === 4);
     if (!cat) cat = await api('POST', `/guilds/${guild.id}/channels`, { name: '📥 DOWNLOADS', type: 4, position: 1 });
+    st.channels.dlCat = cat.id;
     for (const g of GUIDES) {
-      let ch = chans.find(c => c.name === g.name && c.type === 0 && c.parent_id === cat.id);
+      let ch = chans.find(c => c.type === 0 && c.id === (st.guides[g.name] || {}).ch) || chans.find(c => baseName(c.name) === g.name && c.type === 0 && c.parent_id === cat.id);
       if (!ch) ch = await api('POST', `/guilds/${guild.id}/channels`, { name: g.name, type: 0, parent_id: cat.id, topic: g.topic,
         permission_overwrites: [
           { id: everyone, type: 0, deny: String(2048n | 274877906944n | 64n) },                       // read only, no reactions
@@ -402,8 +502,9 @@ function createBot(opts) {
     building: '🔧 Being built', preview: '🔍 Built. Nick is reviewing it', publish: '🚀 Approved to ship. Going out soon',
     skip: '🗂 Built, but held back for now', shipped: '🎉 Live now', failed: '⚠️ Hit a snag. Nick will take a look' };
   function saveRequests() {
+    scheduleRoadmap();
     if (!dataDir) return;
-    const out = Object.values(st.requests).map(r => ({ id: r.id, from: r.name, text: r.text, status: r.status, at: new Date(r.at).toISOString(),
+    const out = Object.values(st.requests).map(r => ({ id: r.id, from: r.name, discordId: r.user, ticket: r.num || null, title: reqTitle(r), text: r.text, status: r.status, version: r.version || null, at: new Date(r.at).toISOString(),
       decidedAt: r.decidedAt ? new Date(r.decidedAt).toISOString() : null }));
     try { fs.writeFileSync(path.join(dataDir, 'feature-requests.json'), JSON.stringify({ updated: new Date().toISOString(), requests: out }, null, 2)); } catch (e) { log('requests file', e.message); }
   }
@@ -515,8 +616,8 @@ function createBot(opts) {
   const memberPerms = String(P.view | P.send | P.embed | P.attach | P.history);
   async function setupTickets(chans, everyone) {
     modRole = await ensureRole('Moderator', { color: 0x30d158, hoist: true, mentionable: false });
-    const find = (n, type = 0) => chans.find(c => c.name === n && c.type === type);
-    let cat = find('🎫 TICKETS', 4) || find('🎫 tickets', 4);
+    const find = (n, type = 0) => chans.find(c => baseName(c.name) === n && c.type === type);
+    let cat = chans.find(c => c.type === 4 && c.id === st.channels.tickets) || find('🎫 TICKETS', 4) || find('🎫 tickets', 4);
     if (!cat) cat = await api('POST', `/guilds/${guild.id}/channels`, { name: '🎫 TICKETS', type: 4, permission_overwrites: [
       { id: everyone, type: 0, deny: String(P.view) },
       { id: modRole.id, type: 0, allow: memberPerms },
@@ -524,15 +625,16 @@ function createBot(opts) {
     st.channels.tickets = cat.id;
     const panelPerms = [{ id: everyone, type: 0, deny: String(P.send | P.threads), allow: String(P.view | P.history) },
       { id: botUser.id, type: 1, allow: String(P.view | P.send | P.embed | P.history), deny: '0' }];
-    const near = find('suggestions') || find('feature-requests');
-    const help = find('get-help') || await api('POST', `/guilds/${guild.id}/channels`, { name: 'get-help', type: 0, parent_id: near ? near.parent_id : undefined,
+    const byId = (id) => id && chans.find(c => c.id === id && c.type === 0);
+    const near = byId(st.channels.idea) || find('suggestions') || find('feature-requests');
+    const help = byId(st.channels.help) || find('get-help') || await api('POST', `/guilds/${guild.id}/channels`, { name: 'get-help', type: 0, parent_id: near ? near.parent_id : undefined,
       topic: 'Stuck? Press the button to open a private help ticket.', permission_overwrites: panelPerms });
     // suggestions: an existing #suggestions channel, or the old #feature-requests channel
-    const idea = find('suggestions') || find('feature-requests') || await api('POST', `/guilds/${guild.id}/channels`, { name: 'suggestions', type: 0,
+    const idea = byId(st.channels.idea) || find('suggestions') || find('feature-requests') || await api('POST', `/guilds/${guild.id}/channels`, { name: 'suggestions', type: 0,
       topic: 'Press the button to suggest a feature. It opens a private ticket with Nick.', permission_overwrites: panelPerms });
     for (const ch of [help, idea]) for (const o of panelPerms)   // members can't type here any more, they use the button
       await api('PUT', `/channels/${ch.id}/permissions/${o.id}`, { type: o.type, allow: o.allow || '0', deny: o.deny }).catch(e => log('ticket perms', e.message));
-    if (idea.name === 'feature-requests' || idea.name === 'suggestions')
+    if (['feature-requests', 'suggestions'].includes(baseName(idea.name)))
       await api('PATCH', `/channels/${idea.id}`, { topic: 'Press the button to suggest a feature. It opens a private ticket with Nick.' }).catch(() => {});
     st.channels.help = help.id; st.channels.idea = idea.id;
     st.tkPanels = st.tkPanels || {};
@@ -607,7 +709,7 @@ function createBot(opts) {
       t.status = action === 'ok' ? 'approved' : 'declined';
       if (action === 'ok') {   // goes on the same build list as feature requests ("build my approved feature requests" in Claude)
         const r = st.requests['tk' + i.channel_id] = { id: 'tk' + i.channel_id, user: t.user, name: t.name, text: (t.title + '. ' + t.details).slice(0, 1500),
-          status: 'approved', at: t.at, decidedAt: Date.now(), ticket: i.channel_id };
+          title: t.title, num: t.num, status: 'approved', at: t.at, decidedAt: Date.now(), ticket: i.channel_id };
         t.req = r.id; saveRequests();
       }
     }
@@ -630,6 +732,109 @@ function createBot(opts) {
     }
   }
 
+  // ---------- update credits: tag whoever suggested what's in a new update ----------
+  // When an update post appears in #announcements, the bot looks for suggestions that are in it:
+  //   1. release-tools/credits.txt on GitHub, lines like "1.13.0: 12, 15" (ticket numbers or Discord user ids), or
+  //   2. "#0012" / "ticket 12" in the update notes, or
+  //   3. an approved suggestion whose main words clearly appear in the update notes.
+  // Then it reposts the announcement through the same webhook with "💡 Suggested by @them" on top (so they get pinged),
+  // marks the suggestion shipped, and tells them in their ticket.
+  const reqTitle = (r) => {
+    let t = String(r.title || String(r.text || '').split(/(?<=[.!?])\s/)[0]).trim().replace(/[.!?\s]+$/, '').slice(0, 120);
+    const letters = t.replace(/[^A-Za-z]/g, '');
+    if (letters.length > 3 && letters.replace(/[^A-Z]/g, '').length / letters.length > 0.5) t = t.toLowerCase().replace(/p\/e/g, 'P/E');   // TYPED IN CAPS
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  };
+  const OPEN_REQ = ['approved', 'building', 'preview', 'publish'];
+  const STOP = new Set('the and for with that this from your you are can into onto add make show when what have has will would should could just also like want need able page tab tabs button option options feature widget app please its it\'s about more than then them there their our under over right left new get set use using see all any each only very much'.split(' '));
+  const words = (x) => new Set(String(x || '').toLowerCase().replace(/p\/e/g, 'pe').replace(/['’]s\b/g, '').split(/[^a-z0-9]+/)
+    .map(w => w.length > 4 && w.endsWith('s') ? w.slice(0, -1) : w).filter(w => w.length >= 2 && !STOP.has(w) && !/^\d+$/.test(w)));
+  function matchScore(r, notes) {
+    const a = words(reqTitle(r)), b = words(notes);
+    if (!a.size) return 0;
+    const hits = [...a].filter(w => b.has(w));
+    return hits.length >= 2 && hits.length / a.size >= 0.5 ? hits.length / a.size : 0;
+  }
+  async function creditsFile(version) {
+    try {
+      const r = await fetch('https://raw.githubusercontent.com/MidnightMarketApp/stock-widget/main/release-tools/credits.txt', { cache: 'no-store' });
+      if (!r.ok) return [];
+      const out = [];
+      for (const l of (await r.text()).split(/\r?\n/)) {
+        const m = l.replace(/#.*$/, '').match(/^\s*v?([\d.]+)\s*:\s*(.+)$/);
+        if (m && m[1] === version) out.push(...m[2].split(/[\s,]+/).filter(Boolean));
+      }
+      return out;
+    } catch { return []; }
+  }
+  const embedText = (m) => (m.embeds || []).map(e => [e.title, e.description, ...(e.fields || []).map(f => f.name + ' ' + f.value)].join('\n')).join('\n');
+  async function creditUpdate(m) {
+    const title = updateVersion(m);
+    st.credited = st.credited || [];
+    if (!title || st.credited.includes(title)) return;
+    st.credited.push(title); if (st.credited.length > 100) st.credited.splice(0, 20); opts.save();
+    const version = (title.match(/Midnight Market v?([\d.]+)/) || [])[1] || '';
+    const notes = embedText(m);
+    const open = Object.values(st.requests).filter(r => OPEN_REQ.includes(r.status));
+    const listed = await creditsFile(version);
+    const refs = new Set([...notes.matchAll(/(?:#|ticket\s*#?)0*(\d{1,5})\b/gi)].map(x => +x[1]));
+    const hit = new Set();
+    for (const r of open) {
+      if (listed.includes(String(r.user)) || (r.num && (listed.includes(String(r.num)) || listed.includes('#' + r.num) || refs.has(r.num)))) hit.add(r);
+      else if (matchScore(r, notes)) hit.add(r);
+    }
+    if (!hit.size) return;
+    const users = [...new Set([...hit].map(r => r.user))];
+    const content = [...hit].map(r => `💡 **Suggested by <@${r.user}>:** ${tidy(reqTitle(r), 90)}`).join('\n') + '\nThank you for the idea' + (hit.size > 1 ? 's' : '') + '! 🙌';
+    // repost through the same webhook so it looks identical, now with the tag on top (and they get pinged)
+    let reposted = false;
+    try {
+      const hooks = await api('GET', `/channels/${m.channel_id}/webhooks`);
+      const wh = hooks.find(h => h.id === m.webhook_id && h.token);
+      if (wh) {
+        const icon = (m.embeds[0] && m.embeds[0].author && m.embeds[0].author.icon_url) || undefined;
+        await api('POST', `/webhooks/${wh.id}/${wh.token}?wait=true`, { username: m.author.username, avatar_url: icon, content,
+          embeds: m.embeds.slice(0, 10).map(cleanEmbed), allowed_mentions: { users } });
+        await api('DELETE', `/channels/${m.channel_id}/messages/${m.id}`, undefined, 'Reposted with suggestion credits');
+        reposted = true;
+      }
+    } catch (e) { log('credit repost', e.message); }
+    if (!reposted) await api('POST', `/channels/${m.channel_id}/messages`, { content, message_reference: { message_id: m.id, fail_if_not_exists: false }, allowed_mentions: { users } }).catch(e => log('credit', e.message));
+    for (const r of hit) {
+      r.status = 'shipped'; r.version = version; r.shippedAt = Date.now();
+      await refreshRequestCard(r);
+      const msg = `🎉 <@${r.user}> your idea **${tidy(reqTitle(r), 90)}** is live in **v${version}**. Your widget updates itself within about 10 minutes.`;
+      if (r.ticket && st.tickets[r.ticket]) await api('POST', `/channels/${r.ticket}/messages`, { content: msg, allowed_mentions: { users: [r.user] } }).catch(e => log('credit ticket', e.message));
+      else await api('POST', '/users/@me/channels', { recipient_id: r.user }).then(dm => api('POST', `/channels/${dm.id}/messages`, { content: msg.replace(/^🎉 <@\d+> your/, '🎉 Your') })).catch(e => log('credit dm', e.message));
+    }
+    opts.save(); saveRequests();
+  }
+
+  // ---------- 🗺️ roadmap: a live board of suggestions being built and recently shipped ----------
+  let roadmapTimer = null;
+  function scheduleRoadmap() { clearTimeout(roadmapTimer); roadmapTimer = setTimeout(() => renderRoadmap().catch(e => log('roadmap', e.message)), 4000); }
+  function roadmapBody() {
+    const all = Object.values(st.requests);
+    const who = (r) => r.user ? `<@${r.user}>` : (r.name || 'someone');
+    const wip = all.filter(r => OPEN_REQ.includes(r.status)).sort((a, b) => (a.decidedAt || a.at) - (b.decidedAt || b.at));
+    const done = all.filter(r => r.status === 'shipped').sort((a, b) => (b.shippedAt || b.decidedAt || b.at) - (a.shippedAt || a.decidedAt || a.at)).slice(0, 8);
+    const stage = { approved: '📝 Planned', building: '🔨 Being built', preview: '🔍 In review', publish: '🚀 Shipping soon' };
+    return { embeds: [{ title: '🗺️  Midnight Market roadmap', color: COLORS.purple,
+      description: 'Ideas from people here that are on the way, and the ones that already shipped. ' + (st.channels.idea ? `Got one? Press **Make a suggestion** in <#${st.channels.idea}>.` : ''),
+      fields: [
+        { name: '🔨 On the way', value: wip.map(r => `${stage[r.status] || '📝'} · **${tidy(reqTitle(r), 70)}**\n-# idea from ${who(r)}`).join('\n').slice(0, 1024) || '_Nothing right now. Be the first to suggest something!_' },
+        { name: '🎉 Recently shipped', value: done.map(r => `✅ **${tidy(reqTitle(r), 70)}**${/\./.test(String(r.version || '')) ? ` · v${String(r.version).replace(/^v/, '')}` : ''}\n-# idea from ${who(r)}`).join('\n').slice(0, 1024) || '_Nothing yet_' }
+      ], footer: { text: 'Updates by itself' }, timestamp: new Date().toISOString() }], allowed_mentions: { parse: [] } };
+  }
+  async function renderRoadmap() {
+    const ch = st.channels.roadmap; if (!ch || !guild) return;
+    const body = roadmapBody();
+    if (st.roadmapMsg) { try { await api('PATCH', `/channels/${ch}/messages/${st.roadmapMsg}`, body); return; } catch (e) { if (!/404|Unknown Message/.test(e.message)) throw e; } }
+    const m = await api('POST', `/channels/${ch}/messages`, body);
+    await api('PUT', `/channels/${ch}/pins/${m.id}`).catch(() => {});
+    st.roadmapMsg = m.id; opts.save();
+  }
+
   // ---------- #announcements: keep only the newest update post ----------
   const updateVersion = (m) => {
     const t = m && m.webhook_id && m.embeds && m.embeds[0] && m.embeds[0].title || '';
@@ -637,7 +842,7 @@ function createBot(opts) {
   };
   // #update-history: a copy of every update post, so people can catch up on ones they missed
   async function setupHistory(chans, everyone, ann) {
-    let ch = chans.find(c => c.name === 'update-history' && c.type === 0);
+    let ch = chans.find(c => c.type === 0 && c.id === st.channels.hist) || chans.find(c => baseName(c.name) === 'update-history' && c.type === 0);
     if (!ch) ch = await api('POST', `/guilds/${guild.id}/channels`, { name: 'update-history', type: 0,
       parent_id: ann ? ann.parent_id : undefined, position: ann ? ann.position + 1 : undefined,
       topic: 'Every Midnight Market update, newest at the bottom. The latest one is also in announcements.',
@@ -669,7 +874,7 @@ function createBot(opts) {
     for (const m of ups) {
       const key = m.embeds[0].title;
       if (st.archived.includes(key)) continue;
-      await api('POST', `/channels/${st.channels.hist}/messages`, { embeds: m.embeds.slice(0, 10).map(cleanEmbed), allowed_mentions: { parse: [] } });
+      await api('POST', `/channels/${st.channels.hist}/messages`, { content: m.content || undefined, embeds: m.embeds.slice(0, 10).map(cleanEmbed), allowed_mentions: { parse: [] } });
       st.archived.push(key); if (st.archived.length > 300) st.archived.splice(0, 50);
       opts.save();
       await sleep(600);
@@ -689,13 +894,14 @@ function createBot(opts) {
   }
 
   // ---------- posting ----------
-  async function post(tickers, embed, quiet, ch = 'moves') {
-    const id = st.channels[ch] || st.channels.news; if (!id) return;
-    const m = quiet ? { allowed_mentions: { parse: [] } } : mentionFor(tickers);
-    await api('POST', `/channels/${id}/messages`, { ...m, embeds: [embed] });
+  // market-wide posts (#market-pulse). Anything about someone's own stocks goes to their private feed instead.
+  async function post(embed) {
+    const id = st.channels.moves; if (!id) return;
+    await api('POST', `/channels/${id}/messages`, { allowed_mentions: { parse: [] }, embeds: [embed] });
     status.lastPost = Date.now();
     setStatus({});
   }
+  const posted = () => { status.lastPost = Date.now(); setStatus({}); };
 
   // ---------- tidy feed ----------
   // News is collected into a queue and posted as one compact digest (up to 6 stories) at most once an hour; Reddit gets its own digest
@@ -741,7 +947,7 @@ function createBot(opts) {
     }
     if (!tickers.length) return;
     for (const t of tickers) await nameOf(t);
-    st.queue.push({ ...item, tickers, ch: item.source === 'reddit' && st.channels.buzz ? 'buzz' : 'news', at: Date.now() });
+    st.queue.push({ ...item, tickers, sent: [], at: Date.now() });
     if (st.queue.length > 40) st.queue.splice(0, st.queue.length - 40);
     opts.save();
   }
@@ -752,52 +958,53 @@ function createBot(opts) {
       description: it.summary ? tidy(it.summary, 180) : undefined, color,
       footer: { text: `${icon} ${it.sourceName || name}${it.extra ? '  ·  ' + it.extra : ''}` }, timestamp: it.time || new Date(it.at).toISOString() };
   }
-  st.lastDigests = st.lastDigests || { news: st.lastDigest || 0 };
+  st.lastDigests = st.lastDigests || {};   // uid -> time of their last roundup
   const hhmm = (t) => new Date(t).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
   // one tidy embed: a line per story (ticker, linked headline, source and time underneath)
-  function digestEmbed(pick, ch, morning) {
+  function digestEmbed(pick, morning, mine) {
     const lines = pick.map(it => {
       const [icon, name] = SRC[it.source] || ['📰', it.source || 'News'];
       const when = Date.parse(it.time) || it.at;
-      return `${it.tickers.map(t => '**$' + t + '**').join(' ')}  [${tidy(it.title, 140).replace(/[[\]]/g, '')}](${it.url || 'https://finance.yahoo.com/quote/' + it.tickers[0]})\n-# ${icon} ${it.sourceName || name}${it.extra ? ' · ' + it.extra : ''} · ${hhmm(when)}`;
+      return `${it.tickers.filter(t => !mine || mine.includes(t)).map(t => '**$' + t + '**').join(' ')}  [${tidy(it.title, 140).replace(/[[\]]/g, '')}](${it.url || 'https://finance.yahoo.com/quote/' + it.tickers[0]})\n-# ${icon} ${it.sourceName || name}${it.extra ? ' · ' + it.extra : ''} · ${hhmm(when)}`;
     });
-    const title = ch === 'buzz' ? '👽 Reddit buzz' : morning ? '☀️ Overnight news' : '🗞 Latest news';
-    return { title, description: lines.join('\n\n').slice(0, 4000), color: ch === 'buzz' ? 0xff4500 : COLORS.purple };
+    const title = morning ? '☀️ Overnight news for your stocks' : '🗞 News for your stocks';
+    return { title, description: lines.join('\n\n').slice(0, 4000), color: COLORS.purple, footer: { text: 'Only you can see this · from the stocks you follow' } };
   }
+  // each person gets their own roundup, in their private feed, with only the stories about stocks they follow
   async function flush(force) {
-    if (!st.channels.news || !st.queue.length) return;
+    if (!st.queue.length || !feeds) return;
     const now = etParts();
     if (!force && quiet()) return;                                    // hold overnight
     if (st.daily.day !== now.day) st.daily = { day: now.day, counts: {} };
-    for (const ch of ['news', 'buzz']) {
-      const mine = st.queue.filter(it => (it.ch || 'news') === ch);
-      if (!mine.length || (!force && Date.now() - (st.lastDigests[ch] || 0) < DIGEST_EVERY)) continue;
-      const morning = mine.some(q => q.held);
-      // newest first, one story per stock per digest, daily cap per stock
-      const pick = [], used = new Set();
-      for (const it of [...mine].sort((a, b) => (Date.parse(b.time) || b.at) - (Date.parse(a.time) || a.at))) {
+    for (const uid of Object.keys(st.subs)) {
+      const mine = userTickers(uid); if (!mine.length) continue;
+      if (!force && Date.now() - (st.lastDigests[uid] || 0) < DIGEST_EVERY) continue;
+      const theirs = st.queue.filter(it => !(it.sent || []).includes(uid) && it.tickers.some(t => mine.includes(t)));
+      if (!theirs.length) continue;
+      // newest first, one story per stock per roundup, at most PER_STOCK_DAY a day per stock
+      const pick = [], used = new Set(), cnt = (t) => st.daily.counts[uid + '|' + t] || 0;
+      for (const it of [...theirs].sort((a, b) => (Date.parse(b.time) || b.at) - (Date.parse(a.time) || a.at))) {
         if (pick.length >= PER_DIGEST) break;
-        if (it.tickers.some(t => used.has(t))) continue;
-        if (it.tickers.every(t => (st.daily.counts[t] || 0) >= PER_STOCK_DAY)) continue;
-        pick.push(it); it.tickers.forEach(t => used.add(t));
+        const ts = it.tickers.filter(t => mine.includes(t));
+        if (ts.some(t => used.has(t)) || ts.every(t => cnt(t) >= PER_STOCK_DAY)) continue;
+        pick.push(it); ts.forEach(t => used.add(t));
       }
       if (!pick.length) continue;
-      pick.forEach(it => it.tickers.forEach(t => st.daily.counts[t] = (st.daily.counts[t] || 0) + 1));
-      st.queue = st.queue.filter(it => !pick.includes(it));
-      st.lastDigests[ch] = Date.now(); opts.save();
-      const m = mentionFor([...new Set(pick.flatMap(it => it.tickers))].sort());
-      await api('POST', `/channels/${st.channels[ch] || st.channels.news}/messages`, { content: m.content || undefined, allowed_mentions: m.allowed_mentions,
-        embeds: [digestEmbed(pick.sort((a, b) => a.tickers[0].localeCompare(b.tickers[0])), ch, morning)] });
-      status.lastPost = Date.now(); setStatus({});
+      const morning = pick.some(q => q.held);
+      pick.forEach(it => { (it.sent = it.sent || []).push(uid); it.tickers.filter(t => mine.includes(t)).forEach(t => st.daily.counts[uid + '|' + t] = cnt(t) + 1); });
+      st.lastDigests[uid] = Date.now(); opts.save();
+      const sorted = pick.sort((a, b) => a.tickers.filter(t => mine.includes(t))[0].localeCompare(b.tickers.filter(t => mine.includes(t))[0]));
+      await feeds.send(uid, { embeds: [digestEmbed(sorted, morning, mine)] }, { ping: true }).then(posted).catch(e => log('digest', e.message));
+      await sleep(400);
     }
-    st.queue = st.queue.filter(it => Date.now() - it.at < 12 * 3600e3 && !it.tickers.every(t => (st.daily.counts[t] || 0) >= PER_STOCK_DAY));
+    st.queue = st.queue.filter(it => Date.now() - it.at < 12 * 3600e3);
     opts.save();
   }
   // keep the feeds short: the bot deletes its own posts older than a day (pinned messages stay)
   async function cleanFeeds() {
     if (stopped) return;
     let removed = 0;
-    for (const ch of ['news', 'moves', 'buzz', 'start']) {
+    for (const ch of ['moves', 'start']) {
       const id = ch === 'start' ? extras.channels().start : st.channels[ch]; if (!id) continue;
       try {
         let before = '';
@@ -814,6 +1021,7 @@ function createBot(opts) {
         }
       } catch (e) { log('cleanup', e.message); }
     }
+    removed += await feeds.clean().catch(e => { log('feeds', e.message); return 0; });
     await cleanTickets().catch(e => log('tickets', e.message));
     status.sources.cleanup = `ok (${removed} old posts removed last run)`; setStatus({});
   }
@@ -968,24 +1176,42 @@ function createBot(opts) {
     for (const t of list) { try { const q = await opts.getQuote(t); if (q && pct(q) != null) out.push({ t, q, p: pct(q) }); } catch {} await sleep(120); }
     return out;
   }
+  // the big names everyone can see in #market-pulse (nobody's personal holdings)
+  const INDEXES = [['^GSPC', 'S&P 500'], ['^IXIC', 'Nasdaq'], ['^DJI', 'Dow'], ['^RUT', 'Russell 2000']];
+  const MEGA = ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL', 'META', 'TSLA', 'AVGO', 'AMD', 'NFLX', 'JPM', 'LLY', 'COST', 'PLTR', 'ORCL'];
+  const line = (x) => `${x.p >= 0 ? '🟢' : '🔴'} \`${('$' + x.t).padEnd(7)}${('$' + x.q.price.toFixed(2)).padStart(10)}  ${fmt(x.p).padStart(8)}\``;
   async function recap(kind) {
+    // market-wide: indexes and the biggest movers among the largest companies
+    const idx = [];
+    for (const [sym, name] of INDEXES) { try { const q = await opts.getQuote(sym); if (q && pct(q) != null) idx.push(`${pct(q) >= 0 ? '🟢' : '🔴'} **${name}** ${fmt(pct(q))}`); } catch {} await sleep(120); }
+    const big = (await quotesFor(MEGA)).sort((a, b) => Math.abs(b.p) - Math.abs(a.p)).slice(0, 6).sort((a, b) => b.p - a.p);
+    if (idx.length || big.length) {
+      const up = big.filter(x => x.p >= 0).length;
+      await post({ title: kind === 'open' ? '🔔 The market is open' : '🌙 The market is closed', color: up >= big.length / 2 ? COLORS.green : COLORS.red,
+        fields: [{ name: 'Indexes', value: idx.join('\n') || 'Not available' },
+          ...(big.length ? [{ name: kind === 'open' ? 'Biggest early movers' : 'Biggest movers today', value: big.map(line).join('\n') }] : [])],
+        footer: { text: kind === 'open' ? 'Since yesterday\'s close' : 'Today' }, timestamp: new Date().toISOString() }).catch(e => log('pulse', e.message));
+    }
+    // personal: each person's own stocks, in their private feed
     const qs = await quotesFor([...followed()].sort());
-    if (!qs.length) return;
-    qs.sort((a, b) => b.p - a.p);
-    const line = (x) => `${x.p >= 0 ? '🟢' : '🔴'} \`${('$' + x.t).padEnd(7)}${('$' + x.q.price.toFixed(2)).padStart(10)}  ${fmt(x.p).padStart(8)}\``;
-    const up = qs.filter(x => x.p >= 0).length;
-    await post([], { title: kind === 'open' ? '🔔 Market open' : '🌙 Market close', color: up >= qs.length / 2 ? COLORS.green : COLORS.red,
-      description: qs.map(line).join('\n').slice(0, 4000),
-      footer: { text: `${up} up, ${qs.length - up} down${kind === 'open' ? ' since yesterday\'s close' : ' today'}` }, timestamp: new Date().toISOString() }, true);
+    for (const [uid, mine] of holders(qs.map(x => x.t))) {
+      const theirs = qs.filter(x => mine.includes(x.t)).sort((a, b) => b.p - a.p);
+      const up = theirs.filter(x => x.p >= 0).length;
+      await feeds.send(uid, { embeds: [{ title: kind === 'open' ? '🔔 Your stocks at the open' : '🌙 Your stocks at the close', color: up >= theirs.length / 2 ? COLORS.green : COLORS.red,
+        description: theirs.map(line).join('\n').slice(0, 4000),
+        footer: { text: `${up} up, ${theirs.length - up} down${kind === 'open' ? ' since yesterday\'s close' : ' today'} · only you can see this` }, timestamp: new Date().toISOString() }] })
+        .then(posted).catch(e => log('recap', e.message));
+      await sleep(400);
+    }
   }
   async function pollPrices() {
     if (stopped || !opts.getQuote) return;
     try {
       const n = etParts();
-      if (!n.weekend && st.channels.news && followed().size) {
+      if (!n.weekend && st.channels.moves) {
         if (n.mins >= 9 * 60 + 31 && n.mins < 10 * 60 + 30 && st.recap.open !== n.day) { st.recap.open = n.day; opts.save(); await recap('open'); }
         if (n.mins >= 16 * 60 + 1 && n.mins < 17 * 60 && st.recap.close !== n.day) { st.recap.close = n.day; opts.save(); await recap('close'); }
-        if (n.mins >= 9 * 60 + 35 && n.mins < 16 * 60) {
+        if (n.mins >= 9 * 60 + 35 && n.mins < 16 * 60 && followed().size) {
           st.recap.moves = { [n.day]: (st.recap.moves || {})[n.day] || {} };
           const done = st.recap.moves[n.day];
           for (const x of await quotesFor([...followed()])) {
@@ -994,11 +1220,13 @@ function createBot(opts) {
               done[x.t] = level; opts.save();
               const embed = { title: `${x.p >= 0 ? '🚀' : '📉'} $${x.t} is ${x.p >= 0 ? 'up' : 'down'} ${Math.abs(x.p).toFixed(1)}% today`,
                 description: `Now $${x.q.price.toFixed(2)} (yesterday's close $${x.q.prevClose.toFixed(2)})`, color: x.p >= 0 ? COLORS.green : COLORS.red,
-                author: { name: '⚡ Big move' }, timestamp: new Date().toISOString() };
+                author: { name: '⚡ Big move in one of your stocks' }, timestamp: new Date().toISOString() };
               const card = await extras.bigMoveCard(x.t);
-              if (card && st.channels.moves) { embed.image = { url: 'attachment://' + card.name };
-                await extras.sendFiles('POST', `/channels/${st.channels.moves}/messages`, { ...mentionFor([x.t]), embeds: [embed] }, [card]).catch(e => log('move card', e.message)); }
-              else await post([x.t], embed);
+              if (card) embed.image = { url: 'attachment://' + card.name };
+              for (const uid of holders([x.t]).keys()) {
+                await feeds.send(uid, { embeds: [embed] }, { ping: true, files: card ? [card] : null }).then(posted).catch(e => log('move', e.message));
+                await sleep(300);
+              }
             }
           }
         }
@@ -1106,8 +1334,8 @@ function createBot(opts) {
             st.x.seen.push(p.id); if (st.x.seen.length > 300) st.x.seen.splice(0, 100);
             const hit = g.filter(t => new RegExp('\\$' + t.replace('.', '\\.') + '\\b', 'i').test(p.text));
             const u = users[p.author_id] || {};
-            await post(hit.length ? hit : g, { author: { name: `𝕏 ${u.name || ''} @${u.username || ''}` }, description: p.text.slice(0, 900),
-              url: `https://x.com/${u.username || 'i'}/status/${p.id}`, color: 0x111111, timestamp: p.created_at }, false, 'news');
+            await queue({ tickers: hit.length ? hit : g, title: tidy(p.text, 200), url: `https://x.com/${u.username || 'i'}/status/${p.id}`, source: 'x',
+              sourceName: `${u.name || 'X'} @${u.username || ''}`, time: p.created_at, check: false });
           }
         }
       }
@@ -1158,14 +1386,22 @@ function createBot(opts) {
       if (!guild) setup(d).catch(e => { setStatus({ state: 'error', error: 'Setup failed: ' + e.message + (e.status === 403 ? ' (give the bot the permissions in the invite link)' : '') }); log(e.message); });
     } else if (t === 'INTERACTION_CREATE') onInteraction(d);
     else if (t === 'MESSAGE_CREATE' && st.channels.req && d.channel_id === st.channels.req) onRequestMessage(d);
-    else if (t === 'MESSAGE_CREATE') { if (st.channels.ann && d.channel_id === st.channels.ann && updateVersion(d) != null) setTimeout(() => archiveUpdates().then(() => cleanAnnouncements()).catch(e => log('announcements', e.message)), 3000); else onSyncMessage(d); }
+    else if (t === 'MESSAGE_CREATE') {
+      if (st.channels.ann && d.channel_id === st.channels.ann && updateVersion(d) != null)
+        setTimeout(() => creditUpdate(d).catch(e => log('credits', e.message)).then(() => archiveUpdates()).then(() => cleanAnnouncements()).catch(e => log('announcements', e.message)), 3000);
+      else onSyncMessage(d);
+    }
     else if (t === 'GUILD_MEMBER_ADD') onMemberAdd(d);
+    else if (t === 'GUILD_MEMBER_REMOVE' && d.user) { delete st.subs[d.user.id]; delete st.links[d.user.id]; opts.save(); feeds.onMemberRemove(d.user.id).catch(e => log('left', e.message)); }
   }
 
   extras = require('./bot-extras.js').createExtras({ api, st, opts, log, followed, mentionFor, ensureRole, cleanList, sleep, COLORS, etParts,
     getGuild: () => guild, getBot: () => botUser, getApp: () => appId, stocksPicker, channel: (k) => st.channels[k],
     downloadChannel: (n) => st.guides && st.guides[n] && st.guides[n].ch, helpChannel: () => st.channels.help,
-    latestNews: (t) => alpacaNews(t, 5), setSource: (k, v) => { status.sources[k] = v; setStatus({}); } });
+    latestNews: (t) => alpacaNews(t, 5), setSource: (k, v) => { status.sources[k] = v; setStatus({}); },
+    holders, userTickers, feedSend: (uid, body, o) => feeds.send(uid, body, o) });
+  feeds = require('./bot-feeds.js').createFeeds({ api, st, opts, log, sleep, COLORS, getGuild: () => guild, getBot: () => botUser,
+    sendFiles: (...a) => extras.sendFiles(...a) });
   connect();
   startNews();
   setTimeout(pollSec, 20000);
@@ -1181,7 +1417,7 @@ function createBot(opts) {
 
   return {
     status: () => ({ ...status }),
-    _test: { queue, flush, cleanFeeds, digestEmbed, setupTickets, onInteraction, cleanTickets, st: () => st, setApp: (a) => { appId = a; }, about, storyEmbed, setupDownloads, cleanAnnouncements, archiveUpdates, setupHistory, onRequestMessage, onInteraction, pollBuilds, setGuild: (g, u) => { guild = g; botUser = u; } },
+    _test: { setup, creditUpdate, recap, renderRoadmap, organize, feeds: () => feeds, dispatch, pollPrices, queue, flush, cleanFeeds, digestEmbed, setupTickets, onInteraction, cleanTickets, st: () => st, setApp: (a) => { appId = a; }, about, storyEmbed, setupDownloads, cleanAnnouncements, archiveUpdates, setupHistory, onRequestMessage, onInteraction, pollBuilds, setGuild: (g, u) => { guild = g; botUser = u; } },
     syncOwner,
     update(o) { Object.assign(opts, o); },
     stop() {

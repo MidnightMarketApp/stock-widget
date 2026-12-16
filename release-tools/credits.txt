@@ -1,0 +1,7 @@
+# Who suggested what's in each update. The Discord bot reads this when an update is announced,
+# tags these people in the #announcements post, marks their suggestion shipped and tells them in their ticket.
+# One line per version: the version, a colon, then ticket numbers (from the ticket channel, like idea-0012 -> 12)
+# or Discord user ids, separated by spaces or commas. Example:
+#   1.13.0: 12, 15
+# You don't have to fill this in: the bot also matches approved suggestions to the update notes by itself
+# (and "#0012" in the notes counts too). Use this file when the notes word it differently.

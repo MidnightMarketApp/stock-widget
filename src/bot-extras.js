@@ -9,6 +9,8 @@ const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 const money = (v) => v == null || !isFinite(v) ? '—' : '$' + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const signed = (v) => (v >= 0 ? '+' : '−') + money(v);
 const pctS = (v) => v == null || !isFinite(v) ? '—' : (v >= 0 ? '+' : '−') + Math.abs(v * 100).toFixed(2) + '%';
+// the largest companies: used for market-wide posts so nobody's own holdings are shown to the server
+const MEGA = ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL', 'META', 'TSLA', 'AVGO', 'AMD', 'NFLX', 'JPM', 'LLY', 'COST', 'PLTR', 'ORCL'];
 const RANGES = { '1D': ['1d', 'today'], '1W': ['5d', 'past week'], '1M': ['1mo', 'past month'], '3M': ['3mo', 'past 3 months'], '6M': ['6mo', 'past 6 months'], 'YTD': ['ytd', 'this year'], '1Y': ['1y', 'past year'], '5Y': ['5y', 'past 5 years'] };
 
 // ---------- chart card (HTML → PNG through a hidden window on the PC) ----------
@@ -101,10 +103,10 @@ function createExtras(ctx) {
   // ---------- setup: tools panel, welcome, live stats ----------
   async function setup(chans, everyone, newsCat) {
     const g = guild(), b = bot();
-    const find = (n, type = 0) => chans.find(c => c.name === n && c.type === type);
+    const find = (n, type = 0) => chans.find(c => String(c.name).replace(/^.*┃/, '') === n && c.type === type);
     const readOnly = [{ id: everyone, type: 0, deny: String(P.send | P.threads), allow: String(P.view | P.history) },
       { id: b.id, type: 1, allow: String(P.view | P.send | P.embed | P.attach | P.history), deny: '0' }];
-    const mk = async (name, topic, parent, extra = {}) => find(name, extra.type ?? 0) || api('POST', `/guilds/${g.id}/channels`, { name, type: 0, topic, parent_id: parent, permission_overwrites: readOnly, ...extra });
+    const mk = async (name, topic, parent, extra = {}) => chans.find(c => c.id === X.ch[name === 'stock-tools' ? 'tools' : 'start']) || find(name, extra.type ?? 0) || api('POST', `/guilds/${g.id}/channels`, { name, type: 0, topic, parent_id: parent, permission_overwrites: readOnly, ...extra });
     // tools panel
     const tools = await mk('stock-tools', 'Click a button to chart a stock, set a price alert, pick your stocks or join the weekly contest. No typing needed.', newsCat && newsCat.id);
     X.ch.tools = tools.id;
@@ -117,9 +119,9 @@ function createExtras(ctx) {
     if (!cat) cat = await api('POST', `/guilds/${g.id}/channels`, { name: '📊 LIVE MARKET', type: 4, position: 0,
       permission_overwrites: [{ id: everyone, type: 0, deny: String(P.connect), allow: String(P.view) }, { id: b.id, type: 1, allow: String(P.view | P.manageChannels | P.connect) }] });
     X.ch.statCat = cat.id;
-    for (const key of ['spx', 'ndx', 'mkt']) {
+    for (const key of ['spx', 'ndx', 'mkt', 'mem']) {
       if (X.ch[key] && chans.some(c => c.id === X.ch[key])) continue;
-      const c = await api('POST', `/guilds/${g.id}/channels`, { name: { spx: '📈 S&P 500', ndx: '💻 Nasdaq', mkt: '🌙 Market' }[key], type: 2, parent_id: cat.id,
+      const c = await api('POST', `/guilds/${g.id}/channels`, { name: { spx: '📈 S&P 500', ndx: '💻 Nasdaq', mkt: '🌙 Market', mem: '👥 Members' }[key], type: 2, parent_id: cat.id,
         permission_overwrites: [{ id: everyone, type: 0, deny: String(P.connect), allow: String(P.view) }, { id: b.id, type: 1, allow: String(P.view | P.manageChannels | P.connect) }] });
       X.ch[key] = c.id;
     }
@@ -147,14 +149,14 @@ function createExtras(ctx) {
     await api('PUT', `/channels/${chId}/pins/${m.id}`).catch(() => {});
     X.panels[key] = { ch: chId, msg: m.id, v: PANEL_V };
   }
-  const PANEL_V = 1;
+  const PANEL_V = 2;
   const btn = (label, style, id, emoji) => ({ type: 2, label, style, custom_id: id, ...(emoji ? { emoji: { name: emoji } } : {}) });
   const toolsPanel = () => ({ embeds: [{ title: '🎛  Stock tools', color: COLORS.purple,
     description: 'Click a button. Everything you open here is only visible to you.',
     fields: [
       { name: '📈 Chart', value: 'A chart card for any stock, any range.', inline: true },
       { name: '🔔 Price alert', value: 'I DM you when a stock hits your price.', inline: true },
-      { name: '⭐ My stocks', value: 'Pick the stocks you get news for.', inline: true },
+      { name: '⭐ My stocks', value: 'Pick your stocks. News goes to your private feed.', inline: true },
       { name: '🎯 Weekly pick', value: 'Pick one stock. Best performer by Friday wins.', inline: true },
       { name: '🏆 Leaderboard', value: 'This week\'s returns from linked widgets (% only).', inline: true },
       { name: '📰 News', value: 'Latest headlines for any stock.', inline: true }
@@ -166,10 +168,10 @@ function createExtras(ctx) {
   const startPanel = () => ({ embeds: [{ title: '🌙  Welcome to Midnight Market', color: COLORS.purple,
     description: 'A live stock portfolio widget for Windows, Mac and iPhone, plus a server that keeps you on top of your stocks.\n\n**Get set up in 30 seconds:**',
     fields: [
-      { name: '1. Pick your stocks', value: 'Get pinged when news breaks for them.' },
-      { name: '2. Get the widget', value: 'Free for Windows, Mac and iPhone. Updates itself.' },
-      { name: '3. Explore', value: 'Charts, price alerts and the weekly pick contest live in #stock-tools.' }
-    ] }],
+      { name: '1. Pick your stocks', value: 'You get your own private news channel under **📰 YOUR NEWS**. Only you can see it, and only your stocks show up there.' },
+      { name: '2. Get the widget', value: 'Free for Windows, Mac and iPhone. Updates itself. Link it with `/link` and your news follows your holdings automatically.' },
+      { name: '3. Explore', value: 'The whole market in **🌎 market-pulse**, charts, alerts and the weekly pick contest in **🎛️ stock-tools**, and what\'s coming next in **🗺️ roadmap**.' }
+    ], footer: { text: 'Nobody can see which stocks you follow' } }],
     components: [{ type: 1, components: [btn('Pick my stocks', 1, 'mm:stocks', '⭐'), btn('Get the widget', 2, 'mm:widget', '⬇️'), btn('Need help?', 2, 'mm:help', '🎫')] }] });
 
   // ---------- buttons and forms ----------
@@ -300,6 +302,7 @@ function createExtras(ctx) {
     const [spx, ndx] = await Promise.all([quoteSafe('^GSPC'), quoteSafe('^IXIC')]);
     const name = (lbl, q) => `${q && dayPct(q) >= 0 ? '📈' : '📉'} ${lbl} ${q ? pctS(dayPct(q)) : ''}`.trim();
     const want = { spx: name('S&P', spx), ndx: name('Nasdaq', ndx), mkt: `${sess === 'Open' ? '🟢' : sess === 'Closed' ? '⚫' : '🌙'} Market ${sess}` };
+    try { const g = await api('GET', `/guilds/${guild().id}?with_counts=true`); if (g.approximate_member_count) want.mem = `👥 Members: ${g.approximate_member_count}`; } catch {}
     X.statNames = X.statNames || {};
     for (const k of Object.keys(want)) {
       if (!X.ch[k] || X.statNames[k] === want[k]) continue;
@@ -330,22 +333,30 @@ function createExtras(ctx) {
   async function briefing() {
     const f = [['ES=F', 'S&P futures'], ['NQ=F', 'Nasdaq futures'], ['YM=F', 'Dow futures']];
     const fut = (await Promise.all(f.map(([s]) => quoteSafe(s)))).map((q, k) => q ? `${dayPct(q) >= 0 ? '🟢' : '🔴'} ${f[k][1]} **${pctS(dayPct(q))}**` : null).filter(Boolean);
-    const movers = [];
-    for (const s of [...followed()]) { const q = await quoteSafe(s); if (q && q.extPrice != null && q.price) movers.push({ s, p: (q.extPrice - q.price) / q.price }); await sleep(80); }
-    movers.sort((a, b) => Math.abs(b.p) - Math.abs(a.p));
+    const pre = async (list) => { const out = []; for (const s of list) { const q = await quoteSafe(s); if (q && q.extPrice != null && q.price) out.push({ s, p: (q.extPrice - q.price) / q.price }); await sleep(80); } return out.sort((a, b) => Math.abs(b.p) - Math.abs(a.p)); };
+    const mv = (m) => `${m.p >= 0 ? '🚀' : '📉'} **$${m.s}** ${pctS(m.p)}`;
+    // market-wide, in #market-pulse
+    const big = await pre(MEGA);
+    await api('POST', `/channels/${ctx.channel('moves')}/messages`, { allowed_mentions: { parse: [] }, embeds: [{ title: '☀️ Good morning: market briefing', color: COLORS.gold, timestamp: new Date().toISOString(),
+      fields: [{ name: 'Futures', value: fut.join('\n') || 'Not available' },
+        { name: 'Pre-market movers (largest companies)', value: big.slice(0, 6).map(mv).join('\n') || 'Quiet so far' }],
+      footer: { text: 'Market opens 9:30 AM ET · your own stocks are in your private feed' } }] });
+    // personal, in each private feed: their pre-market movers and earnings today
+    const all = await pre([...followed()]);
     const today = (X.earnings || {})[etParts().day] || [];
-    const embed = { title: '☀️ Good morning: market briefing', color: COLORS.gold, timestamp: new Date().toISOString(),
-      fields: [
-        { name: 'Futures', value: fut.join('\n') || 'Not available' },
-        { name: 'Pre-market movers (stocks people follow)', value: movers.slice(0, 6).map(m => `${m.p >= 0 ? '🚀' : '📉'} **$${m.s}** ${pctS(m.p)}`).join('\n') || 'Quiet so far' },
-        ...(today.length ? [{ name: '📅 Earnings today', value: today.map(e => `**$${e.sym}** ${e.time}`).join('\n') }] : [])
-      ], footer: { text: 'Market opens 9:30 AM ET' } };
-    const m = mentionFor(today.map(e => e.sym));
-    await api('POST', `/channels/${ctx.channel('moves')}/messages`, { content: m.content || undefined, allowed_mentions: m.allowed_mentions, embeds: [embed] });
+    for (const [uid, mine] of ctx.holders([...followed()])) {
+      const moves = all.filter(m => mine.includes(m.s)).slice(0, 8), earn = today.filter(e => mine.includes(e.sym));
+      if (!moves.length && !earn.length) continue;
+      await ctx.feedSend(uid, { embeds: [{ title: '☀️ Your stocks before the open', color: COLORS.gold, timestamp: new Date().toISOString(),
+        fields: [...(moves.length ? [{ name: 'Pre-market', value: moves.map(mv).join('\n') }] : []),
+          ...(earn.length ? [{ name: '📅 Reporting earnings today', value: earn.map(e => `**$${e.sym}** ${e.time}`).join('\n') }] : [])],
+        footer: { text: 'Only you can see this' } }] }, { ping: earn.length > 0 }).catch(e => log('brief', e.message));
+      await sleep(300);
+    }
   }
   async function earningsWeek() {
     const f = followed(); if (!f.size) return;
-    const out = {}; const lines = [];
+    const out = {};
     const start = new Date(etParts().day + 'T12:00:00Z');
     for (let k = 0; k < 5; k++) {
       const d = new Date(start); d.setUTCDate(d.getUTCDate() + k); const ds = d.toISOString().slice(0, 10);
@@ -361,13 +372,19 @@ function createExtras(ctx) {
       await sleep(400);
     }
     X.earnings = out; save();
-    for (const [ds, list] of Object.entries(out)) lines.push(`**${new Date(ds + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}**\n` + list.map(e => `• $${e.sym} ${e.time}`).join('\n'));
-    if (!lines.length) return;
-    await api('POST', `/channels/${ctx.channel('moves')}/messages`, { embeds: [{ title: '📅 Earnings this week', description: lines.join('\n\n'), color: COLORS.blue, footer: { text: 'Stocks people here follow' } }] });
+    // each person gets the week's earnings for their own stocks, privately
+    for (const [uid, mine] of ctx.holders([...f])) {
+      const days = Object.entries(out).map(([ds, list]) => [ds, list.filter(e => mine.includes(e.sym))]).filter(([, l]) => l.length);
+      if (!days.length) continue;
+      await ctx.feedSend(uid, { embeds: [{ title: '📅 Your stocks reporting earnings this week', color: COLORS.blue,
+        description: days.map(([ds, l]) => `**${new Date(ds + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}**\n` + l.map(e => `• $${e.sym} ${e.time}`).join('\n')).join('\n\n'),
+        footer: { text: 'Only you can see this' } }] }).catch(e => log('earnings feed', e.message));
+      await sleep(300);
+    }
   }
   async function dailyPoll() {
     let best = null;
-    for (const s of [...followed()]) { const q = await quoteSafe(s); const p = dayPct(q); if (p != null && (!best || Math.abs(p) > Math.abs(best.p))) best = { s, p }; await sleep(80); }
+    for (const s of MEGA) { const q = await quoteSafe(s); const p = dayPct(q); if (p != null && (!best || Math.abs(p) > Math.abs(best.p))) best = { s, p }; await sleep(80); }
     if (!best || Math.abs(best.p) < 0.02) return;   // only when something is really moving
     await api('POST', `/channels/${ctx.channel('moves')}/messages`, { poll: {
       question: { text: `$${best.s} is ${best.p >= 0 ? 'up' : 'down'} ${Math.abs(best.p * 100).toFixed(1)}% this morning. Where does it close?` },

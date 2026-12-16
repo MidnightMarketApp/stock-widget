@@ -53,3 +53,15 @@ or is too vague to build, do not build it: set its build status to `failed` with
 4. If the owner replies "publish" (or yes) in this conversation, do step 2 for that request right away.
    If they ask for changes, make them on the same branch and send new screenshots.
 5. Never publish to `main` without the owner's OK (a `publish` status, or a yes from them in the conversation).
+
+## Crediting the person who suggested a feature
+When an update ships an idea from a Discord suggestion ticket, the bot tags that person in the #announcements post,
+marks the suggestion shipped on the 🗺️ roadmap and tells them in their ticket. It finds the match by itself when the
+"What's new" line (release-tools/whatsnew.txt) uses the main words of the suggestion (for example "weighted forward P/E").
+To be sure, add a line to release-tools/credits.txt with the version and the ticket number, like `1.13.0: 5`.
+Approved suggestions, with their ticket numbers and the suggester's Discord id, are in feature-requests.json on the owner's PC.
+
+## Discord: who sees what
+News about stocks is private. Each member gets their own channel under 📰 YOUR NEWS that only they can see, with only
+the stocks they follow. Never post someone's stocks in a shared channel, and don't bring back $TICKER roles.
+Shared channels (🌎 market-pulse, 🎛️ stock-tools) only show market-wide things and the largest companies.
