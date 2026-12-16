@@ -1794,7 +1794,15 @@ html.ios-app .hdr { padding-right: max(18px, env(safe-area-inset-right, 0px)); }
   // ----- the store (kept by the native app in the shared App Group, so the home screen widgets see it too) -----
   let data = null;
   let saveTimer = null;
-  function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => nativeCall('save', { json: JSON.stringify(data) }), 200); }
+  async function flushSave() {
+    clearTimeout(saveTimer);
+    const ok = await nativeCall('save', { json: JSON.stringify(data) });
+    if (ok === false) throw new Error('Native storage rejected the save');
+  }
+  function save() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => flushSave().catch(() => send('ui:toast', 'Could not save changes on this device.')), 200);
+  }
 
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
 
@@ -2046,6 +2054,8 @@ function parseFidelityActivity(text) {
   }
   return out;
 }
+
+const rolledFrom = {};
 
 function applyTrades(list, fallback) {
   const receipts = list.divs || [];
@@ -2493,10 +2503,36 @@ ipcMain.handle('store:set', (_e, patch) => {
   }
   const api = {
     getStore: async () => { await ready; return invoke('store:get'); },
-    setStore: async (patch) => { await ready; return invoke('store:set', patch); },
+    setStore: async (patch) => {
+      await ready;
+      if (!patch?.accounts) return invoke('store:set', patch);
+      // Done must reach the shared store even if the app is backgrounded immediately.
+      const previous = data;
+      let pending;
+      try {
+        const result = ipc['store:set']({}, patch);
+        pending = data;
+        await flushSave();
+        for (const a of ACCOUNTS) delete rolledFrom[a];
+        return result;
+      } catch (err) {
+        // Keep the editor's draft for retry, without committing a failed
+        // write on the next unrelated save or reverting a newer operation.
+        if (data === pending) data = previous;
+        send('ui:toast', 'Could not save holdings. Tap Done to retry.');
+        throw err;
+      }
+    },
     fetchQuotes: (s) => invoke('quotes:fetch', s),
     importFidelity: () => invoke('import:fidelity'),
-    importActivity: (a) => invoke('import:activity', a),
+    importActivity: async (a) => {
+      await ready;
+      // Unlike Electron, this bridge shares objects with the editor. Keep its
+      // pre-import snapshots intact so rollDrafts can see which shares changed.
+      data.accounts = { ...data.accounts };
+      data.holdingsAsOf = { ...data.holdingsAsOf };
+      return invoke('import:activity', a);
+    },
     clearTrades: () => invoke('trades:clear'),
     stockInfo: (s) => invoke('info:get', s),
     zacks: (s,epsOnly=false) => invoke('zacks:get', s,epsOnly),
@@ -2508,7 +2544,7 @@ ipcMain.handle('store:set', (_e, patch) => {
     discordLink: (code) => invoke('discord:link', code),
     discordUnlink: () => invoke('discord:unlink'),
     notify: (title, body) => { nativeCall('notify', { title, body }); },
-    version: async () => 'v' + (await nativeCall('version')) + ' (screens 72)',
+    version: async () => 'v' + (await nativeCall('version')) + ' (screens 72.1)',
     checkUpdates: () => { nativeCall('checkUpdates'); },
     kvGet: (k) => nativeCall('kvGet', { key: String(k) }).then(v => v == null ? null : JSON.parse(v)).catch(() => null),
     kvSet: (k, v) => nativeCall('kvSet', { key: String(k), value: JSON.stringify(v) }),

@@ -48,7 +48,15 @@
   // ----- the store (kept by the native app in the shared App Group, so the home screen widgets see it too) -----
   let data = null;
   let saveTimer = null;
-  function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => nativeCall('save', { json: JSON.stringify(data) }), 200); }
+  async function flushSave() {
+    clearTimeout(saveTimer);
+    const ok = await nativeCall('save', { json: JSON.stringify(data) });
+    if (ok === false) throw new Error('Native storage rejected the save');
+  }
+  function save() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => flushSave().catch(() => send('ui:toast', 'Could not save changes on this device.')), 200);
+  }
 
   /*__MAIN__*/
 
@@ -66,10 +74,36 @@
   }
   const api = {
     getStore: async () => { await ready; return invoke('store:get'); },
-    setStore: async (patch) => { await ready; return invoke('store:set', patch); },
+    setStore: async (patch) => {
+      await ready;
+      if (!patch?.accounts) return invoke('store:set', patch);
+      // Done must reach the shared store even if the app is backgrounded immediately.
+      const previous = data;
+      let pending;
+      try {
+        const result = ipc['store:set']({}, patch);
+        pending = data;
+        await flushSave();
+        for (const a of ACCOUNTS) delete rolledFrom[a];
+        return result;
+      } catch (err) {
+        // Keep the editor's draft for retry, without committing a failed
+        // write on the next unrelated save or reverting a newer operation.
+        if (data === pending) data = previous;
+        send('ui:toast', 'Could not save holdings. Tap Done to retry.');
+        throw err;
+      }
+    },
     fetchQuotes: (s) => invoke('quotes:fetch', s),
     importFidelity: () => invoke('import:fidelity'),
-    importActivity: (a) => invoke('import:activity', a),
+    importActivity: async (a) => {
+      await ready;
+      // Unlike Electron, this bridge shares objects with the editor. Keep its
+      // pre-import snapshots intact so rollDrafts can see which shares changed.
+      data.accounts = { ...data.accounts };
+      data.holdingsAsOf = { ...data.holdingsAsOf };
+      return invoke('import:activity', a);
+    },
     clearTrades: () => invoke('trades:clear'),
     stockInfo: (s) => invoke('info:get', s),
     zacks: (s,epsOnly=false) => invoke('zacks:get', s,epsOnly),
