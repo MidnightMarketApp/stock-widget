@@ -4,7 +4,7 @@ const WSLite = require('./ws-lite');
 const crypto = require('crypto');
 
 const API = 'https://discord.com/api/v10';
-const INTENTS = 1 | 2 | 512 | 32768;   // GUILDS, GUILD_MEMBERS, GUILD_MESSAGES, MESSAGE_CONTENT
+const INTENTS = 1 | 2 | 128 | 512 | 32768;   // GUILDS, GUILD_MEMBERS, GUILD_VOICE_STATES, GUILD_MESSAGES, MESSAGE_CONTENT
 const UA = 'Midnight Market Widget MidnightMarketApp@users.noreply.github.com';   // SEC asks for a name and contact email
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const TICKER = /^[A-Z][A-Z0-9.\-]{0,9}$/;
@@ -105,7 +105,7 @@ function createBot(opts) {
     return out;
   };
   const mentionFor = () => ({ content: '', allowed_mentions: { parse: [] } });   // no role pings any more (kept for old callers)
-  let feeds = null, plus = null;
+  let feeds = null, plus = null, expr = null;
 
   // ---------- setup (roles, channels) ----------
   const PULSE_TOPIC = 'The whole market at a glance: morning briefing, open and close for the big indexes, the day\'s biggest movers and polls. News for YOUR stocks is in your private channel under 📰 YOUR NEWS.';
@@ -182,6 +182,8 @@ function createBot(opts) {
     await organize(everyone).catch(e => { log('organize', e.message); status.sources.layout = 'error: ' + e.message; });
     await serverNote().catch(e => log('server note', e.message));
     await plus.setup(await api('GET', `/guilds/${guild.id}/channels`), everyone).catch(e => log('plus', e.message));
+    expr.initVoice(g.voice_states);
+    await expr.setup(await api('GET', `/guilds/${guild.id}/channels`), everyone, { ...guild, features: g.features || [] }).catch(e => log('expressions', e.message));
     // ideas that shipped before levels existed still earn their XP and badge (once)
     for (const r of Object.values(st.requests)) if (r.status === 'shipped' && r.user && !r.xpGiven) {
       r.xpGiven = true; await plus.badge(r.user, plus.IDEA_BADGE).catch(() => {}); await plus.award(r.user, 150, 'a suggestion shipped').catch(() => {});
@@ -220,6 +222,7 @@ function createBot(opts) {
       { name: 'link', description: 'Auto-follow the stocks in your Midnight Market widget' },
       { name: 'mynews', description: 'Open your private news feed (only you can see it)' },
       { name: 'rank', description: 'Your level, XP and next role' },
+      { name: 'start', description: 'Pick your devices and stocks again (the join questions)' },
       { name: 'levels', description: 'The top levels in the server' },
       { name: 'unlink', description: 'Stop auto-following from your widget' },
       { name: 'chart', description: 'A chart card for any stock', options: [{ type: 3, name: 'ticker', description: 'Ticker, like NVDA', required: true },
@@ -394,6 +397,7 @@ function createBot(opts) {
           return reply(i, { content: `**You follow:** ${list(userTickers(uid))}` + ((u.auto || []).length ? `\nFrom your widget: ${list(u.auto)}` : '') + feedNote(uid) + '\nOnly you can see this list.' });
         }
         if (name === 'stocks') return stocksPicker(i, uid);
+        if (name === 'start') return expr.restart(i, uid);
         if (name === 'rank' || name === 'levels') return plus.onCommand(i, name, uid, (i.member && (i.member.nick || (i.member.user && (i.member.user.global_name || i.member.user.username)))) || 'You');
         if (name === 'mynews') {
           if (!userTickers(uid).length) return reply(i, { content: 'Pick some stocks first with `/stocks` or `/follow NVDA`, and your private feed appears under 📰 YOUR NEWS.' });
@@ -422,6 +426,7 @@ function createBot(opts) {
         }
       }
       if (i.type === 3 && i.data.custom_id === 'fd:ping') return feeds.onInteraction(i, uid);
+      if (i.type === 3 && /^ob:/.test(i.data.custom_id || '')) return expr.onInteraction(i, uid);
       if ((i.type === 3 || i.type === 5) && /^tk:/.test(i.data.custom_id || '')) return onTicket(i, uid);
       if ((i.type === 3 || i.type === 5) && /^mm:/.test(i.data.custom_id || '')) return extras.onInteraction(i, uid);
       if (i.type === 3 && /^fr:/.test(i.data.custom_id)) return onRequestButton(i, uid);
@@ -458,6 +463,7 @@ function createBot(opts) {
 
   async function onMemberAdd(m) {
     extras.welcome(m);
+    expr.welcome(m).catch(e => log('join questions', e.message));
     if (st.channels.friends && m.user && !m.user.bot) api('PUT', `/guilds/${m.guild_id}/members/${m.user.id}/roles/${st.channels.friends}`).catch(e => log(e.message));
   }
 
@@ -1130,6 +1136,7 @@ function createBot(opts) {
     flush(m >= 7 * 60 && m < 7 * 60 + 5 && st.queue.some(q => q.held)).catch(e => log('digest', e.message));
     extras.tick().catch(e => log('extras tick', e.message));
     if (plus) plus.tick().catch(e => log('plus tick', e.message));
+    expr.tick().catch(e => log('bell', e.message)); expr.retry().catch(e => log('expressions', e.message));
     flushTimer = setTimeout(flushLoop, 60 * 1000);
   }
 
@@ -1335,18 +1342,21 @@ function createBot(opts) {
   // the big names everyone can see in #market-pulse (nobody's personal holdings)
   const INDEXES = [['^GSPC', 'S&P 500'], ['^IXIC', 'Nasdaq'], ['^DJI', 'Dow'], ['^RUT', 'Russell 2000']];
   const MEGA = ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL', 'META', 'TSLA', 'AVGO', 'AMD', 'NFLX', 'JPM', 'LLY', 'COST', 'PLTR', 'ORCL'];
-  const line = (x) => `${x.p >= 0 ? '🟢' : '🔴'} \`${('$' + x.t).padEnd(7)}${('$' + x.q.price.toFixed(2)).padStart(10)}  ${fmt(x.p).padStart(8)}\``;
+  const EM = (n, f) => (expr ? expr.em(n, f) : f);
+  const line = (x) => `${x.p >= 0 ? EM('up', '🟢') : EM('down', '🔴')} \`${('$' + x.t).padEnd(7)}${('$' + x.q.price.toFixed(2)).padStart(10)}  ${fmt(x.p).padStart(8)}\``;
   async function recap(kind) {
     // market-wide: indexes and the biggest movers among the largest companies
-    const idx = [];
-    for (const [sym, name] of INDEXES) { try { const q = await opts.getQuote(sym); if (q && pct(q) != null) idx.push(`${pct(q) >= 0 ? '🟢' : '🔴'} **${name}** ${fmt(pct(q))}`); } catch {} await sleep(120); }
+    const idx = []; let spx = null;
+    for (const [sym, name] of INDEXES) { try { const q = await opts.getQuote(sym); if (q && pct(q) != null) { if (sym === '^GSPC') spx = pct(q); idx.push(`${pct(q) >= 0 ? EM('greencandle', '🟢') : EM('redcandle', '🔴')} **${name}** ${fmt(pct(q))}`); } } catch {} await sleep(120); }
     const big = (await quotesFor(MEGA)).sort((a, b) => Math.abs(b.p) - Math.abs(a.p)).slice(0, 6).sort((a, b) => b.p - a.p);
     if (idx.length || big.length) {
       const up = big.filter(x => x.p >= 0).length;
-      await post({ title: kind === 'open' ? '🔔 The market is open' : '🌙 The market is closed', color: up >= big.length / 2 ? COLORS.green : COLORS.red,
+      await post({ title: kind === 'open' ? `${EM('openbell', '🔔')} The market is open` : `${EM('mooning', '🌙')} The market is closed`, color: up >= big.length / 2 ? COLORS.green : COLORS.red,
         fields: [{ name: 'Indexes', value: idx.join('\n') || 'Not available' },
           ...(big.length ? [{ name: kind === 'open' ? 'Biggest early movers' : 'Biggest movers today', value: big.map(line).join('\n') }] : [])],
         footer: { text: kind === 'open' ? 'Since yesterday\'s close' : 'Today' }, timestamp: new Date().toISOString() }).catch(e => log('pulse', e.message));
+      // a big day for the S&P 500 gets a sticker under the close
+      if (kind === 'close' && spx != null && Math.abs(spx) >= 1 && expr) await expr.sticker(st.channels.moves, spx >= 2 ? 'so_back' : spx >= 1 ? 'bull_run' : spx <= -2 ? 'so_over' : 'bear_market');
     }
     // personal: each person's own stocks, in their private feed
     const qs = await quotesFor([...followed()].sort());
@@ -1605,6 +1615,7 @@ function createBot(opts) {
       else onSyncMessage(d);
     }
     else if (t === 'GUILD_MEMBER_ADD') onMemberAdd(d);
+    else if (t === 'VOICE_STATE_UPDATE') expr.onVoiceState(d);
     else if (t === 'GUILD_MEMBER_REMOVE' && d.user) { delete st.subs[d.user.id]; delete st.links[d.user.id]; opts.save(); feeds.onMemberRemove(d.user.id).catch(e => log('left', e.message)); }
   }
 
@@ -1615,7 +1626,11 @@ function createBot(opts) {
     holders, userTickers, feedSend: (uid, body, o) => feeds.send(uid, body, o), award: (uid, n, why) => plus && plus.award(uid, n, why) });
   plus = require('./bot-plus.js').createPlus({ api, st, opts, log, sleep, COLORS, etParts, holders, followed, ensureRole, getGuild: () => guild, getBot: () => botUser,
     channel: (k) => st.channels[k], feedSend: (uid, body, o) => feeds.send(uid, body, o), setSource: (k, v) => { status.sources[k] = v; setStatus({}); },
-    isQuietChannel: (id) => id === st.channels.sync || Object.values(st.feeds || {}).some(f => f.ch === id) });
+    em: (n, f) => (expr ? expr.em(n, f) : f), isQuietChannel: (id) => id === st.channels.sync || Object.values(st.feeds || {}).some(f => f.ch === id) });
+  expr = require('./bot-expressions.js').createExpressions({ api, st, opts, log, sleep, COLORS, etParts, ensureRole, getGuild: () => guild, getBot: () => botUser,
+    setSource: (k, v) => { status.sources[k] = v; setStatus({}); }, downloadChannel: (n) => st.guides && st.guides[n] && st.guides[n].ch,
+    feedEnsure: (uid) => feeds.ensure(uid), award: (uid, n, why) => plus && plus.award(uid, n, why),
+    gatewaySend: (p) => { try { ws && ws.send(JSON.stringify(p)); } catch (e) { log('gateway', e.message); } } });
   feeds = require('./bot-feeds.js').createFeeds({ api, st, opts, log, sleep, COLORS, getGuild: () => guild, getBot: () => botUser,
     sendFiles: (...a) => extras.sendFiles(...a) });
   connect();
@@ -1635,7 +1650,7 @@ function createBot(opts) {
 
   return {
     status: () => ({ ...status }),
-    _test: { plus: () => plus, extras: () => extras, onNews, healthCheck, onWidgetReport, ticketFollowups, analystAlert, insiderAlert, whyMoving, setup, creditUpdate, recap, renderRoadmap, organize, feeds: () => feeds, dispatch, pollPrices, queue, flush, cleanFeeds, digestEmbed, setupTickets, onInteraction, cleanTickets, st: () => st, setApp: (a) => { appId = a; }, about, storyEmbed, setupDownloads, cleanAnnouncements, archiveUpdates, setupHistory, onRequestMessage, onInteraction, pollBuilds, setGuild: (g, u) => { guild = g; botUser = u; } },
+    _test: { expr: () => expr, plus: () => plus, extras: () => extras, onNews, healthCheck, onWidgetReport, ticketFollowups, analystAlert, insiderAlert, whyMoving, setup, creditUpdate, recap, renderRoadmap, organize, feeds: () => feeds, dispatch, pollPrices, queue, flush, cleanFeeds, digestEmbed, setupTickets, onInteraction, cleanTickets, st: () => st, setApp: (a) => { appId = a; }, about, storyEmbed, setupDownloads, cleanAnnouncements, archiveUpdates, setupHistory, onRequestMessage, onInteraction, pollBuilds, setGuild: (g, u) => { guild = g; botUser = u; } },
     syncOwner,
     update(o) { Object.assign(opts, o); },
     stop() {

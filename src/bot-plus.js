@@ -81,7 +81,7 @@ function createPlus(ctx) {
     await setLevelRole(uid, u.lvl).catch(() => {});
     const role = [...LEVEL_ROLES].reverse().find(([L]) => u.lvl >= L);
     const unlocked = role && role[0] === u.lvl ? ` and unlocked **${role[1]}**` : '';
-    const text = `🎉 <@${uid}> reached **level ${u.lvl}**${unlocked}!${why ? ` (${why})` : ''}`;
+    const text = `${ctx.em ? ctx.em('rocket', '🎉') : '🎉'} <@${uid}> reached **level ${u.lvl}**${unlocked}!${why ? ` (${why})` : ''}`;
     // every level-up goes to the one 🏆 level-ups channel, never the channel they were chatting in or their private feed
     if (P.levelCh) await api('POST', `/channels/${P.levelCh}/messages`, { content: text, allowed_mentions: { users: [uid] } }).catch(e => log('level post', e.message));
     return u.lvl;

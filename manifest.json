@@ -1,6 +1,6 @@
 {
-  "version": 70,
-  "name": "1.14.5",
+  "version": 71,
+  "name": "1.14.6",
   "files": [
     {
       "path": "assets/bot-avatar.png",
@@ -11,12 +11,140 @@
       "sha256": "07fb38d2dcbc9b3d5dfc5229402a0a6c76a89dbad5b4bc2e2ea4b8a9ac2aee32"
     },
     {
+      "path": "assets/bot-emoji-bagholder.png",
+      "sha256": "cdf2ac010631f5483729f34b0474511bd143f94d35deeb1a1e12751063a64ef4"
+    },
+    {
+      "path": "assets/bot-emoji-bear.png",
+      "sha256": "bcad014e51ffc37e883598b62b0f6702e9c98f2d59f2f9c8a77ab902699248d7"
+    },
+    {
+      "path": "assets/bot-emoji-bull.png",
+      "sha256": "a0042ac61d85f158e39f43ae099214f54a3b88d926a75185a5f9e2f54f5b3173"
+    },
+    {
+      "path": "assets/bot-emoji-buy.png",
+      "sha256": "af3de685eab5523cfeefcf6e570ac8c2f39d9887843ef05181dcd75afeb516fd"
+    },
+    {
+      "path": "assets/bot-emoji-diamondhands.png",
+      "sha256": "3817138271dbafc02476ab9f95728b90582e92714f0460aa0deb63a72e55c0a6"
+    },
+    {
+      "path": "assets/bot-emoji-down.png",
+      "sha256": "ad6afd71d3476e1103476a67b2a2fb818031dfe749988c20a3c373ffbe37d2fb"
+    },
+    {
+      "path": "assets/bot-emoji-earnings.png",
+      "sha256": "d5d3a640248456704712cf5966cdaac4c50166833461799fb42e0d1fa70c1360"
+    },
+    {
+      "path": "assets/bot-emoji-greencandle.png",
+      "sha256": "0b5806e575369ca3f8a853812107e7fcd6f68596f007e761f74b134463f94bda"
+    },
+    {
+      "path": "assets/bot-emoji-hodl.png",
+      "sha256": "ffd6103587b44af1d69cc9849e574eb7c06afd41840ccaed168d6c6106cef79e"
+    },
+    {
+      "path": "assets/bot-emoji-money.png",
+      "sha256": "fe5bc27a950d7434881d60a8e8326e324123fc1519885f748cb2be4f96debfb1"
+    },
+    {
+      "path": "assets/bot-emoji-mooning.png",
+      "sha256": "53ed35e6313d006e606a53f09b7205c541f50ff99b9e768e98980f83bc11b29f"
+    },
+    {
+      "path": "assets/bot-emoji-notstonks.png",
+      "sha256": "1d1ff7a1d0445ceaa2055311e75012723895cf1b0273051112d68400ba5966d9"
+    },
+    {
+      "path": "assets/bot-emoji-openbell.png",
+      "sha256": "9f7a925782e5fb896b1bb83fa194174d69cb366e07444af8a2a74b7ba566f4b8"
+    },
+    {
+      "path": "assets/bot-emoji-paperhands.png",
+      "sha256": "7905775452b45d024f192cd2b9d8a4f1acf22baa17a1dc89eaad5a69bb67830c"
+    },
+    {
+      "path": "assets/bot-emoji-redcandle.png",
+      "sha256": "01cf640c6ca62730dcd32152e049bd3be2120abb9808ec5a4f19da89dbd08458"
+    },
+    {
+      "path": "assets/bot-emoji-rocket.png",
+      "sha256": "725eb09cde4f36fcbf5b85acdef6fc94182fdb8cecb3258d03551ecbff0695f1"
+    },
+    {
+      "path": "assets/bot-emoji-sell.png",
+      "sha256": "00bbc488dce229cb018d7911003950d58e141b28a0639d025129b5534f5310e6"
+    },
+    {
+      "path": "assets/bot-emoji-stonks.png",
+      "sha256": "a5904b9b8b11dbda53c7762f9349a42e20479f7dac4a38ed96fa5704d484b4b6"
+    },
+    {
+      "path": "assets/bot-emoji-tendies.png",
+      "sha256": "0ec8cdb3b9223289ff5de819306e9d3f225a01b391b52093951b5237ddbb6aef"
+    },
+    {
+      "path": "assets/bot-emoji-up.png",
+      "sha256": "c9beeff66d10bbd3cf34592ed76f724b12998d629f39a24c264479d47fda6f0d"
+    },
+    {
+      "path": "assets/bot-emoji-whale.png",
+      "sha256": "660c8b14ca50d780e53bec2b6d088fefba994e9a6c6be49a97b4521426509540"
+    },
+    {
       "path": "assets/bot-emoji.png",
       "sha256": "915c602832490d85786c4e62b8ecddc0b5c859907c1613939d675dad36805e3c"
     },
     {
       "path": "assets/bot-invite-banner.png",
       "sha256": "0464ffcb6c97a16b95610970b5dbaae39e8889bd15087115ed9c750795d2e9be"
+    },
+    {
+      "path": "assets/bot-sticker-bear_market.png",
+      "sha256": "fd4bf99bb5d301cddb75657186204ceb7c1ed2b357561b2a20961ec2f1c5df76"
+    },
+    {
+      "path": "assets/bot-sticker-bull_run.png",
+      "sha256": "09a209aeff0bf993473f2df46222a68acc4b58fcbd8d1bcd86891584aa8b87ba"
+    },
+    {
+      "path": "assets/bot-sticker-buy_the_dip.png",
+      "sha256": "32039279469bd76c7b8ca90071af1f644bad940adf98fc059ecf886e8fb0b05c"
+    },
+    {
+      "path": "assets/bot-sticker-diamond_hands.png",
+      "sha256": "7312dd21ac8368b5c535e43490fe5f252dbc0faf4e59e88106f03acf9fcc734d"
+    },
+    {
+      "path": "assets/bot-sticker-hodl.png",
+      "sha256": "fdf6de452f035616541a2c70d33dbee918bba8a8d96f3df4172a48bc93ff6800"
+    },
+    {
+      "path": "assets/bot-sticker-market_open.png",
+      "sha256": "9edee96ceca67a1abafed96fca1aa7f40cec60dd6f1e5f99bc3b6eb8bb32f6e4"
+    },
+    {
+      "path": "assets/bot-sticker-so_back.png",
+      "sha256": "a171a7871eecf03e000c3f7d7e0917c4bda46db9218bb0af604d20d5f6f77be4"
+    },
+    {
+      "path": "assets/bot-sticker-so_over.png",
+      "sha256": "f1f618f8e9b53d570f6c2960595bd0e8b75e70731d125d2a499c87f379214039"
+    },
+    {
+      "path": "assets/bot-sticker-stonks.png",
+      "sha256": "5d4e2eb5997a068298f93c98878c8fce3547c808a15a6043edc053f145021cb1"
+    },
+    {
+      "path": "assets/bot-sticker-tendies.png",
+      "sha256": "4fafd3186fa7d2f0ace5628c2223e6fcf59a32d6e493a0e0a97930235ec6052d"
+    },
+    {
+      "path": "assets/bot-sticker-to_the_moon.png",
+      "sha256": "6f2a75a346550acbe8f115c1abf988529341ed38a05185da75a3fdf078c48ab5"
     },
     {
       "path": "assets/icon.png",
@@ -32,11 +160,15 @@
     },
     {
       "path": "package.json",
-      "sha256": "1feb5a843d4e935836ab6e076ad57fd6791cb18b49fd7ff7aef3b4abf3944ef8"
+      "sha256": "f89eb25e13134aec62a950fd20e8d279d105e6dccfba9cc769b4a6302c893d01"
     },
     {
       "path": "preload.js",
       "sha256": "0fba938b99edffbb82214fcc8104e13e66aee2f3787aa8353cb4b38372615744"
+    },
+    {
+      "path": "src/bot-expressions.js",
+      "sha256": "84fb8f0bc3b4f956b14bb5259b67e3a5d53b70b2fb3058db1544796306bf7043"
     },
     {
       "path": "src/bot-extras.js",
@@ -48,11 +180,11 @@
     },
     {
       "path": "src/bot-plus.js",
-      "sha256": "a46af647fff40844da97ead8e7d5025daae48aee07b83e6c0dc29fe498f05908"
+      "sha256": "7de0049a8f59eeaadc6ff18ec8fc4b994c867167da093518158cae9378b41d4a"
     },
     {
       "path": "src/bot.js",
-      "sha256": "e8138218c6a557b5957a314d37142f3286caa1b7862fcf0d92df71e3a8df8508"
+      "sha256": "f0fc520007b24c283931b4fadfe37316ed9f6d6ff845dc14723b99402252efdf"
     },
     {
       "path": "src/index.html",
