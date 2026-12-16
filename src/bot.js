@@ -105,7 +105,7 @@ function createBot(opts) {
     return out;
   };
   const mentionFor = () => ({ content: '', allowed_mentions: { parse: [] } });   // no role pings any more (kept for old callers)
-  let feeds = null;
+  let feeds = null, plus = null;
 
   // ---------- setup (roles, channels) ----------
   const PULSE_TOPIC = 'The whole market at a glance: morning briefing, open and close for the big indexes, the day\'s biggest movers and polls. News for YOUR stocks is in your private channel under 📰 YOUR NEWS.';
@@ -181,6 +181,13 @@ function createBot(opts) {
     await extras.setup(await api('GET', `/guilds/${guild.id}/channels`), everyone, cat).catch(e => { log('extras', e.message); status.sources.extras = 'error: ' + e.message; });
     await organize(everyone).catch(e => { log('organize', e.message); status.sources.layout = 'error: ' + e.message; });
     await serverNote().catch(e => log('server note', e.message));
+    await plus.setup(await api('GET', `/guilds/${guild.id}/channels`), everyone).catch(e => log('plus', e.message));
+    // ideas that shipped before levels existed still earn their XP and badge (once)
+    for (const r of Object.values(st.requests)) if (r.status === 'shipped' && r.user && !r.xpGiven) {
+      r.xpGiven = true; await plus.badge(r.user, plus.IDEA_BADGE).catch(() => {}); await plus.award(r.user, 150, 'a suggestion shipped').catch(() => {});
+    }
+    opts.save();
+    plus.syncIssues(st.requests, reqTitle).catch(() => {});
     // credit the newest update post too, in case it went out while the bot was off
     try {
       const msgs = await api('GET', `/channels/${st.channels.ann}/messages?limit=20`);
@@ -212,6 +219,8 @@ function createBot(opts) {
       { name: 'news', description: 'Latest headlines for a stock', options: [{ type: 3, name: 'ticker', description: 'Ticker, like NVDA', required: true }] },
       { name: 'link', description: 'Auto-follow the stocks in your Midnight Market widget' },
       { name: 'mynews', description: 'Open your private news feed (only you can see it)' },
+      { name: 'rank', description: 'Your level, XP and next role' },
+      { name: 'levels', description: 'The top levels in the server' },
       { name: 'unlink', description: 'Stop auto-following from your widget' },
       { name: 'chart', description: 'A chart card for any stock', options: [{ type: 3, name: 'ticker', description: 'Ticker, like NVDA', required: true },
         { type: 3, name: 'range', description: 'Time range', required: false, choices: ['1D', '1W', '1M', '3M', '6M', '1Y', '5Y'].map(v => ({ name: v, value: v })) }] },
@@ -364,6 +373,7 @@ function createBot(opts) {
           return reply(i, { content: `**You follow:** ${list(userTickers(uid))}` + ((u.auto || []).length ? `\nFrom your widget: ${list(u.auto)}` : '') + feedNote(uid) + '\nOnly you can see this list.' });
         }
         if (name === 'stocks') return stocksPicker(i, uid);
+        if (name === 'rank' || name === 'levels') return plus.onCommand(i, name, uid, (i.member && (i.member.nick || (i.member.user && (i.member.user.global_name || i.member.user.username)))) || 'You');
         if (name === 'mynews') {
           if (!userTickers(uid).length) return reply(i, { content: 'Pick some stocks first with `/stocks` or `/follow NVDA`, and your private feed appears under 📰 YOUR NEWS.' });
           const ch = await feeds.ensure(uid);
@@ -586,7 +596,9 @@ function createBot(opts) {
             if (!st.ownerDm) st.ownerDm = (await api('POST', '/users/@me/channels', { recipient_id: guild.owner })).id;
             const res = await fetch(`${API}/channels/${st.ownerDm}/messages`, { method: 'POST', headers: { Authorization: 'Bot ' + opts.token }, body: form });
             if (!res.ok) log('preview dm', res.status, (await res.text()).slice(0, 200));
-          } else if (b.status === 'shipped' && r.ticket && st.tickets[r.ticket]) {
+          }
+          if (b.status === 'shipped' && plus && !r.xpGiven) { r.xpGiven = true; plus.badge(r.user, plus.IDEA_BADGE).catch(() => {}); plus.award(r.user, 150, 'a suggestion shipped').catch(() => {}); }
+          if (b.status === 'preview') { /* sent above */ } else if (b.status === 'shipped' && r.ticket && st.tickets[r.ticket]) {
             await api('POST', `/channels/${r.ticket}/messages`, { content: `🎉 <@${r.user}> your idea is live in **v${b.version || ''}**. Your widget updates itself within about 10 minutes.`, allowed_mentions: { users: [r.user] } }).catch(e => log('shipped', e.message));
           } else if (b.status === 'shipped' && st.channels.req) {
             await api('POST', `/channels/${st.channels.req}/messages`, { content: `🎉 <@${r.user}> your request is live in **v${b.version || ''}**. Your widget updates itself within about 10 minutes.`,
@@ -862,6 +874,7 @@ function createBot(opts) {
     if (!reposted) await api('POST', `/channels/${m.channel_id}/messages`, { content, message_reference: { message_id: m.id, fail_if_not_exists: false }, allowed_mentions: { users } }).catch(e => log('credit', e.message));
     for (const r of hit) {
       r.status = 'shipped'; r.version = version; r.shippedAt = Date.now();
+      await plus.badge(r.user, plus.IDEA_BADGE).catch(() => {}); await plus.award(r.user, 150, 'a suggestion shipped').catch(() => {});
       await refreshRequestCard(r);
       const msg = `🎉 <@${r.user}> your idea **${tidy(reqTitle(r), 90)}** is live in **v${version}**. Your widget updates itself within about 10 minutes.`;
       if (r.ticket && st.tickets[r.ticket]) await api('POST', `/channels/${r.ticket}/messages`, { content: msg, allowed_mentions: { users: [r.user] } }).catch(e => log('credit ticket', e.message));
@@ -872,7 +885,7 @@ function createBot(opts) {
 
   // ---------- 🗺️ roadmap: a live board of suggestions being built and recently shipped ----------
   let roadmapTimer = null;
-  function scheduleRoadmap() { clearTimeout(roadmapTimer); roadmapTimer = setTimeout(() => renderRoadmap().catch(e => log('roadmap', e.message)), 4000); }
+  function scheduleRoadmap() { clearTimeout(roadmapTimer); roadmapTimer = setTimeout(() => { renderRoadmap().catch(e => log('roadmap', e.message)); if (plus) plus.syncIssues(st.requests, reqTitle).catch(() => {}); }, 4000); }
   function roadmapBody() {
     const all = Object.values(st.requests);
     const who = (r) => r.user ? `<@${r.user}>` : (r.name || 'someone');
@@ -988,7 +1001,9 @@ function createBot(opts) {
   }
   const etParts = () => {
     const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short' }).formatToParts(new Date()).map(x => [x.type, x.value]));
-    return { day: `${p.year}-${p.month}-${p.day}`, mins: (+p.hour) * 60 + (+p.minute), weekend: p.weekday === 'Sat' || p.weekday === 'Sun' };
+    const day = `${p.year}-${p.month}-${p.day}`, H = require('./bot-plus.js');
+    // "weekend" means the market is closed all day (weekends and NYSE holidays); "early" is a 1 PM close
+    return { day, mins: (+p.hour) * 60 + (+p.minute), weekend: p.weekday === 'Sat' || p.weekday === 'Sun' || !!H.HOLIDAYS[day], holiday: H.HOLIDAYS[day] || null, early: !!H.EARLY_CLOSE[day] };
   };
   const quiet = () => { const m = etParts().mins; return m >= 21 * 60 || m < 7 * 60; };
   const SRC = { yahoo: ['📈', 'Yahoo Finance', 0x7b1fa2], benzinga: ['📰', 'Benzinga', COLORS.blue], sec: ['🏛', 'SEC filing', COLORS.gold],
@@ -1093,6 +1108,7 @@ function createBot(opts) {
     const m = etParts().mins;
     flush(m >= 7 * 60 && m < 7 * 60 + 5 && st.queue.some(q => q.held)).catch(e => log('digest', e.message));
     extras.tick().catch(e => log('extras tick', e.message));
+    if (plus) plus.tick().catch(e => log('plus tick', e.message));
     flushTimer = setTimeout(flushLoop, 60 * 1000);
   }
 
@@ -1123,6 +1139,11 @@ function createBot(opts) {
     const f = followed();
     const hit = (n.symbols || []).filter(s => f.has(s));
     if (!hit.length) return;
+    // earnings results ("EPS $1.85 Beats $1.78 Estimate") go straight to the people who own the stock
+    if (/\bEPS\b/.test(n.headline || '') && /Estimate/i.test(n.headline || '')) {
+      (async () => { const keep = []; for (const t of hit) if (await about(t, n.headline)) keep.push(t); const done = keep.length && await plus.earningsFromNews(keep, n); if (!done) queue({ tickers: hit, title: n.headline, url: n.url, summary: n.summary, source: 'benzinga', time: n.created_at }).catch(() => {}); })().catch(e => log('earnings', e.message));
+      return;
+    }
     // analyst rating changes go straight to the people who own the stock, not the hourly roundup
     const rating = /\b(upgrade[sd]?|downgrade[sd]?|initiate[sd]?|reiterate[sd]?|price target|PT (raised|lowered|cut)|raises? .{0,20}target|lowers? .{0,20}target|cuts? .{0,20}target|to (buy|sell|hold|outperform|underperform|overweight|underweight|neutral))\b/i;
     if (rating.test(n.headline || '') && !seenTitle(n.headline)) {
@@ -1334,8 +1355,9 @@ function createBot(opts) {
       const n = etParts();
       if (!n.weekend && st.channels.moves) {
         if (n.mins >= 9 * 60 + 31 && n.mins < 10 * 60 + 30 && st.recap.open !== n.day) { st.recap.open = n.day; opts.save(); await recap('open'); }
-        if (n.mins >= 16 * 60 + 1 && n.mins < 17 * 60 && st.recap.close !== n.day) { st.recap.close = n.day; opts.save(); await recap('close'); }
-        if (n.mins >= 9 * 60 + 35 && n.mins < 16 * 60 && followed().size) {
+        const closeAt = n.early ? 13 * 60 : 16 * 60;
+        if (n.mins >= closeAt + 1 && n.mins < closeAt + 60 && st.recap.close !== n.day) { st.recap.close = n.day; opts.save(); await recap('close'); }
+        if (n.mins >= 9 * 60 + 35 && n.mins < closeAt && followed().size) {
           st.recap.moves = { [n.day]: (st.recap.moves || {})[n.day] || {} };
           const done = st.recap.moves[n.day];
           for (const x of await quotesFor([...followed()])) {
@@ -1544,6 +1566,7 @@ function createBot(opts) {
   }
 
   function dispatch(t, d) {
+    if (t === 'MESSAGE_CREATE' && plus) { try { plus.onMessage(d); } catch (e) { log('xp', e.message); } }
     if (t === 'READY' || t === 'RESUMED') downSince = null;
     if (t === 'READY') {
       sessionId = d.session_id; resumeUrl = d.resume_gateway_url; botUser = d.user; appId = d.application.id;
@@ -1568,7 +1591,10 @@ function createBot(opts) {
     getGuild: () => guild, getBot: () => botUser, getApp: () => appId, stocksPicker, channel: (k) => st.channels[k],
     downloadChannel: (n) => st.guides && st.guides[n] && st.guides[n].ch, helpChannel: () => st.channels.help,
     latestNews: (t) => alpacaNews(t, 5), setSource: (k, v) => { status.sources[k] = v; setStatus({}); },
-    holders, userTickers, feedSend: (uid, body, o) => feeds.send(uid, body, o) });
+    holders, userTickers, feedSend: (uid, body, o) => feeds.send(uid, body, o), award: (uid, n, why) => plus && plus.award(uid, n, why) });
+  plus = require('./bot-plus.js').createPlus({ api, st, opts, log, sleep, COLORS, etParts, holders, followed, ensureRole, getGuild: () => guild, getBot: () => botUser,
+    channel: (k) => st.channels[k], feedSend: (uid, body, o) => feeds.send(uid, body, o), setSource: (k, v) => { status.sources[k] = v; setStatus({}); },
+    isQuietChannel: (id) => id === st.channels.sync || Object.values(st.feeds || {}).some(f => f.ch === id) });
   feeds = require('./bot-feeds.js').createFeeds({ api, st, opts, log, sleep, COLORS, getGuild: () => guild, getBot: () => botUser,
     sendFiles: (...a) => extras.sendFiles(...a) });
   connect();
@@ -1587,7 +1613,7 @@ function createBot(opts) {
 
   return {
     status: () => ({ ...status }),
-    _test: { extras: () => extras, onNews, healthCheck, onWidgetReport, ticketFollowups, analystAlert, insiderAlert, whyMoving, setup, creditUpdate, recap, renderRoadmap, organize, feeds: () => feeds, dispatch, pollPrices, queue, flush, cleanFeeds, digestEmbed, setupTickets, onInteraction, cleanTickets, st: () => st, setApp: (a) => { appId = a; }, about, storyEmbed, setupDownloads, cleanAnnouncements, archiveUpdates, setupHistory, onRequestMessage, onInteraction, pollBuilds, setGuild: (g, u) => { guild = g; botUser = u; } },
+    _test: { plus: () => plus, extras: () => extras, onNews, healthCheck, onWidgetReport, ticketFollowups, analystAlert, insiderAlert, whyMoving, setup, creditUpdate, recap, renderRoadmap, organize, feeds: () => feeds, dispatch, pollPrices, queue, flush, cleanFeeds, digestEmbed, setupTickets, onInteraction, cleanTickets, st: () => st, setApp: (a) => { appId = a; }, about, storyEmbed, setupDownloads, cleanAnnouncements, archiveUpdates, setupHistory, onRequestMessage, onInteraction, pollBuilds, setGuild: (g, u) => { guild = g; botUser = u; } },
     syncOwner,
     update(o) { Object.assign(opts, o); },
     stop() {

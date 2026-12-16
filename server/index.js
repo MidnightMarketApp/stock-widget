@@ -7,6 +7,7 @@
 //   STATE_DIR      where the bot keeps its memory (a Railway volume, default /data)
 //   PORT           set by Railway
 //   ALPACA_KEY_ID / ALPACA_SECRET   optional; otherwise the widget sends them with the hand-over
+//   GITHUB_TOKEN   optional; lets the bot open a GitHub issue for each approved suggestion and close it when it ships
 'use strict';
 const http = require('http');
 const fs = require('fs');
@@ -107,6 +108,7 @@ function startBot() {
     getAlpaca: () => (process.env.ALPACA_KEY_ID && process.env.ALPACA_SECRET) ? { id: process.env.ALPACA_KEY_ID, secret: process.env.ALPACA_SECRET } : S.alpaca,
     getOwnTickers: () => S.ownerTickers,
     getQuote, getChart, renderPng,
+    githubToken: (process.env.GITHUB_TOKEN || '').trim() || null,
     dataDir: DIR,
     state: S.botState,
     save,

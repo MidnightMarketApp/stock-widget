@@ -418,6 +418,8 @@ function createExtras(ctx) {
     for (const [uid, e] of entries) { const q = await quoteSafe(e.sym); if (q) rows.push({ uid, name: e.name, extra: `$${e.sym}`, v: (q.price - e.price) / e.price }); await sleep(100); }
     rows.sort((a, b) => b.v - a.v);
     if (!rows.length) return;
+    // XP: winner +100, 2nd and 3rd +50, everyone who played +10
+    for (const [k, r] of rows.entries()) if (ctx.award) await Promise.resolve(ctx.award(r.uid, k === 0 ? 100 : k < 3 ? 50 : 10, k === 0 ? 'weekly pick winner' : 'weekly pick')).catch(() => {});
     const buf = await png(boardHtml({ title: '🎯 Weekly pick results', subtitle: `Week of ${new Date(X.picks.week + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · from pick price to Friday close`, rows: rows.slice(0, 10) }), 800, 140 + Math.min(10, rows.length) * 58);
     // winner role moves to this week's winner
     const g = guild();

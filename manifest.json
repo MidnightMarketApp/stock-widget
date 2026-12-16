@@ -1,6 +1,6 @@
 {
-  "version": 65,
-  "name": "1.14.0",
+  "version": 66,
+  "name": "1.14.1",
   "files": [
     {
       "path": "assets/bot-avatar.png",
@@ -28,7 +28,7 @@
     },
     {
       "path": "package.json",
-      "sha256": "4c7e35822f7dec31f6ecc05b58af175a6f8df1ea51d8a2cf0da5b000dcce592d"
+      "sha256": "b66ecd5946c35f0952bd3dd515cc1e25cb4eb4c3b314149bc0881eb4ba72fdfa"
     },
     {
       "path": "preload.js",
@@ -36,15 +36,19 @@
     },
     {
       "path": "src/bot-extras.js",
-      "sha256": "f9b4c7d050536d7c600184b7a02941fac76fd7601e14bc9c0efbd9bf3aa26e83"
+      "sha256": "85d587c61d5e98e018a0a6e351e025b3dc51ebf5ebcd1a977077cf25e0b20481"
     },
     {
       "path": "src/bot-feeds.js",
       "sha256": "81ca33a0928d307ec828e14c1ee328b42f168127997fd18097a657988b1d10d0"
     },
     {
+      "path": "src/bot-plus.js",
+      "sha256": "a0aac693705abed147e1175e7c39895da83aa90f39cad8a035f863a93084a4c9"
+    },
+    {
       "path": "src/bot.js",
-      "sha256": "cbdcb52f7c34303d550591aeff446ac5fb8bb7bd96b020f9d6e05b1cb4284a19"
+      "sha256": "6da01d8d067ad5f012baa2ce064525d0a18bf11533f6cd967e833da8cdc63cc4"
     },
     {
       "path": "src/index.html",
