@@ -49,11 +49,11 @@ const MM = (() => {
     }
     return count ? value : null;
   }
-  // Arithmetic mean of individual price/EPS multiples, weighted by live
-  // market value. Only positive, available EPS belongs in the denominator.
-  function weightedPE(items,quotes,stats,errors={}) {
+  // Both ratios use live position values. F1 is already a multiple, not EPS.
+  // Separate denominators let a stock qualify for either metric independently.
+  function weightedPE(items,quotes,stats,errors={},basis='trailing') {
     const shares=new Map();
-    for (const h of items) if (h.shares>0) shares.set(h.symbol,(shares.get(h.symbol)||0)+Number(h.shares));
+    for (const h of items) if (h.shares>0 && Number.isFinite(Number(h.shares))) shares.set(h.symbol,(shares.get(h.symbol)||0)+Number(h.shares));
     let total=0, covered=0, sum=0, cached=false;
     const excluded=[], missing=[];
     for (const [symbol,qty] of shares) {
@@ -64,12 +64,13 @@ const MM = (() => {
       if (errors[symbol]) cached=true;
       const value=qty*price;
       total+=value;
-      const eps=stats[symbol]?.eps;
-      if (!Number.isFinite(eps) || eps<=0 || q.instrumentType==='MUTUALFUND' || q.instrumentType==='ETF') {
+      const {eps,fpe}=stats[symbol] || {};
+      const multiple=basis==='forward' ? fpe : Number.isFinite(eps) && eps>0 ? price/eps : null;
+      if (!Number.isFinite(multiple) || multiple<=0 || q.instrumentType==='MUTUALFUND' || q.instrumentType==='ETF') {
         excluded.push(symbol); continue;
       }
       covered+=value;
-      sum+=value*(price/eps);
+      sum+=value*multiple;
     }
     return {ratio:covered ? sum/covered : null,coverage:total ? covered/total : null,
       excluded,missing,cached,count:shares.size-excluded.length-missing.length};

@@ -126,7 +126,7 @@ const Insights = (() => {
       if (!q || (q.currency && q.currency!=='USD') || ['ETF','MUTUALFUND'].includes(q.instrumentType)) continue;
       const cached=earningsCache.get(symbol);
       const detail=zacksMap[symbol] || store.zacksCache?.[symbol];
-      if (Number.isFinite(detail?.eps) && now-detail.at<21600000) stats[symbol]=detail;
+      if ((Number.isFinite(detail?.eps) || Number.isFinite(detail?.fpe)) && now-detail.at<21600000) stats[symbol]=detail;
       else if (cached && now<cached.until) stats[symbol]=cached;
       else if (api.zacks) {
         loading=true;
@@ -134,22 +134,36 @@ const Insights = (() => {
         pendingEPS.add(symbol);
         Promise.resolve().then(()=>api.zacks(symbol,true)).catch(()=>null).then(z=>{
           pendingEPS.delete(symbol);
-          const eps=z?.eps;
-          earningsCache.set(symbol,{eps,until:Date.now()+(Number.isFinite(eps)?21600000:300000)});
+          const {eps,fpe}=z || {};
+          const received=Number.isFinite(eps) || Number.isFinite(fpe);
+          earningsCache.set(symbol,{eps,fpe,until:Date.now()+(received?21600000:300000)});
           showPortfolioPE();
         });
       }
     }
-    const r=MM.weightedPE(list,quotes,stats,errors);
-    const pct=r.coverage==null?'—':(100*r.coverage).toFixed(1)+'%';
-    const label=loading?'Loading earnings…':r.ratio==null?'No eligible earnings':
-      pct+(r.missing.length?' of priced value':' of portfolio')+' · '+r.count+' '+(r.count===1?'stock':'stocks');
-    $('peValue').textContent=loading?'…':r.ratio==null?'—':r.ratio.toFixed(2)+'×';
-    $('peCoverage').textContent=label+(r.cached?' · cached prices':'');
-    $('peBar').style.width=loading?'0%':pct==='—'?'0%':pct;
-    $('peDetails').textContent='Both accounts. Each stock’s price divided by earnings per share, weighted by position value. Funds and stocks with missing or nonpositive earnings are excluded.'+
-      (!loading && r.excluded.length?' Excluded: '+r.excluded.join(', ')+'.':'')+
-      (r.missing.length?' Missing USD prices: '+r.missing.join(', ')+'.':'');
+    for (const [id,basis] of [['pe','trailing'],['fpe','forward']]) {
+      const r=MM.weightedPE(list,quotes,stats,errors,basis);
+      const pct=r.coverage==null?'0%':(100*r.coverage).toFixed(1)+'%';
+      const forward=basis==='forward';
+      const label=loading?'Loading earnings…':r.ratio==null?(forward?'No eligible estimates':'No eligible earnings'):
+        pct+(r.missing.length?' of priced value':' of portfolio')+' · '+r.count+' '+(r.count===1?'stock':'stocks');
+      $(id+'Value').textContent=loading?'…':r.ratio==null?'—':r.ratio.toFixed(2)+'×';
+      $(id+'Coverage').textContent=label+(r.cached?' · cached prices':'');
+      $(id+'Bar').style.width=loading?'0%':pct;
+      const method=forward ?
+        'Uses the Zacks forward P/E for each stock, based on estimated earnings for its current fiscal year (F1). Estimates can change.' :
+        "Uses each stock’s price divided by reported earnings per share.";
+      $(id+'Details').textContent=method+
+        ' Weighted by position value across both accounts. Funds and stocks without a positive '+(forward?'forward P/E':'P/E')+' are excluded.'+
+        (!loading && r.excluded.length?' Excluded: '+r.excluded.join(', ')+'.':'')+
+        (r.missing.length?' Missing USD prices: '+r.missing.join(', ')+'.':'');
+    }
+  }
+  function peCard(id,title) {
+    return `<details id="${id}Card" class="peCard"><summary>
+      <span class="peTitle">${title} <small>Both accounts</small></span><strong id="${id}Value">…</strong>
+      <span id="${id}Coverage" class="peCoverage"></span><span class="peTrack"><i id="${id}Bar"></i></span>
+    </summary><p id="${id}Details"></p></details>`;
   }
   async function loadRisk() {
     const ref = benchSymbol(), account = scope(), shares = {};
@@ -160,11 +174,8 @@ const Insights = (() => {
     riskKey=key; riskTime=Date.now();
     const body = $('toolBody');
     body.innerHTML = heading('Portfolio risk',switcher('period',{'3m':'3M','1y':'1Y'},period)) +
-      `<details id="peCard"><summary>
-        <span class="peTitle">Weighted P/E <small>Both accounts</small></span><strong id="peValue">…</strong>
-        <span id="peCoverage"></span><span class="peTrack"><i id="peBar"></i></span>
-      </summary><p id="peDetails"></p></details>
-      <div class="ins-line"><span>Price benchmark</span><button data-bench class="token">${esc(ref)} ▾</button></div>
+      peCard('pe','Weighted P/E') + peCard('fpe','Weighted forward P/E') +
+      `<div class="ins-line"><span>Price benchmark</span><button data-bench class="token">${esc(ref)} ▾</button></div>
       <div id="riskReadout" role="status">${note('Matching daily closing prices…')}</div>`;
     showPortfolioPE();
     const target = $('riskReadout'), valid = () => serial===riskSerial && target.isConnected && tool()==='risk' && currentView()==='insights';
