@@ -151,7 +151,7 @@ function createBot(opts) {
           : 'To put the bot at the very top, drag its "Midnight Market" role to the top in Server Settings → Roles.';
       }
     } catch (e) { log('role order', e.message); }
-    brand();
+    brand(); serverIcon();
 
     const everyone = guild.id;   // @everyone role id equals the guild id
     const findCh = (id, names, type = 0) => chans.find(c => c.id === id && c.type === type) || chans.find(c => c.type === type && names.includes(baseName(c.name)));
@@ -308,6 +308,17 @@ function createBot(opts) {
     st.serverNoteV = 1; opts.save();
   }
 
+  // the server icon matches the bot's picture. It needs "Manage Server" for the bot's role, so it keeps trying (each start and every hour) until that's on.
+  const ICON_V = 1;
+  async function serverIcon() {
+    if (!guild || st.iconV === ICON_V) return;
+    try {
+      const f = require('path').join(__dirname, '..', 'assets', 'bot-avatar.png');
+      await api('PATCH', `/guilds/${guild.id}`, { icon: 'data:image/png;base64,' + require('fs').readFileSync(f).toString('base64') }, 'New Midnight Market logo');
+      st.iconV = ICON_V; opts.save(); status.sources.icon = 'set'; log('server icon updated');
+    } catch (e) { status.sources.icon = e.status === 403 ? 'off (turn on Manage Server for the bot role)' : 'error: ' + e.message; log('server icon', e.message); }
+  }
+
   // profile picture, banner and bio (done once per design version)
   async function brand() {
     const V = 3;
@@ -320,9 +331,8 @@ function createBot(opts) {
       await api('PATCH', '/applications/@me', { description:
         '🌙 Live stock news for the Midnight Market crew.\nBenzinga, SEC filings, Yahoo Finance and Reddit, sent to your own private feed for the stocks you follow.\nUse /stocks to pick yours, /mynews to open your feed, or /link your Midnight Market widget.' });
     } catch (e) { log('bio', e.message); }
-    // the server icon matches the bot's picture
-    try { if (guild) await api('PATCH', `/guilds/${guild.id}`, { icon: img('bot-avatar.png') }, 'New Midnight Market logo'); } catch (e) { log('server icon', e.message); }
     st.brandV = V; opts.save();
+    serverIcon();
   }
 
   // the host's own widget: owner auto-follows their holdings, no link code needed
@@ -1612,6 +1622,7 @@ function createBot(opts) {
   setTimeout(() => { saveRequests(); pollBuilds(); }, 20000);
   const ownerTimer = setInterval(syncOwner, 10 * 60 * 1000);
   const healthTimer = setInterval(() => healthCheck().catch(e => log('health', e.message)), 10 * 60 * 1000);
+  const iconTimer = setInterval(() => serverIcon().catch(() => {}), 5 * 60 * 1000);
 
   return {
     status: () => ({ ...status }),
@@ -1619,7 +1630,7 @@ function createBot(opts) {
     syncOwner,
     update(o) { Object.assign(opts, o); },
     stop() {
-      stopped = true; clearInterval(hbTimer); clearInterval(ownerTimer); clearInterval(healthTimer); clearInterval(cleanTimer); clearTimeout(flushTimer);
+      stopped = true; clearInterval(hbTimer); clearInterval(ownerTimer); clearInterval(healthTimer); clearInterval(iconTimer); clearInterval(cleanTimer); clearTimeout(flushTimer);
       try { ws && ws.close(1000); } catch {} try { newsWs && newsWs.close(1000); } catch {}
       setStatus({ state: 'stopped' });
     }
