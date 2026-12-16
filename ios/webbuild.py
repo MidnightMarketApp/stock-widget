@@ -20,7 +20,7 @@ STARTS = [
     "function period", "function sessionNow", "const recentBars", "async function fetchQuote", "ipcMain.handle('quotes:fetch'",
     "const CHART_RANGES", "async function fetchChart", "ipcMain.handle('chart:fetch'",
     "function parseCsv", "const num", "function parseFidelityPositions", "const isActivityCsv", "function parseFidelityActivity",
-    "function applyTrades", "ipcMain.handle('import:activity'", "ipcMain.handle('trades:clear'", "ipcMain.handle('import:fidelity'",
+    "const rolledFrom", "function applyTrades", "ipcMain.handle('import:activity'", "ipcMain.handle('trades:clear'", "ipcMain.handle('import:fidelity'",
     "function mergeInto", "function alpacaCreds", "ipcMain.handle('alpaca:set'", "const alpacaBad", "function alpacaSym", "async function alpacaLatest", "async function fetchOvernight", "ipcMain.handle('overnight:fetch'", "async function fetchOvernightBars", "ipcMain.handle('overnight:bars'",
     "function ownTickers", "async function weeklyReturn", "const todayET", "async function nasdaq", "const mdY", "const zacksCache", "async function zacksGet", "const zNum", "async function zacksStats", "ipcMain.handle('zacks:get'", "const infoCache",
     "async function stockInfo", "ipcMain.handle('info:get'", "let earnCache", "ipcMain.handle('earnings:get'",
