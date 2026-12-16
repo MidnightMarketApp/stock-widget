@@ -1,6 +1,6 @@
 {
-  "version": 69,
-  "name": "1.14.4",
+  "version": 70,
+  "name": "1.14.5",
   "files": [
     {
       "path": "assets/bot-avatar.png",
@@ -13,6 +13,10 @@
     {
       "path": "assets/bot-emoji.png",
       "sha256": "915c602832490d85786c4e62b8ecddc0b5c859907c1613939d675dad36805e3c"
+    },
+    {
+      "path": "assets/bot-invite-banner.png",
+      "sha256": "0464ffcb6c97a16b95610970b5dbaae39e8889bd15087115ed9c750795d2e9be"
     },
     {
       "path": "assets/icon.png",
@@ -28,7 +32,7 @@
     },
     {
       "path": "package.json",
-      "sha256": "3acfdd8bcd0bfafcb02b7a3dfa7ec3f600e47f55f63a006726f95fbf7d9ecd7b"
+      "sha256": "1feb5a843d4e935836ab6e076ad57fd6791cb18b49fd7ff7aef3b4abf3944ef8"
     },
     {
       "path": "preload.js",
@@ -48,7 +52,7 @@
     },
     {
       "path": "src/bot.js",
-      "sha256": "e39384b642dbebced9bb952f0d8473a10071fee5cf09688b442f603bc2727dc1"
+      "sha256": "e8138218c6a557b5957a314d37142f3286caa1b7862fcf0d92df71e3a8df8508"
     },
     {
       "path": "src/index.html",

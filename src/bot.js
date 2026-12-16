@@ -309,14 +309,23 @@ function createBot(opts) {
   }
 
   // the server icon matches the bot's picture. It needs "Manage Server" for the bot's role, so it keeps trying (each start and every hour) until that's on.
-  const ICON_V = 1;
+  // the server's animated icon and invite banner (Boost level 1). They need "Manage Server" for the bot's role,
+  // so the bot keeps trying (each start and every 5 minutes) until each one is set.
+  const ICON_V = 2, SPLASH_V = 1;
   async function serverIcon() {
-    if (!guild || st.iconV === ICON_V) return;
-    try {
-      const f = require('path').join(__dirname, '..', 'assets', 'bot-avatar.png');
-      await api('PATCH', `/guilds/${guild.id}`, { icon: 'data:image/png;base64,' + require('fs').readFileSync(f).toString('base64') }, 'New Midnight Market logo');
+    if (!guild || (st.iconV === ICON_V && st.splashV === SPLASH_V)) return;
+    const fs = require('fs'), path = require('path'), file = (f) => fs.readFileSync(path.join(__dirname, '..', 'assets', f)).toString('base64');
+    if (st.iconV !== ICON_V) try {
+      await api('PATCH', `/guilds/${guild.id}`, { icon: 'data:image/gif;base64,' + file('bot-server-icon.gif') }, 'Animated Midnight Market icon');
       st.iconV = ICON_V; opts.save(); status.sources.icon = 'set'; log('server icon updated');
-    } catch (e) { status.sources.icon = e.status === 403 ? 'off (turn on Manage Server for the bot role)' : 'error: ' + e.message; log('server icon', e.message); }
+    } catch (e) {   // without boosts the server can't have an animated icon: use the still one
+      if (/animated|ANIMATED|50035/.test(e.message)) try { await api('PATCH', `/guilds/${guild.id}`, { icon: 'data:image/png;base64,' + file('bot-avatar.png') }); st.iconV = ICON_V; opts.save(); } catch {}
+      status.sources.icon = e.status === 403 ? 'off (turn on Manage Server for the bot role)' : 'error: ' + e.message; log('server icon', e.message);
+    }
+    if (st.splashV !== SPLASH_V) try {
+      await api('PATCH', `/guilds/${guild.id}`, { splash: 'data:image/png;base64,' + file('bot-invite-banner.png') }, 'Midnight Market invite banner');
+      st.splashV = SPLASH_V; opts.save(); log('invite banner updated');
+    } catch (e) { log('invite banner', e.message); }
   }
 
   // profile picture, banner and bio (done once per design version)
