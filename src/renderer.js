@@ -2411,20 +2411,12 @@ function updateTradeStat() {
   $('trWarn').hidden = !miss.length;
   if (miss.length) $('trWarn').textContent = `⚠ Your history shows more shares bought than you own now for ${miss.slice(0, 4).join(', ')}${miss.length > 4 ? ' and more' : ''}. Re-import your positions (above) so they're up to date, or import the history that has the missing sells.`;
 }
-const afterTrades = () => { pcSeqKey=''; updateTradeStat(); histKey = ''; pcHover = false; renderPChart(); if (currentView() === 'hist') render(); };
-$('importAct').onclick = async () => {
-  const msg = $('trMsg'); msg.className = 'ed-msg'; msg.textContent = '';
-  stashRows();
-  const before=store.accounts;
-  const r = await api.importActivity(edAcct !== 'watch' ? edAcct : store.activeAccount);
-  if (!r || r.canceled) return;
-  if (r.error) { msg.textContent = r.error; return; }
-  store = r.store;
+// If an activity file rolled the saved holdings forward while the editor is open, Done must not
+// put the old quantities back. Keep explicit edits and fresh CSV drafts, take the new shares for the rest.
+function rollDrafts(before) {
   for (const a of Object.keys(ACCT_LABEL)) {
-    // If an activity file rolled the saved holdings forward, Done must not
-    // put the old quantities back. Keep explicit edits and fresh CSV drafts.
-    const previous=before[a] || [], next=store.accounts[a] || [];
-    if (JSON.stringify(previous)===JSON.stringify(next)) continue;
+    const previous=(before||{})[a] || [], next=store.accounts[a] || [];
+    if (!drafts[a] || JSON.stringify(previous)===JSON.stringify(next)) continue;
     const saved = new Map(previous.map(h=>[h.symbol,h]));
     const unused = new Map(next.map(h=>[h.symbol,h]));
     drafts[a]=drafts[a].flatMap(h=>{
@@ -2435,6 +2427,17 @@ $('importAct').onclick = async () => {
     });
     for (const h of unused.values()) if (!saved.has(h.symbol)) drafts[a].push({...h});
   }
+}
+const afterTrades = () => { pcSeqKey=''; updateTradeStat(); histKey = ''; pcHover = false; renderPChart(); if (currentView() === 'hist') render(); };
+$('importAct').onclick = async () => {
+  const msg = $('trMsg'); msg.className = 'ed-msg'; msg.textContent = '';
+  stashRows();
+  const before=store.accounts;
+  const r = await api.importActivity(edAcct !== 'watch' ? edAcct : store.activeAccount);
+  if (!r || r.canceled) return;
+  if (r.error) { msg.textContent = r.error; return; }
+  store = r.store;
+  rollDrafts(before);
   showEdAccount(edAcct);
   msg.className = 'ed-msg ok'; msg.textContent = r.summary + '. Your charts now use it.';
   afterTrades();
@@ -2584,12 +2587,15 @@ api.on('ui:preset', (b) => { api.setBounds({ ...b, keepOnScreen: true }); showSi
 api.on('ui:toast', (t) => { toast(t); if ($('suVer') && /^(Up to date|Update check failed|Updated)/.test(String(t))) $('suVer').textContent = String(t); });
 api.on('ui:settings', (s) => { store = s; applyLayout(); render(); });
 api.on('ui:imported', ({ store: s, summary }) => {
+  const before = store && store.accounts;
   store = s;
   if (/buys and sells|payout/.test(summary || '')) afterTrades();
   if (overlay === 'edit' && (!/buys and sells/.test(summary || '') || /^Synced/.test(summary || ''))) {   // keep the editor in sync with the new holdings
     drafts.individual = (store.accounts.individual || []).map(h => ({ ...h }));
     drafts.roth = (store.accounts.roth || []).map(h => ({ ...h }));
     showEdAccount(edAcct);
+  } else if (overlay === 'edit' && /buys and sells/.test(summary || '')) {   // a history file from Downloads moved your shares: Done keeps the new ones
+    stashRows(); rollDrafts(before); showEdAccount(edAcct);
   }
   histKey = '';
   toast('⤓ ' + summary);

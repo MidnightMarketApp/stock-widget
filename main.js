@@ -323,6 +323,9 @@ function parseFidelityActivity(text) {
   return out;
 }
 // add trades to the saved history, replacing whatever was saved for the same accounts and dates (so importing twice is safe)
+// account -> its holdings (as JSON) from just before a history file moved the shares forward.
+// A screen that was already open can send that exact old list back when you press Done; it must not undo the buys.
+const rolledFrom = {};
 function applyTrades(list, fallback) {
   const receipts = list.divs || [];
   const single = ![...list, ...receipts].some(t => t.acct);
@@ -371,6 +374,7 @@ function applyTrades(list, fallback) {
       h.shares = after;
       changed.push(`${t.qty > 0 ? '+' : ''}${t.qty} ${t.sym}`);
     }
+    rolledFrom[a] = JSON.stringify(data.accounts[a] || []);   // the list before this roll-forward (see store:set)
     data.accounts[a] = list2.filter(h => h.shares > 0);
     data.holdingsAsOf[a] = newer.reduce((m, t) => t.d > m ? t.d : m, asOf);
   }
@@ -898,6 +902,10 @@ ipcMain.handle('store:get', () => publicData());
 ipcMain.handle('store:set', (_e, patch) => {
   const { alpacaSecretEnc, alpacaSecretPlain, alpacaKeyId, hasAlpaca, botTokenEnc, xBearerEnc, discordLink, botState,
           botEnabled, botHasToken, botHasX, discordLinked, ...safe } = patch || {};  // secrets only via their own handlers
+  if (safe.accounts) {
+    safe.accounts = { ...safe.accounts };
+    for (const a of ACCOUNTS) if (rolledFrom[a] && safe.accounts[a] && JSON.stringify(safe.accounts[a]) === rolledFrom[a]) safe.accounts[a] = data.accounts[a];
+  }
   const accountsChanged = safe.accounts && JSON.stringify(safe.accounts) !== JSON.stringify(data.accounts);
   const prevAccounts = data.accounts || {};
   data = { ...data, ...safe };
