@@ -1,3 +1,2 @@
-- Open Settings → Appearance to pick an accent color, up/down colors, text size and row spacing, and to turn the top cards, tabs, logos, company names and other details on or off. A live preview shows each change.
-- Under your balance, Day open shows what both accounts were worth at the 9:30 AM open, then it switches to Day close after 4 PM.
-- iPhone: new home screen widgets with today's chart, a refresh button and options, plus a Stock widget for any ticker (reinstall the app once from Xcode).
+- Open Insights → Risk to see weighted forward P/E directly below weighted P/E for your Individual and Roth IRA accounts combined.
+- Expand either ratio to see coverage and exclusions. Forward P/E uses current fiscal year estimates from Zacks and weights each eligible stock by its position value.
