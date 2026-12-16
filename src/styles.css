@@ -1039,18 +1039,21 @@ html.mobile #setPortfolioName{font-size:16px}
 #chartAccounts button {background:transparent;color:var(--muted);border:0;white-space:nowrap;line-height:1.3;padding:5px clamp(7px,1.1vw,14px);border-radius:7px;font-size:12px;font-weight:600;flex:1}
 #chartAccounts button[aria-pressed=true]{background:linear-gradient(105deg,#43599880,#6751ad73);color:#f1f5ff;box-shadow:inset 0 0 0 1px #a8baff36}
 #chartAccounts button:hover {color:white}
-#peCard {padding:11px 13px;border-radius:14px;background:linear-gradient(116deg,#526de51f,#4f317317),var(--surface);border:1px solid #89a6fa29;font-variant-numeric:tabular-nums}
-#peCard summary {display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px 8px;cursor:pointer;list-style:none}
-#peCard summary::-webkit-details-marker {display:none}
+.peCard {padding:11px 13px;border-radius:14px;background:linear-gradient(116deg,#526de51f,#4f317317),var(--surface);border:1px solid #89a6fa29;font-variant-numeric:tabular-nums}
+.peCard summary {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px 8px;cursor:pointer;list-style:none}
+.peCard summary::-webkit-details-marker {display:none}
 .peTitle {font-weight:650;letter-spacing:-.1px;font-size:13px}
 .peTitle small {font-size:10.5px;color:#b8c6ff;display:inline-block;margin-left:4px;font-weight:550}
-#peValue {font-size:22px;line-height:1;letter-spacing:-.6px;grid-area:1/2/3/3;color:#ccdaff}
-#peCoverage {font-size:11.5px;color:#b1bfd6}
-#peCoverage:after {content:' ⌄';color:#c5cfff}
-#peCard[open] #peCoverage:after {content:' ⌃'}
+.peCard strong {font-size:22px;line-height:1;letter-spacing:-.6px;grid-area:1/2/3/3;color:#ccdaff}
+.peCoverage {font-size:11.5px;color:#b1bfd6}
+.peCoverage:after {content:'  ⌄';color:#c5cfff}
+.peCard[open] .peCoverage:after {content:'  ⌃'}
 .peTrack {grid-column:1/-1;background:#859ee029;height:4px;border-radius:9px;overflow:hidden;margin-top:4px}
-#peBar {display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#849afe,#76ded1)}
-#peDetails {overflow-wrap:anywhere;font-size:12px;color:var(--label);line-height:1.5;margin:10px 0 0}
+.peTrack i {display:block;height:100%;width:0;border-radius:9px;background:linear-gradient(90deg,#849afe,#b99dff)}
+.peCard p {overflow-wrap:anywhere;font-size:12px;color:var(--label);line-height:1.5;margin:10px 0 0}
+#fpeCard {margin-top:7px;background:linear-gradient(116deg,#218d9621,#1c566014),var(--surface);border-color:#65d5c62e}
+#fpeCard strong,#fpeCard small {color:#8ce7d6}
+#fpeCard .peTrack i {background:linear-gradient(90deg,#4bb6cd,#76ded1)}
 @media(max-width:759px){
   .chart-head{display:block}
   #chartAccounts {margin:0 0 5px}

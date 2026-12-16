@@ -321,9 +321,12 @@ async function runApp() {
         const req=new Request('https://quote-feed.zacks.com/index?t='+encodeURIComponent(sym));
         req.timeoutInterval=8;
         const payload=await req.loadJSON();
-        const raw=payload?.[sym]?.source?.sungard?.earnings;
-        const eps=Number(String(raw ?? '').replace(/[$,\s]/g,''));
-        res={eps:raw!=null && Number.isFinite(eps)?eps:null};
+        const row=payload?.[sym];
+        const number=v=>{
+          const n=parseFloat(String(v ?? '').replace(/[$,\s]/g,''));
+          return Number.isFinite(n)?n:null;
+        };
+        res={eps:number(row?.source?.sungard?.earnings),fpe:number(row?.pe_f1)};
       }
       else if (m.type === 'notify') { notifyNow(m.title, m.body); res = true; }
       else if (m.type === 'overnight') res = await fetchOvernight(m.symbols || []);
