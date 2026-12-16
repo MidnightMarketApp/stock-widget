@@ -310,7 +310,7 @@ function createBot(opts) {
 
   // profile picture, banner and bio (done once per design version)
   async function brand() {
-    const V = 2;
+    const V = 3;
     if (st.brandV === V) return;
     const fs = require('fs'), path = require('path');
     const img = (f) => 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, '..', 'assets', f)).toString('base64');
@@ -320,6 +320,8 @@ function createBot(opts) {
       await api('PATCH', '/applications/@me', { description:
         '🌙 Live stock news for the Midnight Market crew.\nBenzinga, SEC filings, Yahoo Finance and Reddit, sent to your own private feed for the stocks you follow.\nUse /stocks to pick yours, /mynews to open your feed, or /link your Midnight Market widget.' });
     } catch (e) { log('bio', e.message); }
+    // the server icon matches the bot's picture
+    try { if (guild) await api('PATCH', `/guilds/${guild.id}`, { icon: img('bot-avatar.png') }, 'New Midnight Market logo'); } catch (e) { log('server icon', e.message); }
     st.brandV = V; opts.save();
   }
 
