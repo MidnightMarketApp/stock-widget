@@ -1,14 +1,13 @@
 # Midnight Market
 
-![Midnight Market 1.12.0 with sample data](release-tools/announce/1.png)
+![Midnight Market 1.13.0 with sample data](release-tools/announce/1.png)
 
 Midnight Market tracks a portfolio on Windows, Mac and iPhone. See Individual and Roth IRA accounts together, manage a watchlist and track price changes through regular and extended hours. Optional Discord linking connects your watchlist to market news.
 
-## What's new in 1.12.0
+## What's new in 1.13.0
 
-- **Appearance** has a live preview and five sections: Style (theme, accent color, up/down colors, text size, row spacing, night sky header), Top (Day open/close, the Today, Open P&L and after-hours cards, price flash), Tabs (hide Insights, Allocation, History or Overnight), Stocks (logos, names, mini charts and more) and Charts.
-- **Day open / Day close** under your balance shows what both accounts were worth at the 9:30 AM open while the market is open, then switches to the 4 PM close.
-- **iPhone widgets** are redesigned, with today's chart, a refresh button and options (account, which stocks, background, % or $). A new Stock widget follows any ticker. Reinstall the iPhone app once from Xcode to get them.
+- **Insights → Risk** now shows weighted forward P/E below weighted P/E for both accounts combined. The forward multiple uses Zacks estimates for each stock’s current fiscal year (F1). Each stock’s weight is its share of eligible market value at the latest available price.
+- Expand either card to see exclusions. Each calculation skips funds, non-USD or unpriced holdings, and stocks missing a positive multiple for that metric. Coverage is the share of priced USD value included. A dash means there are no eligible stocks.
 
 ## Desktop
 
