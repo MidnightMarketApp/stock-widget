@@ -82,8 +82,8 @@ function createPlus(ctx) {
     const role = [...LEVEL_ROLES].reverse().find(([L]) => u.lvl >= L);
     const unlocked = role && role[0] === u.lvl ? ` and unlocked **${role[1]}**` : '';
     const text = `🎉 <@${uid}> reached **level ${u.lvl}**${unlocked}!${why ? ` (${why})` : ''}`;
-    if (where) await api('POST', `/channels/${where}/messages`, { content: text, allowed_mentions: { users: [uid] } }).catch(() => {});
-    else await ctx.feedSend(uid, { content: text.replace(`<@${uid}> `, 'You ') }).catch(() => {});
+    // every level-up goes to the one 🏆 level-ups channel, never the channel they were chatting in or their private feed
+    if (P.levelCh) await api('POST', `/channels/${P.levelCh}/messages`, { content: text, allowed_mentions: { users: [uid] } }).catch(e => log('level post', e.message));
     return u.lvl;
   }
   async function badge(uid, name) {
@@ -247,6 +247,18 @@ function createPlus(ctx) {
         permission_overwrites: [{ id: everyone, type: 0, deny: String(1024n) }, { id: g.owner, type: 1, allow: String(1024n | 65536n), deny: String(2048n) },
           { id: b.id, type: 1, allow: String(1024n | 2048n | 32768n | 65536n | 8192n) }] }).catch(e => { log('backup channel', e.message); return null; });
       if (ch) { P.backupCh = ch.id; save(); }
+    }
+    // 💬 COMMUNITY → 🏆┃level-ups: everyone can read, only the bot posts
+    let lv = chans.find(c => c.id === P.levelCh);
+    if (!lv) {
+      let cat = chans.find(c => c.type === 4 && c.id === P.communityCat) || chans.find(c => c.type === 4 && /community/i.test(c.name));
+      if (!cat) cat = await api('POST', `/guilds/${g.id}/channels`, { name: '💬 COMMUNITY', type: 4 }).catch(() => null);
+      if (cat) P.communityCat = cat.id;
+      lv = await api('POST', `/guilds/${g.id}/channels`, { name: '🏆┃level-ups', type: 0, parent_id: cat ? cat.id : undefined,
+        topic: 'Level-ups for everyone in the server. Earn XP by chatting, the weekly pick contest and suggestions that ship. Type /rank to see yours.',
+        permission_overwrites: [{ id: everyone, type: 0, deny: String(2048n | 274877906944n), allow: String(1024n | 65536n | 64n) },
+          { id: b.id, type: 1, allow: String(1024n | 2048n | 16384n | 65536n) }] }).catch(e => { log('level channel', e.message); return null; });
+      if (lv) { P.levelCh = lv.id; save(); }
     }
     src('levels', 'ready');
     if (!opts.githubToken) src('github', 'off (add GITHUB_TOKEN on Railway to turn on)');
