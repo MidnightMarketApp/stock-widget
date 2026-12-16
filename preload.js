@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('widget', {
   setBot: (o) => ipcRenderer.invoke('bot:set', o),
   botStatus: () => ipcRenderer.invoke('bot:status'),
   discordLink: (code) => ipcRenderer.invoke('discord:link', code),
+  reportProblem: (text) => ipcRenderer.invoke('discord:report', text),
+  logError: (msg) => ipcRenderer.send('log:error', String(msg).slice(0, 300)),
   discordUnlink: () => ipcRenderer.invoke('discord:unlink'),
   notify: (title, body) => ipcRenderer.send('notify', { title, body }),
   setBounds: (b) => ipcRenderer.send('win:setBounds', b),

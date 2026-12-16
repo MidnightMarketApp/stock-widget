@@ -318,7 +318,9 @@ function createBot(opts) {
   async function syncOwner() {
     if (!guild) return;
     try {
-      const t = cleanList((opts.getOwnTickers() || []).join(' '));
+      const own = opts.getOwnTickers();
+      if (own == null) return;   // running in the cloud before the owner's widget has sent its tickers
+      const t = cleanList(own.join(' '));
       const cur = (st.subs[guild.owner] || {}).auto || [];
       if (t.join() !== [...cur].sort().join()) await follow(guild.owner, t.sort(), 'auto');
     } catch (e) { log('owner sync', e.message); }
@@ -411,7 +413,9 @@ function createBot(opts) {
     if (m.channel_id !== st.channels.sync || !m.webhook_id) return;
     try {
       const j = JSON.parse(m.content || '{}');
-      if (j.mm === 1 && j.u && st.links[j.u] && st.links[j.u] === j.t) {
+      if (j.mm === 1 && j.u && st.links[j.u] && st.links[j.u] === j.t && j.report) {
+        await onWidgetReport(j.u, j.report).catch(e => log('report', e.message));
+      } else if (j.mm === 1 && j.u && st.links[j.u] && st.links[j.u] === j.t) {
         const t = cleanList((j.tickers || []).join(' ')).slice(0, 200).sort();
         await follow(j.u, t, 'auto');
         extras.onWidgetSync(j.u, j.wk ?? null).catch(e => log('board', e.message));
@@ -663,6 +667,42 @@ function createBot(opts) {
     ...(t.kind === 'idea' && t.status === 'open' ? [btn('Approve', 3, 'tk:ok'), btn('Decline', 4, 'tk:no')] : []),
     ...(t.kind === 'help' && t.status === 'open' ? [btn('Mark solved', 3, 'tk:solved')] : []),
     btn('Close ticket', 2, 'tk:close')] }];
+  // make a private ticket channel (from the button form, or from "Report a problem" in a widget)
+  async function openTicket(kind, uid, name, title, details, extra) {
+    const k = TK[kind];
+    const num = ++st.ticketSeq;
+    const slug = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) || 'member';
+    const ch = await api('POST', `/guilds/${guild.id}/channels`, { name: `${k.prefix}-${String(num).padStart(4, '0')}-${slug}`, type: 0, parent_id: st.channels.tickets,
+      topic: `${k.label} ticket from ${name}. Only they, Nick and moderators can see this.`,
+      permission_overwrites: [
+        { id: guild.id, type: 0, deny: String(P.view) },
+        { id: uid, type: 1, allow: memberPerms },
+        ...(modRole ? [{ id: modRole.id, type: 0, allow: memberPerms }] : []),
+        { id: botUser.id, type: 1, allow: String(P.view | P.send | P.embed | P.attach | P.history | 16n) } ] });
+    const t = st.tickets[ch.id] = { kind, user: uid, name, num, title, details, status: 'open', open: true, at: Date.now() };
+    opts.save();
+    const pings = [`<@${uid}>`, `<@${guild.owner}>`];
+    const m = await api('POST', `/channels/${ch.id}/messages`, { content: pings.join(' ') + (kind === 'help' ? ' Thanks! Someone will reply here soon. Add screenshots if you have them.' : ' Thanks for the idea! Nick or a moderator will look at it here.'),
+      embeds: [tkCard(t), ...(extra ? [extra] : [])], components: tkButtons(t), allowed_mentions: { users: [uid, guild.owner] } });
+    t.card = m.id; opts.save();
+    await api('PUT', `/channels/${ch.id}/pins/${m.id}`).catch(() => {});
+    return ch.id;
+  }
+  // "Report a problem" in a linked widget: a help ticket with the widget's details already filled in
+  async function onWidgetReport(uid, rep) {
+    const mine = Object.entries(st.tickets).find(([, t]) => t.open && t.user === uid && t.kind === 'help');
+    const info = { title: '🧾 Sent from the widget', color: COLORS.grey, fields: [
+      { name: 'Version', value: tidy(rep.version || '?', 60), inline: true }, { name: 'Device', value: tidy(rep.device || '?', 80), inline: true },
+      ...(rep.errors && rep.errors.length ? [{ name: 'Recent errors', value: '```\n' + rep.errors.slice(-8).map(e => tidy(e, 180)).join('\n').slice(0, 980) + '\n```' }] : [{ name: 'Recent errors', value: 'None logged' }])] };
+    const what = tidy(rep.text || 'No description given', 1400);
+    if (mine) {   // already has a help ticket open: add to it
+      await api('POST', `/channels/${mine[0]}/messages`, { content: `🧾 <@${uid}> sent another report from their widget:\n> ${what}`, embeds: [info], allowed_mentions: { users: [] } });
+      return;
+    }
+    let name = 'member';
+    try { const mm = await api('GET', `/guilds/${guild.id}/members/${uid}`); name = mm.nick || (mm.user && (mm.user.global_name || mm.user.username)) || name; } catch {}
+    await openTicket('help', uid, name, 'Problem report from the widget', what, info);
+  }
   async function onTicket(i, uid) {
     const [, action, kind] = i.data.custom_id.split(':');
     const name = (i.member && i.member.nick) || (i.member && i.member.user && (i.member.user.global_name || i.member.user.username)) || 'someone';
@@ -678,23 +718,8 @@ function createBot(opts) {
       const val = (id) => { for (const row of i.data.components || []) for (const c of row.components || []) if (c.custom_id === id) return String(c.value || '').trim(); return ''; };
       await api('POST', `/interactions/${i.id}/${i.token}/callback`, { type: 5, data: { flags: 64 } });   // "thinking…" while the channel is made
       try {
-      const num = ++st.ticketSeq;
-      const slug = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) || 'member';
-      const ch = await api('POST', `/guilds/${guild.id}/channels`, { name: `${k.prefix}-${String(num).padStart(4, '0')}-${slug}`, type: 0, parent_id: st.channels.tickets,
-        topic: `${k.label} ticket from ${name}. Only they, Nick and moderators can see this.`,
-        permission_overwrites: [
-          { id: guild.id, type: 0, deny: String(P.view) },
-          { id: uid, type: 1, allow: memberPerms },
-          ...(modRole ? [{ id: modRole.id, type: 0, allow: memberPerms }] : []),
-          { id: botUser.id, type: 1, allow: String(P.view | P.send | P.embed | P.attach | P.history | 16n) } ] });
-      const t = st.tickets[ch.id] = { kind, user: uid, name, num, title: val('subject'), details: val('details'), status: 'open', open: true, at: Date.now() };
-      opts.save();
-      const pings = [`<@${uid}>`, `<@${guild.owner}>`];
-      const m = await api('POST', `/channels/${ch.id}/messages`, { content: pings.join(' ') + (kind === 'help' ? ' Thanks! Someone will reply here soon. Add screenshots if you have them.' : ' Thanks for the idea! Nick or a moderator will look at it here.'),
-        embeds: [tkCard(t)], components: tkButtons(t), allowed_mentions: { users: [uid, guild.owner] } });
-      t.card = m.id; opts.save();
-      await api('PUT', `/channels/${ch.id}/pins/${m.id}`).catch(() => {});
-      return api('PATCH', `/webhooks/${appId}/${i.token}/messages/@original`, { content: `✅ Your ticket is open: <#${ch.id}>` });
+        const ch = await openTicket(kind, uid, name, val('subject'), val('details'));
+        return api('PATCH', `/webhooks/${appId}/${i.token}/messages/@original`, { content: `✅ Your ticket is open: <#${ch}>` });
       } catch (e) {
         log('ticket', e.message);
         return api('PATCH', `/webhooks/${appId}/${i.token}/messages/@original`, { content: '⚠ Couldn\'t open the ticket: ' + e.message.slice(0, 150) }).catch(() => {});
@@ -713,7 +738,7 @@ function createBot(opts) {
         t.req = r.id; saveRequests();
       }
     }
-    if (action === 'solved') t.status = 'solved';
+    if (action === 'solved') { t.status = 'solved'; t.solvedAt = Date.now(); }
     if (action === 'close') { t.open = false; t.closedAt = Date.now(); }
     opts.save();
     await api('POST', `/interactions/${i.id}/${i.token}/callback`, { type: 7, data: { embeds: [tkCard(t)], components: tkButtons(t) } });
@@ -722,6 +747,41 @@ function createBot(opts) {
       solved: `✅ **Marked solved by ${who}.** Press Close ticket when you're done.`, close: `🔒 **Ticket closed by ${who}.** This channel is deleted in a day.` }[action];
     if (note) await api('POST', `/channels/${i.channel_id}/messages`, { content: note, allowed_mentions: { parse: [] } }).catch(() => {});
     if (action === 'close') await api('PUT', `/channels/${i.channel_id}/permissions/${t.user}`, { type: 1, allow: String(P.view | P.history), deny: String(P.send) }).catch(e => log('close', e.message));
+  }
+  // ---------- ticket follow-ups ----------
+  // every message in an open ticket is noted (who and when), so the bot knows whose turn it is
+  function onTicketMessage(m) {
+    const t = st.tickets[m.channel_id];
+    if (!t || !t.open || !m.author || m.author.bot) return;
+    const staff = m.author.id === guild.owner || !!(modRole && m.member && (m.member.roles || []).includes(modRole.id));
+    t.last = { by: staff && m.author.id !== t.user ? 'staff' : 'member', at: Date.now() };
+    delete t.waitPinged; delete t.nudged;
+    opts.save();
+  }
+  async function closeTicket(id, t, why) {
+    t.open = false; t.closedAt = Date.now(); opts.save();
+    await api('POST', `/channels/${id}/messages`, { content: why, allowed_mentions: { parse: [] } }).catch(() => {});
+    if (t.card) await api('PATCH', `/channels/${id}/messages/${t.card}`, { embeds: [tkCard(t)], components: [] }).catch(() => {});
+    await api('PUT', `/channels/${id}/permissions/${t.user}`, { type: 1, allow: String(P.view | P.history), deny: String(P.send) }).catch(e => log('close', e.message));
+  }
+  async function ticketFollowups() {
+    const H = 3600e3;
+    for (const [id, t] of Object.entries(st.tickets)) {
+      if (!t.open) continue;
+      const last = t.last || { by: 'member', at: t.at };
+      // solved help tickets close themselves after 2 days
+      if (t.status === 'solved' && Date.now() - (t.solvedAt || last.at) > 48 * H) { await closeTicket(id, t, '🔒 **Closed automatically** two days after it was marked solved. Open a new ticket any time.'); continue; }
+      // waiting on Nick or a moderator for a day: DM Nick once
+      if (last.by === 'member' && t.status === 'open' && Date.now() - last.at > 24 * H && !t.waitPinged) {
+        t.waitPinged = Date.now(); opts.save();
+        await dmOwner({ content: `⏰ **${TK[t.kind].label} #${String(t.num).padStart(4, '0')}** from ${t.name} has been waiting over a day for a reply: <#${id}>\n> ${tidy(t.title, 150)}` }).catch(e => log('wait dm', e.message));
+      }
+      // waiting on the member for two days: nudge them once
+      if (last.by === 'staff' && Date.now() - last.at > 48 * H && !t.nudged) {
+        t.nudged = Date.now(); opts.save();
+        await api('POST', `/channels/${id}/messages`, { content: `👋 <@${t.user}> just checking in. Anything else on this? If it's sorted, press **Close ticket** on the pinned message.`, allowed_mentions: { users: [t.user] } }).catch(e => log('nudge', e.message));
+      }
+    }
   }
   // closed tickets: delete the channel a day after closing
   async function cleanTickets() {
@@ -1022,6 +1082,7 @@ function createBot(opts) {
       } catch (e) { log('cleanup', e.message); }
     }
     removed += await feeds.clean().catch(e => { log('feeds', e.message); return 0; });
+    await ticketFollowups().catch(e => log('followups', e.message));
     await cleanTickets().catch(e => log('tickets', e.message));
     status.sources.cleanup = `ok (${removed} old posts removed last run)`; setStatus({});
   }
@@ -1062,8 +1123,25 @@ function createBot(opts) {
     const f = followed();
     const hit = (n.symbols || []).filter(s => f.has(s));
     if (!hit.length) return;
+    // analyst rating changes go straight to the people who own the stock, not the hourly roundup
+    const rating = /\b(upgrade[sd]?|downgrade[sd]?|initiate[sd]?|reiterate[sd]?|price target|PT (raised|lowered|cut)|raises? .{0,20}target|lowers? .{0,20}target|cuts? .{0,20}target|to (buy|sell|hold|outperform|underperform|overweight|underweight|neutral))\b/i;
+    if (rating.test(n.headline || '') && !seenTitle(n.headline)) {
+      (async () => { const keep = []; for (const t of hit) if (await about(t, n.headline)) keep.push(t); if (keep.length) await analystAlert(keep, n); })().catch(e => log('analyst', e.message));
+      return;
+    }
     queue({ tickers: hit, title: n.headline, url: n.url, summary: n.summary, source: 'benzinga', sourceName: n.source && n.source !== 'benzinga' ? n.source : 'Benzinga',
       time: n.created_at }).catch(e => log('queue', e.message));
+  }
+  async function analystAlert(tickers, n) {
+    const h = n.headline || '';
+    const up = /\bupgrade|raise[sd]? .{0,20}target|target raised|initiate[sd]? .{0,40}\b(buy|outperform|overweight)/i.test(h), down = /\bdowngrade|lower(s|ed)? .{0,20}target|cut(s)? .{0,20}target|target (cut|lowered)|initiate[sd]? .{0,40}\b(sell|underperform|underweight)/i.test(h);
+    const embed = { author: { name: up ? '📈 Analyst upgrade' : down ? '📉 Analyst downgrade' : '📊 Analyst update' }, title: tidy(h, 200), url: n.url || undefined,
+      description: n.summary ? tidy(n.summary, 220) : undefined, color: up ? COLORS.green : down ? COLORS.red : COLORS.blue,
+      footer: { text: `${n.source && n.source !== 'benzinga' ? n.source : 'Benzinga'} · only you can see this` }, timestamp: n.created_at || new Date().toISOString() };
+    for (const [uid, mine] of holders(tickers)) {
+      await feeds.send(uid, { content: mine.map(t => `**$${t}**`).join(' '), embeds: [embed] }, { ping: up || down }).then(posted).catch(e => log('analyst', e.message));
+      await sleep(300);
+    }
   }
   async function alpacaNews(ticker, limit) {
     const a = opts.getAlpaca(); if (!a) return [];
@@ -1077,7 +1155,7 @@ function createBot(opts) {
   let cikMap = null, cikAt = 0;
   async function loadCiks() {
     if (cikMap && Date.now() - cikAt < 864e5) return cikMap;
-    const r = await http('https://www.sec.gov/files/company_tickers.json', { headers: { 'User-Agent': UA, 'Accept-Encoding': 'gzip, deflate' } });
+    const r = await http('https://www.sec.gov/files/company_tickers.json', { headers: SEC_HEAD });
     if (!r.ok) throw new Error('SEC ' + r.status);
     const j = await r.json();
     cikMap = {}; for (const v of Object.values(j)) cikMap[v.ticker.toUpperCase()] = String(v.cik_str).padStart(10, '0');
@@ -1087,34 +1165,70 @@ function createBot(opts) {
   const FORM_LABEL = { '8-K': 'Major company event', '10-Q': 'Quarterly report', '10-K': 'Annual report', '4': 'Insider buy/sell',
     'S-1': 'IPO / share registration', 'SC 13D': 'Large stake (activist)', 'SC 13G': 'Large stake', '6-K': 'Foreign issuer report', 'DEF 14A': 'Proxy statement' };
   const SEC_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 MidnightMarket/1.0 MidnightMarketApp@users.noreply.github.com';
+  // SEC asks automated tools to name themselves with a contact email, and to stay under 10 requests a second
+  const SEC_HEAD = { 'User-Agent': 'MidnightMarket midnightmarket05@gmail.com', 'Accept-Encoding': 'gzip, deflate', Accept: 'application/json,text/xml,*/*' };
+  const accPath = (cik, acc) => `https://www.sec.gov/Archives/edgar/data/${+cik}/${acc.replace(/-/g, '')}`;
+  // a Form 4 (insider trade): who, their title, and the open-market buys/sells in it
+  async function form4(cik, acc, doc) {
+    const raw = String(doc || '').replace(/^xsl[^/]+\//, '');   // the filing's plain XML, not the styled copy
+    const r = await http(`${accPath(cik, acc)}/${raw}`, { headers: SEC_HEAD });
+    if (!r.ok) return null;
+    const x = await r.text();
+    const g = (s, re) => ((s.match(re) || [])[1] || '').trim();
+    const who = g(x, /<rptOwnerName>([^<]+)<\/rptOwnerName>/);
+    const title = g(x, /<officerTitle>([^<]+)<\/officerTitle>/) || (/<isDirector>\s*(1|true)/i.test(x) ? 'Director' : /<isTenPercentOwner>\s*(1|true)/i.test(x) ? '10% owner' : '');
+    const trades = [...x.matchAll(/<nonDerivativeTransaction>([\s\S]*?)<\/nonDerivativeTransaction>/g)].map(m => {
+      const t = m[1];
+      return { code: g(t, /<transactionCode>([^<]+)<\/transactionCode>/), shares: +g(t, /<transactionShares>\s*<value>([^<]+)<\/value>/) || 0,
+        price: +g(t, /<transactionPricePerShare>\s*<value>([^<]+)<\/value>/) || 0 };
+    }).filter(t => (t.code === 'P' || t.code === 'S') && t.shares > 0);
+    return { who, title, trades };
+  }
+  const usd = (v) => '$' + (v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? Math.round(v / 1e3) + 'K' : Math.round(v));
   let secErr = null;
   async function pollSec() {
     if (stopped) return;
     secErr = null;
     try {
+      const ciks = await loadCiks();
       for (const t of followed()) {
-        const cik = t;   // EDGAR accepts the ticker in place of the CIK number
-        const r = await http(`https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${cik}&type=&dateb=&owner=include&count=10&output=atom`, { headers: { 'User-Agent': SEC_UA, 'Accept': 'application/atom+xml,text/xml,*/*' } });
+        const cik = ciks[t]; if (!cik) continue;
+        const r = await http(`https://data.sec.gov/submissions/CIK${cik}.json`, { headers: SEC_HEAD });
         if (!r.ok) { secErr = r.status; await sleep(400); continue; }
-        const xml = await r.text();
-        const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(m => {
-          const e = m[1], g = (re) => (e.match(re) || [])[1];
-          return { id: g(/<id>([^<]+)<\/id>/), form: g(/<category[^>]*term="([^"]+)"/), title: g(/<title>([^<]+)<\/title>/), link: g(/<link[^>]*href="([^"]+)"/), updated: g(/<updated>([^<]+)<\/updated>/) };
-        }).filter(e => e.id);
+        const rec = ((await r.json()).filings || {}).recent || {};
+        const list = (rec.accessionNumber || []).map((acc, k) => ({ acc, form: rec.form[k], date: rec.filingDate[k], doc: rec.primaryDocument[k] }))
+          .filter(f => Date.now() - Date.parse(f.date + 'T12:00:00Z') < 4 * 864e5);
         const seen = st.secSeen[cik];
-        if (!seen) { st.secSeen[cik] = entries.map(e => e.id); opts.save(); await sleep(150); continue; }   // first look: just remember
-        for (const e of entries.reverse()) {
-          if (seen.includes(e.id)) continue;
-          seen.push(e.id); if (seen.length > 60) seen.splice(0, 20);
+        if (!seen) { st.secSeen[cik] = list.map(f => f.acc); opts.save(); await sleep(150); continue; }   // first look: just remember
+        for (const f of list.reverse()) {
+          if (seen.includes(f.acc)) continue;
+          seen.push(f.acc); if (seen.length > 80) seen.splice(0, 20);
           opts.save();
-          if (!FORM_LABEL[e.form]) continue;   // skip routine paperwork (bond prospectuses and the like)
-          await queue({ tickers: [t], title: `${FORM_LABEL[e.form]} (Form ${e.form})`, url: e.link, source: 'sec', time: e.updated, check: false });
+          if (f.form === '4') {
+            const d = await form4(cik, f.acc, f.doc).catch(() => null); await sleep(150);
+            if (!d) continue;
+            const buys = d.trades.filter(x => x.code === 'P'), sells = d.trades.filter(x => x.code === 'S');
+            const buyV = buys.reduce((a, x) => a + x.shares * x.price, 0), sellV = sells.reduce((a, x) => a + x.shares * x.price, 0);
+            // insider BUYS are rare and worth a ping; big sells (over $1M) go out quietly
+            if (buyV > 0 || sellV >= 1e6) await insiderAlert(t, d, buyV > 0 ? 'buy' : 'sell', buyV > 0 ? buyV : sellV, buyV > 0 ? buys : sells, `${accPath(cik, f.acc)}/`);
+            continue;
+          }
+          if (!FORM_LABEL[f.form] || f.form === '4') continue;   // skip routine paperwork
+          await queue({ tickers: [t], title: `${FORM_LABEL[f.form]} (Form ${f.form})`, url: `${accPath(cik, f.acc)}/`, source: 'sec', time: new Date(f.date + 'T12:00:00Z').toISOString(), check: false });
         }
         await sleep(150);
       }
       status.sources.sec = secErr ? 'blocked (' + secErr + ')' : 'live'; setStatus({});
     } catch (e) { status.sources.sec = 'error: ' + e.message; log('sec', e.message); }
-    if (!stopped) setTimeout(pollSec, 60000);
+    if (!stopped) setTimeout(pollSec, 5 * 60000);
+  }
+  async function insiderAlert(t, d, kind, value, trades, url) {
+    const sh = trades.reduce((a, x) => a + x.shares, 0), px = value / (sh || 1);
+    const embed = { author: { name: kind === 'buy' ? '🟢 Insider buy' : '🔴 Insider sale' }, color: kind === 'buy' ? COLORS.green : COLORS.red, url,
+      title: `${tidy(d.who, 60) || 'An insider'}${d.title ? ` (${tidy(d.title, 40)})` : ''} ${kind === 'buy' ? 'bought' : 'sold'} ${usd(value)} of $${t}`,
+      description: `${Math.round(sh).toLocaleString('en-US')} shares at about $${px.toFixed(2)}. ${kind === 'buy' ? 'Insiders buying with their own money on the open market is uncommon.' : 'Insiders sell for lots of reasons, like taxes or planned sales.'}`,
+      footer: { text: 'SEC Form 4 · only you can see this' }, timestamp: new Date().toISOString() };
+    for (const uid of holders([t]).keys()) { await feeds.send(uid, { embeds: [embed] }, { ping: kind === 'buy' }).then(posted).catch(e => log('insider', e.message)); await sleep(300); }
   }
 
   // ---------- source 3: Yahoo Finance headlines (free RSS) ----------
@@ -1204,6 +1318,16 @@ function createBot(opts) {
       await sleep(400);
     }
   }
+  // the latest headlines about a stock from the last day: what the bot already collected, then Alpaca/Benzinga
+  async function whyMoving(t) {
+    const out = [], seen = new Set();
+    const add = (title, url, src, when) => { const k = normTitle(title); if (!title || seen.has(k) || out.length >= 2) return; seen.add(k); out.push({ title, url: url || `https://finance.yahoo.com/quote/${t}`, src, when }); };
+    for (const it of [...st.queue].filter(it => it.tickers.includes(t) && it.source !== 'reddit').sort((a, b) => (Date.parse(b.time) || b.at) - (Date.parse(a.time) || a.at)))
+      if (Date.now() - (Date.parse(it.time) || it.at) < 864e5) add(it.title, it.url, (SRC[it.source] || [])[1] || 'News', Date.parse(it.time) || it.at);
+    if (out.length < 2) for (const n of await alpacaNews(t, 4).catch(() => []))
+      if (Date.now() - Date.parse(n.created_at) < 864e5) add(n.headline, n.url, n.source && n.source !== 'benzinga' ? n.source : 'Benzinga', Date.parse(n.created_at));
+    return out;
+  }
   async function pollPrices() {
     if (stopped || !opts.getQuote) return;
     try {
@@ -1221,6 +1345,8 @@ function createBot(opts) {
               const embed = { title: `${x.p >= 0 ? '🚀' : '📉'} $${x.t} is ${x.p >= 0 ? 'up' : 'down'} ${Math.abs(x.p).toFixed(1)}% today`,
                 description: `Now $${x.q.price.toFixed(2)} (yesterday's close $${x.q.prevClose.toFixed(2)})`, color: x.p >= 0 ? COLORS.green : COLORS.red,
                 author: { name: '⚡ Big move in one of your stocks' }, timestamp: new Date().toISOString() };
+              const why = await whyMoving(x.t);
+              if (why.length) embed.fields = [{ name: '🧐 What\'s in the news', value: why.map(n => `• [${tidy(n.title, 120).replace(/[[\]]/g, '')}](${n.url})\n-# ${n.src} · ${hhmm(n.when)}`).join('\n') }];
               const card = await extras.bigMoveCard(x.t);
               if (card) embed.image = { url: 'attachment://' + card.name };
               for (const uid of holders([x.t]).keys()) {
@@ -1345,6 +1471,46 @@ function createBot(opts) {
     if (!stopped) setTimeout(pollX, 60000);
   }
 
+  // ---------- health: DM Nick when something has been broken for a while ----------
+  // a news source erroring for over an hour, Discord disconnected for 15+ minutes, or a GitHub build that failed.
+  // Each problem is sent once, and again only when it's fixed (or after a day if it's still broken).
+  st.health = st.health || { since: {}, told: {}, runs: [] };
+  const KNOWN_OK = /^(live|ready|ok|off|no accounts|paused|needs Alpaca|blocked by Reddit, using ApeWisdom)/;
+  let downSince = null;
+  async function healthCheck() {
+    if (stopped || !guild) return;
+    const H = st.health, now = Date.now();
+    const problems = {};
+    for (const [k, v] of Object.entries(status.sources)) if (v && !KNOWN_OK.test(String(v))) problems['src:' + k] = `**${k}**: ${tidy(v, 140)}`;
+    if (downSince && now - downSince > 15 * 60e3) problems.gateway = `**Discord connection** has been down since ${hhmm(downSince)} (posts by REST still work)`;
+    for (const k of Object.keys(problems)) H.since[k] = H.since[k] || now;
+    for (const k of Object.keys(H.since)) if (!problems[k]) {
+      if (H.told[k]) await dmOwner({ content: `✅ Fixed: ${k.replace(/^src:/, '')} is working again.` }).catch(() => {});
+      delete H.since[k]; delete H.told[k];
+    }
+    const due = Object.keys(problems).filter(k => now - H.since[k] > (k === 'gateway' ? 0 : 3600e3) && (!H.told[k] || now - H.told[k] > 864e5));
+    if (due.length) {
+      due.forEach(k => H.told[k] = now);
+      await dmOwner({ content: '🩺 **Midnight Market bot health**\n' + due.map(k => '• ' + problems[k]).join('\n') + '\n-# I\'ll tell you when it\'s fixed.' }).catch(e => log('health dm', e.message));
+    }
+    // GitHub builds (public repo, no sign-in needed)
+    try {
+      const r = await fetch('https://api.github.com/repos/MidnightMarketApp/stock-widget/actions/runs?per_page=8', { headers: { 'User-Agent': 'midnight-market-bot', Accept: 'application/vnd.github+json' } });
+      if (r.ok) {
+        const runs = ((await r.json()).workflow_runs || []).filter(x => x.status === 'completed');
+        const first = !H.runs.length;
+        for (const run of runs) {
+          if (H.runs.includes(run.id)) continue;
+          H.runs.push(run.id); if (H.runs.length > 60) H.runs.splice(0, 20);
+          if (!first && run.conclusion === 'failure')
+            await dmOwner({ content: `🔴 **GitHub build failed:** ${run.name} for "${tidy(run.display_title || run.head_commit?.message || '', 100)}"\n${run.html_url}` +
+              (/iphone/i.test(run.name) ? '\n-# The compile errors are in the "iPhone build errors" release on GitHub.' : '') }).catch(e => log('build dm', e.message));
+        }
+      }
+    } catch (e) { log('github check', e.message); }
+    opts.save();
+  }
+
   // ---------- gateway ----------
   function connect() {
     if (stopped) return;
@@ -1371,12 +1537,14 @@ function createBot(opts) {
         return;
       }
       setStatus({ state: 'reconnecting' });
+      downSince = downSince || Date.now();
       setTimeout(connect, 3000);
     });
     ws.on('error', (e) => log('gateway', e.message));
   }
 
   function dispatch(t, d) {
+    if (t === 'READY' || t === 'RESUMED') downSince = null;
     if (t === 'READY') {
       sessionId = d.session_id; resumeUrl = d.resume_gateway_url; botUser = d.user; appId = d.application.id;
       st.appId = appId; opts.save();
@@ -1389,6 +1557,7 @@ function createBot(opts) {
     else if (t === 'MESSAGE_CREATE') {
       if (st.channels.ann && d.channel_id === st.channels.ann && updateVersion(d) != null)
         setTimeout(() => creditUpdate(d).catch(e => log('credits', e.message)).then(() => archiveUpdates()).then(() => cleanAnnouncements()).catch(e => log('announcements', e.message)), 3000);
+      else if (st.tickets && st.tickets[d.channel_id]) onTicketMessage(d);
       else onSyncMessage(d);
     }
     else if (t === 'GUILD_MEMBER_ADD') onMemberAdd(d);
@@ -1414,14 +1583,15 @@ function createBot(opts) {
   const cleanTimer = setInterval(cleanFeeds, 60 * 60 * 1000);
   setTimeout(() => { saveRequests(); pollBuilds(); }, 20000);
   const ownerTimer = setInterval(syncOwner, 10 * 60 * 1000);
+  const healthTimer = setInterval(() => healthCheck().catch(e => log('health', e.message)), 10 * 60 * 1000);
 
   return {
     status: () => ({ ...status }),
-    _test: { setup, creditUpdate, recap, renderRoadmap, organize, feeds: () => feeds, dispatch, pollPrices, queue, flush, cleanFeeds, digestEmbed, setupTickets, onInteraction, cleanTickets, st: () => st, setApp: (a) => { appId = a; }, about, storyEmbed, setupDownloads, cleanAnnouncements, archiveUpdates, setupHistory, onRequestMessage, onInteraction, pollBuilds, setGuild: (g, u) => { guild = g; botUser = u; } },
+    _test: { extras: () => extras, onNews, healthCheck, onWidgetReport, ticketFollowups, analystAlert, insiderAlert, whyMoving, setup, creditUpdate, recap, renderRoadmap, organize, feeds: () => feeds, dispatch, pollPrices, queue, flush, cleanFeeds, digestEmbed, setupTickets, onInteraction, cleanTickets, st: () => st, setApp: (a) => { appId = a; }, about, storyEmbed, setupDownloads, cleanAnnouncements, archiveUpdates, setupHistory, onRequestMessage, onInteraction, pollBuilds, setGuild: (g, u) => { guild = g; botUser = u; } },
     syncOwner,
     update(o) { Object.assign(opts, o); },
     stop() {
-      stopped = true; clearInterval(hbTimer); clearInterval(ownerTimer); clearInterval(cleanTimer); clearTimeout(flushTimer);
+      stopped = true; clearInterval(hbTimer); clearInterval(ownerTimer); clearInterval(healthTimer); clearInterval(cleanTimer); clearTimeout(flushTimer);
       try { ws && ws.close(1000); } catch {} try { newsWs && newsWs.close(1000); } catch {}
       setStatus({ state: 'stopped' });
     }

@@ -1,2 +1,3 @@
-- Open Insights → Risk to see weighted forward P/E directly below weighted P/E for your Individual and Roth IRA accounts combined.
-- Expand either ratio to see coverage and exclusions. Forward P/E uses current fiscal year estimates from Zacks and weights each eligible stock by its position value.
+- Settings → Discord has a new Report a problem box. It opens a private help ticket in the Discord with your widget version, device and recent errors attached, so you don't have to explain what you're running. Nothing about your holdings is sent.
+- In your private news channel, alerts for a 5%+ move now list the headlines behind it, and every Friday after the close you get a recap of your stocks' week plus next week's earnings.
+- Analyst upgrades and downgrades and insider buys for your stocks show up in your private channel, and price alerts can be a % move in a day (type 5%, +5% or -5%).

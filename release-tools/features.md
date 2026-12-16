@@ -58,3 +58,4 @@ Look and feel
 - Resize to any size, with a compact view for small sizes
 - Keep on top, lock position, and open at login
 - iPhone app with home screen and Lock Screen widgets
+- Report a problem from Settings → Discord: opens a private help ticket with your version and recent errors

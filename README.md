@@ -4,10 +4,10 @@
 
 Midnight Market tracks a portfolio on Windows, Mac and iPhone. See Individual and Roth IRA accounts together, manage a watchlist and track price changes through regular and extended hours. Optional Discord linking connects your watchlist to market news.
 
-## What's new in 1.13.0
+## What's new in 1.14.0
 
-- **Insights → Risk** now shows weighted forward P/E below weighted P/E for both accounts combined. The forward multiple uses Zacks estimates for each stock’s current fiscal year (F1). Each stock’s weight is its share of eligible market value at the latest available price.
-- Expand either card to see exclusions. Each calculation skips funds, non-USD or unpriced holdings, and stocks missing a positive multiple for that metric. Coverage is the share of priced USD value included. A dash means there are no eligible stocks.
+- **Report a problem** in Settings → Discord opens a private help ticket in the Discord with your widget version, device and recent errors attached (nothing about your holdings).
+- The Discord got smarter: big-move alerts list the headlines behind the move, every Friday you get a private recap of your stocks' week and next week's earnings, analyst upgrades and downgrades and insider buys show up in your private feed, and price alerts can be a % move (like 5%).
 
 ## Desktop
 

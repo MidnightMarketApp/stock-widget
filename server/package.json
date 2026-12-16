@@ -1,0 +1,9 @@
+{
+  "name": "midnight-market-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The Midnight Market Discord bot, running on its own (Railway) instead of inside the widget",
+  "main": "index.js",
+  "engines": { "node": ">=20" },
+  "dependencies": { "puppeteer-core": "^23.0.0" }
+}

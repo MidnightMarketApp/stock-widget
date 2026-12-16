@@ -149,13 +149,13 @@ function createExtras(ctx) {
     await api('PUT', `/channels/${chId}/pins/${m.id}`).catch(() => {});
     X.panels[key] = { ch: chId, msg: m.id, v: PANEL_V };
   }
-  const PANEL_V = 2;
+  const PANEL_V = 3;
   const btn = (label, style, id, emoji) => ({ type: 2, label, style, custom_id: id, ...(emoji ? { emoji: { name: emoji } } : {}) });
   const toolsPanel = () => ({ embeds: [{ title: '🎛  Stock tools', color: COLORS.purple,
     description: 'Click a button. Everything you open here is only visible to you.',
     fields: [
       { name: '📈 Chart', value: 'A chart card for any stock, any range.', inline: true },
-      { name: '🔔 Price alert', value: 'I DM you when a stock hits your price.', inline: true },
+      { name: '🔔 Price alert', value: 'I DM you when a stock hits a price or moves a % in a day.', inline: true },
       { name: '⭐ My stocks', value: 'Pick your stocks. News goes to your private feed.', inline: true },
       { name: '🎯 Weekly pick', value: 'Pick one stock. Best performer by Friday wins.', inline: true },
       { name: '🏆 Leaderboard', value: 'This week\'s returns from linked widgets (% only).', inline: true },
@@ -187,7 +187,7 @@ function createExtras(ctx) {
     const id = i.data.custom_id || '';
     if (i.type === 3) {
       if (id === 'mm:chart') return modal(i, 'mm:f:chart', 'Chart a stock', [['sym', 'Ticker', 'NVDA', true, 10], ['range', 'Range: 1D, 1W, 1M, 3M, 6M, YTD, 1Y or 5Y', '1M', false, 3]]);
-      if (id === 'mm:alert') return modal(i, 'mm:f:alert', 'Price alert', [['sym', 'Ticker', 'NVDA', true, 10], ['price', 'Alert me when it reaches this price', '150', true, 12]]);
+      if (id === 'mm:alert') return modal(i, 'mm:f:alert', 'Price alert', [['sym', 'Ticker', 'NVDA', true, 10], ['price', 'A price (150), or a move today (5% · +5% · -5%)', '150 or 5%', true, 12]]);
       if (id === 'mm:news') return modal(i, 'mm:f:news', 'Latest news', [['sym', 'Ticker', 'NVDA', true, 10]]);
       if (id === 'mm:pick') {
         const mine = X.picks.week === weekId() && X.picks.entries[uid];
@@ -213,8 +213,16 @@ function createExtras(ctx) {
         } catch (e) { return edit(i, { content: '⚠ ' + e.message }); }
       }
       if (id === 'mm:f:alert') {
-        const sym = cleanList(val(i, 'sym'))[0], price = parseFloat(val(i, 'price').replace(/[$,]/g, ''));
-        if (!sym || !(price > 0)) return eph(i, { content: 'I need a ticker and a price, like NVDA and 150.' });
+        const raw = val(i, 'price').replace(/[$,\s]/g, ''), sym = cleanList(val(i, 'sym'))[0];
+        const pm = raw.match(/^([+-]?)(\d+(?:\.\d+)?)%$/);
+        if (sym && pm && +pm[2] > 0 && +pm[2] <= 100) {   // a % move today
+          if (X.alerts.filter(a => a.uid === uid).length >= 20) return eph(i, { content: 'You have 20 alerts already. Delete one under 📋 My alerts first.' });
+          const dir = pm[1] === '+' ? 'up' : pm[1] === '-' ? 'down' : 'either';
+          X.alerts.push({ id: Math.random().toString(36).slice(2, 9), uid, sym, op: '%', pct: +pm[2] / 100, dir, at: Date.now() }); save();
+          return eph(i, { content: `🔔 Got it. I'll DM you the first time **$${sym}** moves **${dir === 'up' ? 'up ' : dir === 'down' ? 'down ' : ''}${+pm[2]}%** or more in a day (from the previous close).` });
+        }
+        const price = parseFloat(raw);
+        if (!sym || !(price > 0)) return eph(i, { content: 'I need a ticker and a price (like 150) or a move (like 5%).' });
         if (X.alerts.filter(a => a.uid === uid).length >= 20) return eph(i, { content: 'You have 20 alerts already. Delete one under 📋 My alerts first.' });
         await defer(i);
         const q = await opts.getQuote(sym).catch(() => null);
@@ -245,7 +253,7 @@ function createExtras(ctx) {
   async function myAlerts(i, uid, update) {
     const mine = X.alerts.filter(a => a.uid === uid);
     const data = { flags: 64, content: mine.length ? '📋 **Your price alerts** (press one to delete it)' : 'You have no price alerts. Press 🔔 Price alert to add one.',
-      components: mine.length ? [{ type: 1, components: mine.slice(0, 5).map(a => ({ type: 2, style: 2, custom_id: 'mm:del:' + a.id, label: `$${a.sym} ${a.op === '>' ? '≥' : '≤'} ${money(a.price)}`, emoji: { name: '🗑️' } })) }] : [] };
+      components: mine.length ? [{ type: 1, components: mine.slice(0, 5).map(a => ({ type: 2, style: 2, custom_id: 'mm:del:' + a.id, label: a.op === '%' ? `$${a.sym} ${a.dir === 'up' ? '+' : a.dir === 'down' ? '−' : '±'}${(a.pct * 100).toFixed(1).replace(/\.0$/, '')}% day` : `$${a.sym} ${a.op === '>' ? '≥' : '≤'} ${money(a.price)}`, emoji: { name: '🗑️' } })) }] : [] };
     return api('POST', `/interactions/${i.id}/${i.token}/callback`, { type: update ? 7 : 4, data });
   }
 
@@ -288,6 +296,7 @@ function createExtras(ctx) {
         if (n.mins >= 8 * 60 + 30 && n.mins < 9 * 60 + 20) await once('brief', briefing);
         if (n.mins >= 9 * 60 + 45 && n.mins < 11 * 60) await once('poll', dailyPoll);
         if (wd === 5 && n.mins >= 16 * 60 + 5 && n.mins < 18 * 60) { await once('board', postBoard); await once('picks', postPicks); }
+        if (wd === 5 && n.mins >= 16 * 60 + 20 && n.mins < 19 * 60) await once('weekly', weeklyRecap);
       }
       if (Date.now() - (X.statsAt || 0) > 10 * 60e3) { X.statsAt = Date.now(); await liveStats().catch(e => log('stats', e.message)); }
       if (Date.now() - (X.alertsAt || 0) > 2 * 60e3) { X.alertsAt = Date.now(); await checkAlerts().catch(e => log('alerts', e.message)); }
@@ -315,14 +324,16 @@ function createExtras(ctx) {
     const syms = [...new Set(X.alerts.map(a => a.sym))];
     for (const s of syms) {
       const q = await quoteSafe(s); if (!q) continue;
-      const px = q.extPrice ?? q.price;
+      const px = q.extPrice ?? q.price, dp = dayPct(q);
       for (const a of X.alerts.filter(a => a.sym === s)) {
-        if (!(a.op === '>' ? px >= a.price : px <= a.price)) continue;
+        const hit = a.op === '%' ? dp != null && (a.dir === 'up' ? dp >= a.pct : a.dir === 'down' ? dp <= -a.pct : Math.abs(dp) >= a.pct) : (a.op === '>' ? px >= a.price : px <= a.price);
+        if (!hit) continue;
         X.alerts = X.alerts.filter(x => x !== a); save();
         try {
           const dm = await api('POST', '/users/@me/channels', { recipient_id: a.uid });
           const c = await chartCard(s, '1D').catch(() => null);
-          const payload = { content: `🔔 **$${s}** is ${a.op === '>' ? 'above' : 'below'} your alert price of **${money(a.price)}**. It's at **${money(px)}** now.` };
+          const payload = { content: a.op === '%' ? `🔔 **$${s}** is ${dp >= 0 ? 'up' : 'down'} **${Math.abs(dp * 100).toFixed(1)}%** today (your alert was ${(a.pct * 100).toFixed(1).replace(/\.0$/, '')}%). It's at **${money(q.price)}** now.`
+            : `🔔 **$${s}** is ${a.op === '>' ? 'above' : 'below'} your alert price of **${money(a.price)}**. It's at **${money(px)}** now.` };
           if (c && c.buf) await sendFiles('POST', `/channels/${dm.id}/messages`, payload, [{ name: `${s}.png`, buf: c.buf }]);
           else await api('POST', `/channels/${dm.id}/messages`, payload);
         } catch (e) { log('alert dm', e.message); }
@@ -354,10 +365,9 @@ function createExtras(ctx) {
       await sleep(300);
     }
   }
-  async function earningsWeek() {
-    const f = followed(); if (!f.size) return;
+  // earnings for the followed stocks on 5 weekdays starting at `start` (a Date at noon UTC)
+  async function earningsFrom(start, f) {
     const out = {};
-    const start = new Date(etParts().day + 'T12:00:00Z');
     for (let k = 0; k < 5; k++) {
       const d = new Date(start); d.setUTCDate(d.getUTCDate() + k); const ds = d.toISOString().slice(0, 10);
       try {
@@ -371,6 +381,11 @@ function createExtras(ctx) {
       } catch (e) { log('earnings', e.message); }
       await sleep(400);
     }
+    return out;
+  }
+  async function earningsWeek() {
+    const f = followed(); if (!f.size) return;
+    const out = await earningsFrom(new Date(etParts().day + 'T12:00:00Z'), f);
     X.earnings = out; save();
     // each person gets the week's earnings for their own stocks, privately
     for (const [uid, mine] of ctx.holders([...f])) {
@@ -416,6 +431,41 @@ function createExtras(ctx) {
     else await api('POST', `/channels/${X.ch.tools}/messages`, payload);
   }
 
+  // ---------- Friday: each person's week, in their private feed ----------
+  async function weeklyRecap() {
+    const f = followed(); if (!f.size) return;
+    const today = new Date(etParts().day + 'T12:00:00Z');
+    const monday = new Date(today); monday.setUTCDate(today.getUTCDate() - ((today.getUTCDay() + 6) % 7));
+    const weekStart = Date.parse(monday.toISOString().slice(0, 10) + 'T04:00:00Z');   // Monday 0:00 ET (close enough either side of DST)
+    const moves = {};
+    for (const s of f) {
+      try {
+        const q = await quoteSafe(s); const c = opts.getChart && await opts.getChart(s, 'pm1');
+        const before = ((c && c.points) || []).filter(p => p.t < weekStart).pop();
+        if (q && before && before.v) moves[s] = { p: (q.price - before.v) / before.v, price: q.price };
+      } catch {}
+      await sleep(150);
+    }
+    const nextMon = new Date(monday); nextMon.setUTCDate(monday.getUTCDate() + 7);
+    const next = await earningsFrom(nextMon, f).catch(() => ({}));
+    for (const [uid, mine] of ctx.holders([...f])) {
+      const rows = mine.filter(t => moves[t]).map(t => ({ t, ...moves[t] })).sort((a, b) => b.p - a.p);
+      if (!rows.length) continue;
+      const avg = rows.reduce((a, r) => a + r.p, 0) / rows.length, up = rows.filter(r => r.p >= 0).length;
+      const line = (r) => `${r.p >= 0 ? '🟢' : '🔴'} \`${('$' + r.t).padEnd(7)}${money(r.price).padStart(11)}  ${pctS(r.p).padStart(8)}\``;
+      const earn = Object.entries(next).map(([ds, l]) => [ds, l.filter(e => mine.includes(e.sym))]).filter(([, l]) => l.length);
+      const fields = [];
+      if (rows.length > 1) fields.push({ name: '🏆 Best', value: `**$${rows[0].t}** ${pctS(rows[0].p)}`, inline: true }, { name: '🥶 Worst', value: `**$${rows[rows.length - 1].t}** ${pctS(rows[rows.length - 1].p)}`, inline: true });
+      fields.push({ name: 'All your stocks this week', value: rows.map(line).join('\n').slice(0, 1024) });
+      if (earn.length) fields.push({ name: '📅 Earnings next week', value: earn.map(([ds, l]) => `**${new Date(ds + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}** ` + l.map(e => `$${e.sym} (${e.time})`).join(', ')).join('\n') });
+      await ctx.feedSend(uid, { embeds: [{ title: '📊 Your week', color: avg >= 0 ? COLORS.green : COLORS.red,
+        description: `Your stocks averaged **${pctS(avg)}** this week · ${up} up, ${rows.length - up} down.`, fields,
+        footer: { text: 'From last Friday\'s close · equal weight, not your dollar amounts · only you can see this' }, timestamp: new Date().toISOString() }] }, { ping: true })
+        .catch(e => log('weekly', e.message));
+      await sleep(300);
+    }
+  }
+
   // big-move alerts and recaps get a chart card
   async function bigMoveCard(sym) { const c = await chartCard(sym, '1D').catch(() => null); return c && c.buf ? { name: `${sym}.png`, buf: c.buf } : null; }
   // welcome message for new members (auto-cleaned after a day by the feed cleanup)
@@ -425,7 +475,7 @@ function createExtras(ctx) {
   }
   function status(s) { ctx.setSource && ctx.setSource('extras', s); }
 
-  return { setup, onInteraction, tick, onWidgetSync, bigMoveCard, sendFiles, welcome, chartCard, channels: () => X.ch };
+  return { weeklyRecap, setup, onInteraction, tick, onWidgetSync, bigMoveCard, sendFiles, welcome, chartCard, channels: () => X.ch };
 }
 
 module.exports = { createExtras, chartCardHtml, boardHtml };

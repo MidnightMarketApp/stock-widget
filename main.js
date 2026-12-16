@@ -1,5 +1,9 @@
 // Midnight Market - main process
 const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, screen, dialog, Notification, safeStorage } = require('electron');
+// the last few errors, sent along with "Report a problem"
+const recentErrors = [];
+{ const orig = console.error.bind(console);
+  console.error = (...a) => { try { recentErrors.push(new Date().toISOString().slice(11, 19) + ' ' + a.map(x => x && x.stack ? x.message : String(x)).join(' ')); if (recentErrors.length > 30) recentErrors.shift(); } catch {} orig(...a); }; }
 const path = require('path');
 const fs = require('fs');
 
@@ -623,10 +627,36 @@ function writeBotStatus(st) {
     newsChannel: !!(b.channels && b.channels.news), followed: [...new Set(Object.values(b.subs || {}).flatMap(u => [...(u.manual || []), ...(u.auto || [])]))].sort() };
   try { fs.writeFileSync(path.join(process.resourcesPath, 'bot-status.json'), JSON.stringify(out, null, 2)); } catch {}
 }
+// ---------- the bot can run in the cloud instead (Railway): this PC hands over its memory and keeps the owner's tickers current ----------
+const cloudKey = (token) => require('crypto').createHash('sha256').update('mm-cloud:' + token).digest('hex').slice(0, 40);
+let cloudTimer = null;
+async function cloudTick() {
+  const token = decSecret(data.botTokenEnc), base = String(data.botCloudUrl || '').replace(/\/+$/, '');
+  if (!base || !token || !data.botEnabled) return;
+  const key = cloudKey(token), post = (p, body) => fetch(`${base}${p}?key=${key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+  try {
+    const h = await (await fetch(`${base}/health`, { signal: AbortSignal.timeout(10000) })).json();
+    if (!h.hasState) {   // first time: give the cloud bot everything this PC's bot knows, so nothing is made twice
+      if (bot) { try { bot.stop(); } catch {} bot = null; }
+      await new Promise(r => setTimeout(r, 3000));
+      const r = await post('/import', { botState: data.botState || {}, alpaca: alpacaCreds(), ownerTickers: ownTickers() });
+      if (!r.ok) throw new Error('hand-over failed: ' + r.status);
+    }
+    await post('/owner', { tickers: ownTickers(), alpaca: alpacaCreds() });
+    const st = await (await fetch(`${base}/status?key=${key}`, { signal: AbortSignal.timeout(10000) })).json();
+    if (bot) { try { bot.stop(); } catch {} bot = null; }   // only one copy of the bot may run
+    botStatus = { ...st, cloud: true, cloudUrl: base, state: st.state === 'online' ? 'online (cloud)' : (st.state || 'starting') + ' (cloud)' };
+  } catch (e) {
+    botStatus = { state: 'cloud not responding', error: e.message, cloud: true, cloudUrl: base };
+  }
+  send('ui:bot', withInvite(botStatus)); writeBotStatus(botStatus);
+}
 function startBot() {
   if (bot) { try { bot.stop(); } catch {} bot = null; }
+  clearInterval(cloudTimer); cloudTimer = null;
   const token = decSecret(data.botTokenEnc);
   if (!data.botEnabled || !token) { botStatus = { state: data.botEnabled ? 'needs token' : 'off' }; send('ui:bot', botStatus); return; }
+  if (data.botCloudUrl) { cloudTick(); cloudTimer = setInterval(cloudTick, 5 * 60 * 1000); return; }
   data.botState = data.botState || {};
   try {
     bot = require('./src/bot.js').createBot({
@@ -656,6 +686,7 @@ ipcMain.handle('bot:set', (_e, o) => {
   if (o.clearX) delete data.xBearerEnc;
   if (Array.isArray(o.xAccounts)) data.xAccounts = o.xAccounts.map(a => String(a).replace(/^@/, '').trim()).filter(a => /^\w{1,15}$/.test(a)).slice(0, 25);
   if (o.xDailyCap) data.xDailyCap = Math.max(10, Math.min(5000, Math.round(+o.xDailyCap)));
+  if (typeof o.cloudUrl === 'string') { const u = o.cloudUrl.trim(); data.botCloudUrl = /^https:\/\/[\w.-]+(\/.*)?$/.test(u) ? u : ''; }
   save();
   startBot();
   return publicData();
@@ -832,6 +863,23 @@ ipcMain.handle('discord:link', async (_e, code) => {
     save();
     const res = await syncDiscord(true);
     return { ok: true, count: res.count, store: publicData() };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.on('log:error', (_e, msg) => { recentErrors.push(new Date().toISOString().slice(11, 19) + ' screen: ' + String(msg).slice(0, 300)); if (recentErrors.length > 30) recentErrors.shift(); });
+// "Report a problem": opens a help ticket in Discord through the same link, with the version, device and recent errors
+ipcMain.handle('discord:report', async (_e, text) => {
+  try {
+    const link = data.discordLink;
+    if (!link) throw new Error('Link Discord first.');
+    const m = (() => { try { return require('./manifest.json'); } catch { return {}; } })();
+    const report = { text: String(text || '').slice(0, 800), version: `${m.name || '?'} (build ${m.version || '?'})`,
+      device: `${process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'Mac' : process.platform} ${require('os').release()} ${process.arch}`,
+      errors: recentErrors.slice(-6).map(e => e.slice(0, 150)) };
+    let body = JSON.stringify({ mm: 1, u: link.u, t: link.t, report });
+    while (body.length > 1990 && report.errors.length) { report.errors.shift(); body = JSON.stringify({ mm: 1, u: link.u, t: link.t, report }); }
+    const r = await fetch(link.w, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'Midnight Market widget', content: body }) });
+    if (!r.ok) throw new Error('Discord said ' + r.status + (r.status === 404 ? ' (the link expired; run /link again)' : ''));
+    return { ok: true };
   } catch (e) { return { ok: false, error: e.message }; }
 });
 ipcMain.handle('discord:unlink', () => { delete data.discordLink; save(); return publicData(); });

@@ -2486,6 +2486,23 @@ $('discLink').onclick = async () => {
   msg.className = 'alp-msg ok'; msg.textContent = `Linked ✓ ${r.count} stocks shared`;
   renderDiscord();
 };
+if (api.logError) {   // screen errors go into the log that "Report a problem" sends
+  window.addEventListener('error', e => api.logError(`${e.message} (${String(e.filename || '').split('/').pop()}:${e.lineno})`));
+  window.addEventListener('unhandledrejection', e => api.logError('promise: ' + ((e.reason && e.reason.message) || e.reason)));
+}
+if ($('reportBox') && api.reportProblem) {
+  $('reportBox').hidden = false;
+  $('reportSend').onclick = async () => {
+    const msg = $('reportMsg'), text = $('reportText').value.trim();
+    msg.className = 'alp-msg';
+    if (!store.discordLinked) { msg.textContent = '⚠ Link Discord above first, so the ticket opens for you.'; return; }
+    if (text.length < 5) { msg.textContent = '⚠ Say a few words about what went wrong.'; return; }
+    msg.textContent = 'Sending…';
+    const r = await api.reportProblem(text).catch(e => ({ ok: false, error: e.message }));
+    if (!r || !r.ok) { msg.textContent = '⚠ ' + ((r && r.error) || 'Couldn\'t send'); return; }
+    $('reportText').value = ''; msg.className = 'alp-msg ok'; msg.textContent = 'Sent ✓ Check Discord for your ticket';
+  };
+}
 $('discUnlink').onclick = async () => {
   store = await api.discordUnlink();
   $('discMsg').className = 'alp-msg'; $('discMsg').textContent = 'Unlinked';
@@ -2496,7 +2513,7 @@ function botStatusHtml(st) {
   if (!st) return '';
   const label = { off: 'Off', 'needs token': 'Paste the bot token to start', starting: 'Starting…', joining: 'Connecting to your server…',
     waiting: 'Online, but not in a server yet', online: 'Online', reconnecting: 'Reconnecting…', error: 'Problem', stopped: 'Stopped' }[st.state] || st.state;
-  const color = st.state === 'online' ? 'up' : st.state === 'error' ? 'down' : '';
+  const color = /^online/.test(st.state) ? 'up' : st.state === 'error' || st.state === 'cloud not responding' ? 'down' : '';
   let h = `<span class="${color}">● ${esc(label)}</span>` + (st.user ? ` as <b>${esc(st.user)}</b>` : '') + (st.guild ? ` in <b>${esc(st.guild)}</b>` : '');
   if (st.error) h += `<br>⚠ ${esc(st.error)}`;
   if (st.roleHint) h += `<br>ℹ ${esc(st.roleHint)}`;
@@ -2514,6 +2531,7 @@ async function renderBot() {
   $('xClear').hidden = !store.botHasX;
   $('xAccounts').value = (store.xAccounts || []).join(', ');
   $('xCap').value = store.xDailyCap || 200;
+  $('botCloud').value = store.botCloudUrl || '';
   $('botStatus').innerHTML = botStatusHtml(await api.botStatus());
 }
 $('botSave').onclick = async () => {
@@ -2523,7 +2541,8 @@ $('botSave').onclick = async () => {
     token: $('botToken').value.trim() || undefined,
     xBearer: $('xBearer').value.trim() || undefined,
     xAccounts: $('xAccounts').value.split(/[\s,]+/).filter(Boolean),
-    xDailyCap: +$('xCap').value || 200
+    xDailyCap: +$('xCap').value || 200,
+    cloudUrl: $('botCloud').value
   });
   $('botToken').value = ''; $('xBearer').value = '';
   msg.className = 'alp-msg ok'; msg.textContent = store.botEnabled ? 'Saved' : 'Saved (bot off)';
