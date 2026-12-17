@@ -75,25 +75,17 @@ jobs:
             ls -l "$GITHUB_WORKSPACE/Midnight-Market-Mac-$NAME-v$V.zip"
           done
 
-      - name: Publish the release and remove older ones
+      - name: Publish desktop packages and keep rollback downloads
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           # Two releases, published together: one for Mac, one for Windows (Windows created last so it sits on top)
-          for T in "mac-v$V" "windows-v$V" "v$V"; do
-            if gh release view "$T" >/dev/null 2>&1; then gh release delete "$T" --yes --cleanup-tag; fi
-          done
           gh release create "mac-v$V" "Midnight-Market-Mac-Apple-Silicon-v$V.zip" "Midnight-Market-Mac-Intel-v$V.zip" \
-            --title "Midnight Market for Mac v$V" --notes-file /tmp/notes-mac.md
+            --target "$GITHUB_SHA" --title "Midnight Market for Mac v$V" --notes-file /tmp/notes-mac.md
           sleep 3
           gh release create "windows-v$V" "Midnight-Market-Windows-v$V.zip" \
-            --title "Midnight Market for Windows v$V" --notes-file /tmp/notes-windows.md --latest
-          # remove every older release and its tag
-          for t in $(gh release list --limit 100 --json tagName -q '.[].tagName'); do
-            case "$t" in iphone-app*) continue;; esac   # the iPhone app's Xcode download stays
-            if [ "$t" != "windows-v$V" ] && [ "$t" != "mac-v$V" ]; then gh release delete "$t" --yes --cleanup-tag; fi
-          done
+            --target "$GITHUB_SHA" --title "Midnight Market for Windows v$V" --notes-file /tmp/notes-windows.md --latest
 
       - name: Decide whether to announce
         run: |
