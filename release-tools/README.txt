@@ -6,11 +6,19 @@ START IT
   2. Double-click "Midnight Market.exe".
      Windows may show "Windows protected your PC" because the app isn't
      code-signed: click "More info" -> "Run anyway". (Only the first time.)
-  3. The widget appears at the top-right of your screen, plus a small
+  3. After activation, the widget appears at the top-right of your screen, plus a small
      green chart icon in the system tray (bottom-right, near the clock).
 
+ACTIVATE YOUR LICENSE
+  Connect to the internet. Enter your personal MM-L- key and select Activate
+  with Discord. If you already activated, select Sign in with Discord.
+  To use a private code, run /mystocks in the Midnight Market Discord server
+  and select Account & sync, then Get sign-in code. Use the code within five
+  minutes. Include the license key the first time.
+  Close Account & sync to use the widget without enabling backups.
+
 ADD YOUR STOCKS
-  The first time, the Edit Holdings screen opens. Use the Individual / Roth IRA
+  Right-click the widget and select Edit Holdings. Use the Individual / Roth IRA
   tabs at the top to pick which account you're editing. For each stock enter:
     Ticker  - e.g. AAPL, VOO, BRK-B
     Shares  - how many you own (fractions OK)

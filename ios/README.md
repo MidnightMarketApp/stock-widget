@@ -2,6 +2,12 @@
 
 A real iPhone app with home screen and lock screen widgets. No Scriptable needed.
 
+## License and updates
+
+Use your licensed Discord account. Run `/mystocks` in Midnight Market, choose **Account & sync**, then **Get sign-in code**. Enter the five-minute code in the app and include your personal license key on your first activation. The app and widgets require internet access to check your license.
+
+Updating the screens alone leaves the installed native widget unchanged. Install the [latest project](https://github.com/MidnightMarketApp/stock-widget/releases/tag/iphone-app) over your existing copy with the same app ID and team. Open the app to sign in before adding a widget. If an older installation keeps asking for new codes, install the current native build so the session can be stored in Keychain.
+
 ## Install it on your iPhone (free Apple ID)
 
 You need a Mac with **Xcode** (free in the Mac App Store) and a USB cable for your iPhone.

@@ -15,13 +15,21 @@ INSTALL
        xattr -cr "/Applications/Midnight Market.app"
 
   3. Open Midnight Market from Applications (or Spotlight: Cmd + Space, type
-     Midnight Market). The widget appears at the top-right of your screen and
+     Midnight Market). After activation, the widget appears at the top-right of your screen and
      a small chart icon appears in the menu bar at the top.
 
   If macOS still says the app "is damaged" or "can't be opened", run this in
   Terminal too, then open it again:
 
        codesign --force --deep -s - "/Applications/Midnight Market.app"
+
+ACTIVATE YOUR LICENSE
+  Connect to the internet. Enter your personal MM-L- key and select Activate
+  with Discord. If you already activated, select Sign in with Discord.
+  To use a private code, run /mystocks in the Midnight Market Discord server
+  and select Account & sync, then Get sign-in code. Use the code within five
+  minutes. Include the license key the first time.
+  Close Account & sync to use the widget without enabling backups.
 
 USING IT
   - Right-click the widget (or click the menu bar icon) for Edit Holdings,

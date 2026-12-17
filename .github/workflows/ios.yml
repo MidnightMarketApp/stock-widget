@@ -8,11 +8,13 @@ permissions:
   contents: write
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Generate the Xcode project
-        run: brew install xcodegen && cd ios && xcodegen generate
+        run: (command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen) && cd ios && xcodegen generate
       - name: Compile for the iPhone simulator (checks the code; no signing)
         run: |
           cd ios
@@ -20,24 +22,20 @@ jobs:
           xcodebuild -project MidnightMarket.xcodeproj -scheme MidnightMarket -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee /tmp/build.log | grep -E "error:|warning: .*deprecated|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" /tmp/build.log
-      - name: Show errors
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          grep -E "error:" -A3 /tmp/build.log | head -80 > /tmp/errors.txt || true
-          cat /tmp/errors.txt
-          # readable without signing in: a draft-free prerelease named ios-build-errors
-          gh release delete ios-build-errors --yes --cleanup-tag 2>/dev/null || true
-          printf 'Build failed for %s\n\n```\n%s\n```\n' "$GITHUB_SHA" "$(head -c 60000 /tmp/errors.txt)" > /tmp/notes.md
-          gh release create ios-build-errors --prerelease --title "iPhone build errors" --notes-file /tmp/notes.md --target "$GITHUB_SHA" || true
       - name: Publish the Xcode project download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          rm -rf ios/build
-          zip -qr Midnight-Market-iPhone-Xcode.zip ios -x 'ios/build/*'
-          gh release delete iphone-app --yes --cleanup-tag || true
-          gh release create iphone-app Midnight-Market-iPhone-Xcode.zip --prerelease \
-            --title "Midnight Market for iPhone (Xcode project)" \
-            --notes "Unzip, open ios/MidnightMarket.xcodeproj in Xcode on a Mac, pick your Apple ID team, plug in your iPhone and press Run. See ios/README.md."
+          set -eu
+          archive=Midnight-Market-iPhone-Xcode.zip
+          zip -qr "$archive" ios -x 'ios/build/*'
+          unzip -tqq "$archive"
+          build="$(cat ios/Web/version.txt)"
+          title="Midnight Market for iPhone (Xcode project, build $build)"
+          notes="This download requires an active Discord-linked license. Unzip and open ios/MidnightMarket.xcodeproj on your Mac. See [the setup and activation guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/ios/README.md)."
+          if gh release view iphone-app >/dev/null 2>&1; then
+            gh release upload iphone-app "$archive" --clobber
+            gh release edit iphone-app --title "$title" --notes "$notes" --prerelease
+          else
+            gh release create iphone-app "$archive" --target "$GITHUB_SHA" --prerelease --title "$title" --notes "$notes"
+          fi

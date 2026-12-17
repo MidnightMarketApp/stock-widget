@@ -4,10 +4,15 @@
 
 Midnight Market tracks a portfolio on Windows, Mac and iPhone. See Individual and Roth IRA accounts together, manage a watchlist and track price changes through regular and extended hours. Optional Discord linking connects your watchlist to market news.
 
-## What's new in 1.14.0
+## Activate your license
 
-- **Report a problem** in Settings → Discord opens a private help ticket in the Discord with your widget version, device and recent errors attached (nothing about your holdings).
-- The Discord got smarter: big-move alerts list the headlines behind the move, every Friday you get a private recap of your stocks' week and next week's earnings, analyst upgrades and downgrades and insider buys show up in your private feed, and price alerts can be a % move (like 5%).
+An active license and an internet connection are required. Ask the Midnight Market server owner for a license tied to your Discord account.
+
+1. In Midnight Market on Discord, run `/mystocks` and choose **Account & sync**. If you need your issued key before activation, choose **Show my key**.
+2. On Windows or Mac, enter the `MM-L-` key and select **Activate with Discord**. For later sign-ins, use **Sign in with Discord** with the same account. On iPhone, or if you prefer a code on desktop, select **Get sign-in code** in Discord and enter the five-minute `MM-D-` code. Include your license key on the first activation.
+3. On desktop, close **Account & sync** to keep your portfolio local, or set up encrypted backup. A recovery key protects your backup. Keep it even if you enable optional Discord unlock.
+
+Signing out locks the widget and keeps your portfolio on the device. If your connection drops, reconnect to verify the license. For the native iPhone widget, install the current [Xcode project](https://github.com/MidnightMarketApp/stock-widget/releases/tag/iphone-app) to update the extension as well.
 
 ## Desktop
 
