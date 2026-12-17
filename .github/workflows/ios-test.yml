@@ -1,0 +1,32 @@
+name: Validate iPhone and Scriptable
+on:
+  push:
+    branches: [check/iphone-license-74]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Rebuild both mobile clients
+        run: |
+          python3 ios/webbuild.py 74
+          python3 mobile/build.py . 74
+          git diff --exit-code -- ios/Web/index.html ios/Web/version.txt mobile/stock-widget.js
+      - name: Generate the Xcode project
+        run: (command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen) && cd ios && xcodegen generate
+      - name: Compile for the iPhone simulator (checks the code; no signing)
+        run: |
+          cd ios
+          set -o pipefail
+          xcodebuild -project MidnightMarket.xcodeproj -scheme MidnightMarket -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee /tmp/build.log | grep -E "error:|warning: .*deprecated|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" /tmp/build.log
+      - name: Validate the iPhone download layout
+        run: |
+          zip -qr Midnight-Market-iPhone-Xcode.zip ios -x 'ios/build/*'
+          unzip -tqq Midnight-Market-iPhone-Xcode.zip
+          unzip -Z1 Midnight-Market-iPhone-Xcode.zip | grep -F ios/Shared/MobileLicense.swift
