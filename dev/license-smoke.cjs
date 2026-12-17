@@ -88,7 +88,6 @@ async function verify(w){
   const visible=k=>wait("document.querySelector('[data-mm="+k+"]')?.getBoundingClientRect().height>0");
   await visible('make_key');
   await visible('logout');
-  assert.ok((await js("widget.account('state')")).paused);
   assert.ok(await js("document.getElementById('mmPortal').scrollWidth<=document.getElementById('mmPortal').clientWidth+1"));
   await click('close');
   await js("document.getElementById('menuBtn').click()");
@@ -100,6 +99,8 @@ async function verify(w){
   const saved=JSON.parse(safeStorage.decryptString(fs.readFileSync(path.join(env,'sync-session.bin'))));
   assert.equal(saved.owner.uid,pass.uid);
   assert.equal(saved.session.token,token);
+  assert.equal(saved.session.paused,true);
+  assert.equal(saved.session.needsSetup,true);
   console.log('PASS: OS protected license, unlock without sync, Settings, account IPC and preservation of local watchlist.');
   app.exit(0);
 }
