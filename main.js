@@ -60,7 +60,7 @@ let win = null;
 let tray = null;
 let data = null;
 
-let license, accountHost, showSetup=false;
+let license, accountHost, charts, showSetup=false;
 const widgetURL=require('node:url').pathToFileURL(path.join(__dirname,'src','account.html')).href;
 const isWidget=e=>!!license?.valid()&&!!win&&!win.isDestroyed()&&e?.sender===win.webContents&&
   e.senderFrame===win.webContents.mainFrame&&e.senderFrame?.url===widgetURL;
@@ -942,6 +942,11 @@ widgetIPC.handle('store:set', (_e, patch) => {
     safe.accounts = { ...safe.accounts };
     for (const a of ACCOUNTS) if (rolledFrom[a] && safe.accounts[a] && JSON.stringify(safe.accounts[a]) === rolledFrom[a]) safe.accounts[a] = data.accounts[a];
   }
+  delete safe.chartViewAt;
+  if('pcRange' in safe||'chartScope' in safe){
+    safe.chartViewAt=Date.now();
+    if(typeof charts!=='undefined')charts?.soon();
+  }
   const accountsChanged = safe.accounts && JSON.stringify(safe.accounts) !== JSON.stringify(data.accounts);
   const prevAccounts = data.accounts || {};
   data = { ...data, ...safe };
@@ -1215,7 +1220,8 @@ widgetIPC.handle('app:version', () => localVersionName());
 // small saved caches (like the portfolio chart's live samples) so they survive restarts
 const kvPath = (k) => /^[a-z0-9-]{1,40}$/.test(String(k)) ? path.join(app.getPath('userData'), 'cache-' + k + '.json') : null;
 widgetIPC.handle('kv:get', (_e, k) => { const p = kvPath(k); if (!p) return null; try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } });
-widgetIPC.handle('kv:set', (_e, k, v) => { const p = kvPath(k); if (!p) return false; try { fs.writeFileSync(p, JSON.stringify(v)); return true; } catch { return false; } });
+widgetIPC.handle('kv:set', (_e, k, v) => {
+  if(charts?.matches(k))return charts.write(k,v); const p = kvPath(k); if (!p) return false; try { fs.writeFileSync(p, JSON.stringify(v)); return true; } catch { return false; } });
 widgetIPC.on('app:checkUpdates', () => checkForUpdates(true));
 
 // ---------- live updates: reload when files in this folder change ----------
@@ -1282,6 +1288,7 @@ if (!gotLock()) {
     watchForUpdates();
     watchDownloads();
     accountHost.beginSync();
+    charts.begin();
     setTimeout(startBot,3000);
     setTimeout(()=>syncDiscord(false).catch(()=>{}),8000);
     setInterval(()=>syncDiscord(false).catch(()=>{}),30*60*1000);
@@ -1295,11 +1302,12 @@ if (!gotLock()) {
     const {TextEncoder,TextDecoder}=require("node:util");
     const {atob,btoa}=require("node:buffer");
 'use strict';
-function makeRpc(config,request) {
+'use strict';
+function makeRpc(config,request,charts=false) {
   if(!/^https:\/\/[a-z0-9]{16,32}\.supabase\.co$/.test(config?.url) ||
      !/^sb_publishable_[a-zA-Z0-9_-]{12,256}$/.test(config?.publishable))throw Error('configuration');
   // Bind this transport to the validated values for its entire lifetime.
-  const endpoint=config.url+'/rest/v1/rpc/mm_portal',publishable=config.publishable;
+  const endpoint=config.url+'/rest/v1/rpc/'+(charts===true?'mm_chart':'mm_portal'),publishable=config.publishable;
   return async function rpc(args){
     const controller=typeof AbortController==='function'?new AbortController():null;
     let timer;
@@ -1672,6 +1680,34 @@ function accountEngine({rpc,platform,device,owner,read,replace,storeSession,disc
     }
     await install(chosen.data,before,head,chosen.key,true);
   }
+  // Two devices can record different closed days since their last shared copy.
+  // Only add missing dates. A correction, deletion or ambiguous total needs review.
+  async function mergeClosedDays(latest,cloud){
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    if(!session.rev||!session.hash||!latest.history.length||
+       !(latest.accounts.individual.length||latest.accounts.roth.length)||
+       !same(latest.accounts,cloud.accounts))return;
+    const localDays=new Map(latest.history.map(row=>[row.d,row]));
+    const days=new Map(cloud.history.map(row=>[row.d,row]));
+    if(localDays.size!==latest.history.length||days.size!==cloud.history.length)return;
+    for(const [date,row] of localDays)if(days.has(date)&&!same(days.get(date),row))return;
+    let base;
+    try{base=(await incoming(session.key,session.rev)).data}
+    catch(e){
+      if(['gone','offline','unavailable','wrong_key','damaged','invalid_data','upgrade'].includes(e.message))return;
+      throw e;
+    }
+    if(base.history.length>=localDays.size||await V.digest(base)!==session.hash||
+       await V.digest({...latest,history:base.history})!==session.hash)return;
+    if(new Set(base.history.map(row=>row.d)).size!==base.history.length)return;
+    for(const row of base.history){
+      if(!same(localDays.get(row.d),row)||!same(days.get(row.d),row))return;
+    }
+    for(const [date,row] of localDays)days.set(date,row);
+    if(days.size===cloud.history.length)return cloud;
+    if(days.size>2500)return; // Respect the renderer's daily history limit.
+    return {...cloud,history:[...days.values()].sort((a,b)=>a.d.localeCompare(b.d))};
+  }
   async function sync(auto=false){
     if(!session||session.needsSetup||session.paused||proposed||auto&&isEditing())return;
     if(different())throw Error('wrong_account');
@@ -1705,8 +1741,20 @@ function accountEngine({rpc,platform,device,owner,read,replace,storeSession,disc
     const latest=local(),latestHash=await V.digest(latest);
     if(auto&&isEditing())return;
     if(latestHash!==session.hash){
-      proposed={...remote,conflict:true,localHash:latestHash};
-      return;
+      const merged=await mergeClosedDays(latest,remote.data);
+      if(auto&&isEditing())return;
+      if(!merged){
+        proposed={...remote,conflict:true,localHash:latestHash};
+        return;
+      }
+      if(merged!==remote.data){
+        // Save against the observed cloud head before installing the union.
+        // The host still compares the local snapshot at the atomic replacement.
+        const rev=await upload(merged,remote.rev,session.key,false,latestHash);
+        await install(merged,latest,rev,session.key,!auto);
+        return;
+      }
+      if((await query('status')).rev!==remote.rev)throw Error('review_again');
     }
     await replace(remote.data,latest,!auto,null,session.uid);
     await remember(remote.rev,session.key,cloudHash);
@@ -1800,7 +1848,285 @@ function accountEngine({rpc,platform,device,owner,read,replace,storeSession,disc
       lastError=e.message;throw e;
     }finally{busy=false}
   }
-  return {handle,state,canAuto:()=>!busy&&!!session&&!different()&&!owner?.pending&&!session.paused&&!session.needsSetup&&!proposed&&!isEditing()};
+  // Host only. Never expose this credential to IPC, the gate or the renderer.
+  function chartSession(){
+    if(!session?.key||!session.hash||!session.rev||session.paused||session.needsSetup||proposed||
+       !owner||owner.pending||different()||!(Date.parse(session.sessionEnds)>now())||
+       (session.expires!==null&&!(Date.parse(session.expires)>now())))return null;
+    const {uid,device,key,hash,token,rev}=session;
+    return {uid,device,key,hash,token,rev};
+  }
+  return {handle,state,chartSession,canAuto:()=>!busy&&!!session&&!different()&&!owner?.pending&&!session.paused&&!session.needsSetup&&!proposed&&!isEditing()};
+}
+
+
+'use strict';
+// Shared between Electron's main process and the phone chart hosts.
+// Encrypt a separate rolling series. These writes never rotate portfolio backups.
+const ChartCore=(()=>{
+  const scopes=['total','individual','roth'];
+  const ranges=['1h','1d','1w','1m','3m','ytd','1y','5y'];
+  const check=ok=>{if(!ok)throw Error('invalid_chart')};
+  const encoder=new TextEncoder();
+  const bytes=s=>encoder.encode(s);
+  const hex=b=>Array.from(b,n=>n.toString(16).padStart(2,'0')).join('');
+  const unhex=s=>Uint8Array.from(s.match(/../g),x=>parseInt(x,16));
+  const str=JSON.stringify;
+  const same=(a,b)=>str(a)===str(b);
+  const validHex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+  async function derive(raw,uid){
+    check(/^MM-R-[a-f0-9]{64}$/i.test(raw)&&/^\d{15,22}$/.test(uid));
+    const m=await crypto.subtle.importKey('raw',unhex(raw.slice(5)),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+    const sign=async label=>hex(new Uint8Array(await crypto.subtle.sign('HMAC',m,bytes('midnight-market/v1/'+label+'/'+uid))));
+    return {key:await sign('chart'),proof:await sign('write')};
+  }
+  const params=(iv,uid,rev)=>({name:'AES-GCM',iv,additionalData:bytes('midnight-chart/v1/'+uid+'/'+rev)});
+  const importKey=(raw,op)=>crypto.subtle.importKey('raw',unhex(raw),'AES-GCM',false,[op]);
+  async function seal(data,s,rev){
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const clear=bytes(str(data));
+    check(clear.length<393175);
+    const ct=new Uint8Array(await crypto.subtle.encrypt(params(iv,s.uid,rev),await importKey(s.key,'encrypt'),clear));
+    let body='';
+    for(let i=0;i<ct.length;i+=8192)body+=String.fromCharCode(...ct.subarray(i,i+8192));
+    return 'c1.'+hex(iv)+'.'+btoa(body);
+  }
+  async function open(raw,s,rev){
+    check(typeof raw==='string'&&raw.length<=524288&&/^c1\.[a-f0-9]{24}\.[a-zA-Z0-9+/]+={0,2}$/.test(raw));
+    const [,iv,ct]=raw.split('.');
+    const clear=await crypto.subtle.decrypt(params(unhex(iv),s.uid,rev),await importKey(s.key,'decrypt'),Uint8Array.from(atob(ct),c=>c.charCodeAt(0)));
+    const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(clear));
+    check(data?.version===1&&data.tracks&&typeof data.tracks==='object'&&!Array.isArray(data.tracks));
+    for(const [scope,item] of Object.entries(data.tracks)){
+      check(scopes.includes(scope)&&typeof item?.key==='string'&&item.key.length<=40000&&Array.isArray(item.s)&&item.s.length<=4000);
+      for(const p of item.s)check(Array.isArray(p)&&p.length===2&&validPoint(p[0],p[1]));
+    }
+    return data;
+  }
+  function holdKey(accounts,scope){
+    const map=new Map();
+    for(const kind of scope==='total'?scopes.slice(1):[scope]){
+      check(Array.isArray(accounts?.[kind]));
+      for(const h of accounts[kind]){
+        const sym=String(h.symbol).toUpperCase();
+        check(/^[A-Z0-9^][A-Z0-9.\-^=]{0,19}$/.test(sym)&&Number.isFinite(+h.shares)&&+h.shares>0);
+        map.set(sym,(map.get(sym)||0)+ +h.shares);
+      }
+    }
+    return [...map.keys()].sort().map(k=>k+':'+(+map.get(k).toFixed(6))).join(',');
+  }
+  function canonical(key){
+    if(typeof key!=='string'||key.length>40000)return '';
+    return key.split(',').sort((a,b)=>{
+      const x=a.split(':')[0],y=b.split(':')[0];
+      return x<y?-1:x>y?1:0;
+    }).join(',');
+  }
+  const file=(store,scope)=>(/^[a-f0-9]{12}$/.test(store?.localCacheScope||'')?store.localCacheScope+'-':'')+
+    'pc-samples'+(scope==='total'?'':'-'+scope);
+  const validPoint=(t,v)=>Number.isSafeInteger(t)&&t>0&&Number.isFinite(v)&&v>0&&v<1e16;
+  function points(list,now){
+    const bins=new Map();
+    for(const p of list){
+      const t=p?.t,v=p?.v;
+      if(!validPoint(t,v)||t<now-864e5||t>now)continue;
+      const bucket=now-t<3600e3?'s'+Math.floor(t/2000):'m'+Math.floor(t/60000);
+      const old=bins.get(bucket);
+      if(!old||old.t<t||old.t===t&&old.v<v)bins.set(bucket,{t,v});
+    }
+    return [...bins.values()].sort((a,b)=>a.t-b.t);
+  }
+  const day=t=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(t+14400e3));
+  function local(cache,key,now){
+    return cache&&canonical(cache.key)===key&&Array.isArray(cache.s)?points(cache.s,now):[];
+  }
+  function mergeCache(a,b,now){
+    const key=canonical(b.key);
+    return {key,day:day(now),s:points(local(a,key,now).concat(local(b,key,now)),now)};
+  }
+  function preference(x,now){
+    const pcRange=ranges.includes(x?.pcRange)?x.pcRange:'1d';
+    const chartScope=scopes.includes(x?.chartScope)?x.chartScope:'total';
+    const at=x?.chartViewAt;
+    const chartViewAt=Number.isSafeInteger(at)&&at>0&&at<=now+30000?at:0;
+    return {pcRange,chartScope,chartViewAt};
+  }
+  function create({session,read,load,write,apply,rpc,passive=false,now=Date.now,canPublish=()=>true}){
+    let last=null,flight=null;
+    const blank=()=>({version:1,tracks:{}});
+    async function sync(){
+      const s=session();
+      if(!s){last=null;return 'inactive'}
+      if(!validHex(s.key)||!validHex(s.proof)||!s.uid||!s.device||!Number.isSafeInteger(s.rev)||s.rev<1)return 'inactive';
+      const tag=str([s.uid,s.device,s.key,s.rev]);
+      const identity=()=>[file(read(),'total'),...scopes.map(k=>holdKey(read().accounts,k))];
+      const expected=identity();
+      check(expected.every(k=>k.length<=40000));
+      if(!expected[1])return 'inactive';
+      const current=()=>{
+        const x=session();
+        return x&&x.uid===s.uid&&x.device===s.device&&x.key===s.key&&x.proof===s.proof&&x.rev===s.rev&&same(expected,identity());
+      };
+      const ensure=()=>check(current());
+      if(last?.tag!==tag)last={tag,rev:0,body:blank()};
+      const send=async(op,extra={})=>{
+        ensure();
+        const out=await rpc({op,base:last.rev,portfolio:s.rev,proof:s.proof,...extra});
+        ensure();
+        if(out?.error)throw Error(['conflict','denied'].includes(out.error)?out.error:'unavailable');
+        check(out?.uid===s.uid&&out.device===s.device&&Number.isSafeInteger(out.rev)&&out.rev>=last.rev);
+        return out;
+      };
+      // An overlapping upload must be re-read, authenticated and merged.
+      for(let attempt=0;attempt<3;attempt++){
+        const r=await send('read');
+        if(r.rev!==last.rev){
+          const body=await open(r.sealed,s,r.rev);
+          ensure();
+          last={tag,rev:r.rev,body};
+        }
+        const remote=last.body,out=blank(),stamp=now();
+        let matched=false,changed=false,ahead=false;
+        const allow=await canPublish(s);
+        ensure();
+        for(let i=0;i<scopes.length;i++){
+          const scope=scopes[i],key=expected[i+1],cloud=remote.tracks[scope];
+          // Only a desktop with a confirmed portfolio can introduce new shares.
+          // A phone (or an edited desktop) preserves all other remote series.
+          if((passive||!allow)&&(!key||key!==cloud?.key)){
+            if(cloud)out.tracks[scope]=cloud;
+            continue;
+          }
+          if(!key)continue;
+          matched=true;
+          const name=file(read(),scope);
+          const a=local(await load(name),key,stamp);
+          ensure();
+          const b=cloud?.key===key?cloud.s.map(([t,v])=>({t,v})):[];
+          // An ahead-of-clock print must not be drawn early or deleted by a slower peer.
+          if(b.some(p=>p.t>stamp&&p.t<=stamp+120000))ahead=true;
+          const merged=points(a.concat(b),stamp);
+          if(!same(a,merged)){
+            const success=await write(name,{key,day:day(stamp),s:merged});
+            ensure();
+            check(success!==false);
+            changed=true;
+          }
+          out.tracks[scope]={key,s:merged.map(p=>[p.t,p.v])};
+        }
+        if(!matched)return 'mismatch';
+        const own=preference(read(),stamp),other=preference(remote.view,stamp);
+        const shared=!passive||scopes.every((k,i)=>(remote.tracks[k]?.key||'')===expected[i+1]);
+        const useOther=remote.view&&other.chartViewAt>=own.chartViewAt;
+        out.view=shared&&!useOther?own:other;
+        const incoming=shared&&useOther&&!same(own,other)?other:null;
+        if(changed||incoming){ensure();await apply(incoming);ensure()}
+        if(!allow||ahead||same(out,remote))return 'synced';
+        const sealed=await seal(out,s,last.rev+1);
+        if(!await canPublish(s))return 'retry';
+        try{
+          const saved=await send('save',{sealed});
+          check(saved.rev===last.rev+1);
+          last={tag,rev:saved.rev,body:out};
+          return 'synced';
+        }catch(e){
+          if(e.message!=='conflict'||attempt===2)throw e;
+        }
+      }
+      return 'retry';
+    }
+    function tick(){
+      if(!flight)flight=sync().catch(e=>e.message==='denied'?'denied':'retry').finally(()=>{flight=null});
+      return flight;
+    }
+    return {tick};
+  }
+  return {create,derive,mergeCache,holdKey,file,canonical,points,seal,open};
+})();
+
+
+'use strict';
+function chartHost({ChartCore,V,require,read,session,send,rpc,kvPath,save,active}){
+  const fs=require('node:fs'),path=require('node:path'),uuid=require('node:crypto').randomUUID;
+  const cache=/^(?:[a-f0-9]{12}-)?pc-samples(?:-(?:individual|roth))?$/;
+  function load(k){
+    if(!cache.test(k))throw Error('invalid_cache');
+    const f=kvPath(k);
+    try{return JSON.parse(fs.readFileSync(f,'utf8'))}catch(e){
+      if(e.code==='ENOENT')return null;
+      if(e.name==='SyntaxError')return null;
+      throw e;
+    }
+  }
+  function write(k,body){
+    const scope=k.endsWith('-individual')?'individual':k.endsWith('-roth')?'roth':'total';
+    if(!active()||k!==ChartCore.file(read(),scope)||!body?.key||!Array.isArray(body.s)||
+       ChartCore.canonical(body.key)!==ChartCore.holdKey(read().accounts,scope))return false;
+    const f=kvPath(k),temp=f+'.'+uuid()+'.tmp';
+    try{
+      // A renderer poll and a cloud pull can finish in either order.
+      const next=ChartCore.mergeCache(load(k),body,Date.now());
+      fs.mkdirSync(path.dirname(f),{recursive:true});
+      fs.writeFileSync(temp,JSON.stringify(next),{mode:0o600,flag:'wx'});
+      fs.renameSync(temp,f);
+      return true;
+    }catch{try{fs.unlinkSync(temp)}catch{}return false}
+  }
+  let live=null,runner=null,flight=null,started=false,status='waiting',lastSync=0,delay;
+  const current=()=>{
+    const now=active()&&session();
+    if(!now||!live||now.token!==live.token||now.key!==live.raw||now.rev!==live.rev||
+       now.uid!==live.uid||now.device!==live.device||now.hash!==live.hash)return null;
+    return live;
+  };
+  const apply=view=>{
+    if(!current())return;
+    if(view&&(view.chartViewAt>=(read().chartViewAt||0))){
+      Object.assign(read(),view);save();
+    }
+    const {pcRange,chartScope}=read();
+    send('ui:chart-history',{pcRange,chartScope});
+  };
+  async function exchange(){
+    const s=active()&&session();
+    if(!s){live=null;runner=null;lastSync=0;return 'inactive'}
+    if(!current()){
+      const derived=await ChartCore.derive(s.key,s.uid);
+      live={...s,raw:s.key,...derived};
+      if(!current()){live=null;return 'inactive'}
+      const credentials=live;
+      runner=ChartCore.create({read,load,write,apply,session:()=>current()===credentials?live:null,
+        rpc:args=>rpc({...args,token:credentials.token}),
+        canPublish:async()=>await V.digest(V.snapshot(read()))===credentials.hash});
+    }
+    return runner.tick();
+  }
+  function tick(){
+    if(!started)return Promise.resolve('inactive');
+    if(!flight)flight=exchange().catch(()=>'retry').then(result=>{
+      status=result;
+      if(status==='synced')lastSync=Date.now();
+      return status;
+    }).finally(()=>{flight=null});
+    return flight;
+  }
+  const soon=()=>{
+    if(!started)return;
+    clearTimeout(delay);
+    delay=setTimeout(()=>{void tick()},1200);
+  };
+  return {
+    matches:k=>typeof k==='string'&&cache.test(k),
+    write,soon,tick,
+    begin(){
+      if(started)return;
+      started=true;
+      void tick();
+      setInterval(tick,20000);
+      require('electron').powerMonitor?.on('resume',soon);
+    },
+    details:()=>({chartStatus:status,chartSynced:lastSync||null})
+  };
 }
 
 
@@ -1868,12 +2194,15 @@ function registerMidnightAccount({config,require,app,safeStorage,ipcMain,read,co
     }catch{controller=null}
     return controller;
   }
+  charts=chartHost({ChartCore,V,require,read,send,rpc:makeRpc(config,fetch,true),kvPath,save,
+    session:()=>controller?.chartSession(),active:()=>license.valid()});
   function beginSync(){
     const tick=async()=>{
       if((license&&!license.valid())||!controller?.canAuto())return;
       inFlight++;
       try{
         const s=await controller.handle('auto');
+        if(s.stage==='connected')charts.soon();
         if(s.stage==='review')notify('Two devices changed. Choose a copy in Account & sync.');
       }catch(e){
         if(e.message==='denied'){
@@ -1898,7 +2227,12 @@ function registerMidnightAccount({config,require,app,safeStorage,ipcMain,read,co
     try{
       const result=await controller.handle(op,args);
       if(license&&(op==='logout'||result.stage==='signed_out'))license.relock();
-      return license&&!license.valid()?{error:'denied'}:result;
+      if(['start','pull','push','sync','resume'].includes(op)&&result.stage==='connected'){
+        if(op==='sync')await charts.tick();
+        charts.soon();
+      }
+      if(op==='pause'||op==='cancel')void charts.tick();
+      return license&&!license.valid()?{error:'denied'}:{...result,...charts.details()};
     }
     catch(e){
       if(license&&e.message==='denied')license.relock();
@@ -1910,9 +2244,6 @@ function registerMidnightAccount({config,require,app,safeStorage,ipcMain,read,co
 }
 
 
-'use strict';
-// Main process only. The browser gets a state nonce and S256 challenge, never
-// a device token, recovery key, license, verifier or enrollment capability.
 function discordDesktop({request,openExternal,require,timeout=180000}){
   const http=require('node:http'),C=require('node:crypto');
   const {URL,URLSearchParams}=require('node:url');

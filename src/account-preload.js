@@ -33,7 +33,7 @@ contextBridge.exposeInMainWorld('widget', {
   hide: () => ipcRenderer.send('win:hide'),
   quit: () => ipcRenderer.send('app:quit'),
   on: (channel, fn) => {
-    const allowed = ['ui:edit', 'ui:refresh', 'ui:preset', 'ui:settings', 'ui:account', 'ui:toast', 'ui:imported', 'ui:bot'];
+    const allowed = ['ui:edit', 'ui:refresh', 'ui:preset', 'ui:settings', 'ui:account', 'ui:toast', 'ui:imported', 'ui:chart-history', 'ui:bot'];
     if (allowed.includes(channel)) ipcRenderer.on(channel, (_e, payload) => fn(payload));
   }
 });

@@ -1,6 +1,6 @@
 {
-  "version": 74,
-  "name": "1.14.9",
+  "version": 75,
+  "name": "1.14.10",
   "files": [
     {
       "path": "assets/bot-avatar.png",
@@ -156,7 +156,7 @@
     },
     {
       "path": "package.json",
-      "sha256": "34a1d6f90db80af00400657e177968ee450d2db8a171eb8b358188f758f7be76"
+      "sha256": "1a722da88e2f2d24c4006cb02f92100bd1ca719861d453284ca8af9a64bbc07a"
     },
     {
       "path": "preload.js",
@@ -196,7 +196,7 @@
     },
     {
       "path": "src/renderer.js",
-      "sha256": "23f5deade7a2469fb7a72076f4145e8c107d6d331e56ddff8ae709862de00c85"
+      "sha256": "563199030d22c3132b56265c302e2122d640cfcf600df75f4b9de27ee848fb45"
     },
     {
       "path": "src/styles.css",
@@ -212,7 +212,7 @@
     },
     {
       "path": "src/account-preload.js",
-      "sha256": "d7423596826c6881847c158447640bd19b1c5ae3208c3a3e53dc34f69e1f9145"
+      "sha256": "b75bbee1a992110cc43c73695d7383eff689b8cb01960c64d7ceae2c19bf8310"
     },
     {
       "path": "src/account-styles.css",
@@ -220,7 +220,7 @@
     },
     {
       "path": "src/account-renderer.js",
-      "sha256": "cc5bcce8ea72bfe3b793501b75af15534e80ee3cf703802908602c57bf873242"
+      "sha256": "eb8015d2764ee100b409b858109bfc37d692fcaf19aeedd0d15f0ffdf5478a6d"
     },
     {
       "path": "src/gate.html",
@@ -240,7 +240,7 @@
     },
     {
       "path": "main.js",
-      "sha256": "593ddb5df17a7a47c7212dbaf788fd8e2d4bd4bb3a8f90a45cb5f470cf4f0098"
+      "sha256": "eb1bca564f5aa3c077936b9d2ddd6c9eaca53b35fd9e6ebf2c9fdb48627169f0"
     }
   ]
 }

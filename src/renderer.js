@@ -484,74 +484,110 @@ function prevCloseTotal(scope) {
   }
   return v || null;
 }
-// live samples of your total, recorded every refresh (keeps 1H dense after hours / overnight).
-// Saved to disk for the whole trading day (8 PM to 8 PM New York time, when overnight trading starts),
-// so quitting or restarting the app doesn't reset the hour. The iPhone home screen widget adds samples too.
+// Rolling samples belong to one local profile, chart scope and exact set of shares.
 const recordings = new Map();
-const pcHoldKey = (scope='total') => chartHoldings(scope).map(h => h.symbol + ':' + h.shares).join(',');
-// trading day id: the New York date four hours from now (so it rolls over at 8 PM, when overnight trading opens)
-const tradeDay = (t = Date.now()) => MM.etDay(t + 4 * 3600e3);
-const kvGet = async (k) => { if (api.kvGet) return api.kvGet(k); try { return JSON.parse(localStorage.getItem('mm-' + k) || 'null'); } catch { return null; } };
-const kvSet = async (k, v) => { if (api.kvSet) return api.kvSet(k, v); try { localStorage.setItem('mm-' + k, JSON.stringify(v)); } catch {} };
-function livePortfolioValue(scope=chartScope()) {
-  let v = 0;
-  for (const h of chartHoldings(scope)) {
-    if (!(h.shares > 0)) continue;
-    const q = quotes[h.symbol]; if (!q || errors[h.symbol] || q.price == null || (q.currency && q.currency!=='USD')) return null;
-    v += h.shares * livePrice(q);
+const canonicalSampleKey = key => typeof key==='string' ? key.split(',').sort((a,b)=>{
+  const x=a.split(':')[0],y=b.split(':')[0];
+  return x<y?-1:x>y?1:0;
+}).join(',') : '';
+const pcHoldKey = (scope='total') => canonicalSampleKey(chartHoldings(scope).map(h=>h.symbol+':'+h.shares).join(','));
+// The label still rolls over at 8 PM New York time. Timestamps determine retention.
+const tradeDay = (t=Date.now()) => MM.etDay(t+4*3600e3);
+const scopedCache=k=>/^[a-f0-9]{12}$/.test(store?.localCacheScope||'')?store.localCacheScope+'-'+k:k;
+const kvGet = async (k) => { k=scopedCache(k);if (api.kvGet) return api.kvGet(k); try { return JSON.parse(localStorage.getItem('mm-' + k) || 'null'); } catch { return null; } };
+const kvSet = async (k, v) => { k=scopedCache(k);if (api.kvSet) return api.kvSet(k,v); try { localStorage.setItem('mm-' + k, JSON.stringify(v)); } catch {} };
+function portfolioObservation(scope,now) {
+  const day=tradeDay(now),overnight=now<MM.marketTime(day,4);
+  const nightStart=overnight?MM.marketTime(day,20)-864e5:0;
+  let v=0,t=0;
+  for(const h of chartHoldings(scope)){
+    if(!(h.shares>0))continue;
+    const q=quotes[h.symbol];
+    if(!q||q.price==null||(q.currency&&q.currency!=='USD'))return null;
+    const price=livePrice(q),extended=price===q.extPrice&&q.session!=='open'&&q.extTime;
+    const time=extended?q.extTime:q.time;
+    if(!Number.isFinite(price)||price<=0)return null;
+    v+=h.shares*price;
+    // Quiet holdings keep their last known value. One held symbol must have
+    // a real current print. Polling a stale close never advances the graph.
+    if(!errors[h.symbol]&&Number.isFinite(time)&&time<=now&&time>now-3600e3&&
+       (!overnight||(extended&&q.extSession==='overnight'&&time>=nightStart)))t=Math.max(t,time);
   }
-  return v || null;
+  return Number.isFinite(v)&&v>0?{v,t}:null;
 }
-// keep every sample for the last hour, one per minute before that (plenty for the 1H chart, small on disk)
-function thinSamples(list, now) {
-  const out = [], seen = new Set();
-  for (const p of list.sort((a, b) => a.t - b.t)) {
-    if (now - p.t < 3600e3) { out.push(p); continue; }
-    const m = Math.floor(p.t / 60e3); if (seen.has(m)) { out[out.length - 1] = p; continue; } seen.add(m); out.push(p);
+function thinSamples(list,now){
+  const bins=new Map();
+  for(const p of list){
+    if(!Number.isFinite(p?.t)||p.t<now-864e5||p.t>now||!Number.isFinite(p.v)||p.v<=0)continue;
+    const id=now-p.t<3600e3?'s'+Math.floor(p.t/2000):'m'+Math.floor(p.t/60000);
+    const prev=bins.get(id);
+    if(!prev||p.t>prev.t||(p.t===prev.t&&p.v>prev.v))bins.set(id,{t:p.t,v:p.v});
   }
-  return out;
+  return [...bins.values()].sort((a,b)=>a.t-b.t);
 }
-// Keep all three series warm. The original combined cache is also used by
-// the iPhone. A scope or share change can never borrow another series.
-async function mergeSamples(track) {
+function currentSamples(track){
+  return !!track&&!!store&&recordings.get(track.scope)===track&&track.location===scopedCache(track.file)
+    &&track.key===pcHoldKey(track.scope);
+}
+async function mergeSamples(track){
+  if(!currentSamples(track))return;
   const saved=await kvGet(track.file).catch(()=>null);
-  if (recordings.get(track.scope)!==track) return;
-  const have=new Set(track.points.map(p=>p.t));
-  if (saved?.key===track.key && saved.day===track.day && Array.isArray(saved.s)) {
-    for (const p of saved.s) if (p && Number.isFinite(p.t) && p.t<=Date.now() &&
-      Number.isFinite(p.v) && p.v>0 && !have.has(p.t)) {
-      track.points.push(p); have.add(p.t);
-    }
-  }
-  track.points=thinSamples(track.points,Date.now());
+  if(!currentSamples(track))return;
+  // Read the latest local array after IPC resolves. Polls may have added points.
+  const older=Array.isArray(saved?.s)&&canonicalSampleKey(saved.key)===track.key?saved.s:[];
+  track.points=thinSamples(track.points.concat(older),Date.now());
 }
-function recordSample() {
-  const now=Date.now(),day=tradeDay(now);
-  for (const scope of CHART_SCOPES) {
-    const key=pcHoldKey(scope);
-    if (!key) {recordings.delete(scope); continue;}
-    let track=recordings.get(scope);
-    if (!track || key!==track.key || day!==track.day) {
-      track={scope,key,day,points:[],savedAt:0,file:scope==='total'?'pc-samples':'pc-samples-'+scope};
-      recordings.set(scope,track);
-      track.loaded=mergeSamples(track);
-    }
-    const v=livePortfolioValue(scope);
-    if (v==null) continue;
-    if (track.points.at(-1)?.t===now) track.points.at(-1).v=v;
-    else track.points.push({t:now,v});
-    if (now-track.savedAt>30000) {
-      const first=!track.savedAt;
-      track.savedAt=now;
-      track.loaded.then(async()=>{
-        if (!first && scope==='total') await mergeSamples(track);
-        else track.points=thinSamples(track.points,Date.now());
-        if (recordings.get(scope)===track)
-          await kvSet(track.file,{key,day,s:track.points});
-      }).catch(()=>{track.savedAt=0;});
-    }
+function sampleTrack(scope,refresh=false){
+  const key=pcHoldKey(scope);
+  if(!key){recordings.delete(scope);return null}
+  const file=scope==='total'?'pc-samples':'pc-samples-'+scope,location=scopedCache(file);
+  let track=recordings.get(scope);
+  if(!track||track.key!==key||track.location!==location){
+    track={scope,key,file,location,points:[],savedAt:0};
+    recordings.set(scope,track);
+    refresh=true;
+  }
+  if(refresh)track.loaded=mergeSamples(track);
+  return track;
+}
+function recordSample(){
+  const now=Date.now(),saveEvery=api.checkUpdates&&api.kvSet?10000:30000;
+  for(const scope of CHART_SCOPES){
+    const track=sampleTrack(scope);
+    if(!track)continue;
+    const observation=portfolioObservation(scope,now);
+    if(!observation?.t)continue;
+    const {t,v}=observation;
+    const last=track.points.at(-1);
+    if(last&&Math.floor(last.t/2000)===Math.floor(t/2000)){
+      if(t>last.t||(t===last.t&&v>last.v))track.points[track.points.length-1]={t,v};
+    }else if(!last||t>last.t)track.points.push({t,v});
+    if(now-track.savedAt<saveEvery)continue;
+    const first=!track.savedAt;
+    track.savedAt=now;
+    track.loaded.then(async()=>{
+      // Older clients may add combined samples independently.
+      if(!first&&scope==='total')await mergeSamples(track);
+      if(!currentSamples(track))return;
+      track.points=thinSamples(track.points,Date.now());
+      const ok=await kvSet(track.file,{key:track.key,day:tradeDay(),s:track.points});
+      if(ok===false)track.savedAt=0;
+    }).catch(()=>{track.savedAt=0});
   }
 }
+let sampleRead=0;
+api.on('ui:chart-history',async prefs=>{
+  if(!store)return;
+  const request=++sampleRead,owner=scopedCache('pc-samples');
+  if(PC_RANGES.includes(prefs?.pcRange))store.pcRange=prefs.pcRange;
+  if(CHART_SCOPES.includes(prefs?.chartScope))store.chartScope=prefs.chartScope;
+  // Reload from the main process without generating a second sample or echoing settings.
+  await Promise.all(CHART_SCOPES.map(scope=>sampleTrack(scope,true)?.loaded));
+  if(request!==sampleRead||!store||owner!==scopedCache('pc-samples'))return;
+  pcSequence++;
+  pcPending='';
+  await renderPChart(true);
+});
 // ---------- imported buy/sell history (Fidelity activity CSV) ----------
 // Shares held at time t = today's shares, minus what was bought after t, plus what was sold after t.
 const tradesFor = (scope) => (store.trades || []).filter(t => scope === 'total' || t.a === scope);
@@ -593,7 +629,7 @@ function flowAdjust(scope, pts) {
   return { mkt, ret, line, hasFlow, between };
 }
 
-const SPAN_MS = { '1h': 864e5, '1d': 864e5, '1w': 7 * 864e5, '1m': 31 * 864e5, '3m': 92 * 864e5, '1y': 366 * 864e5, '5y': 1830 * 864e5,
+const SPAN_MS = { '1h': 3600e3, '1d': 864e5, '1w': 7 * 864e5, '1m': 31 * 864e5, '3m': 92 * 864e5, '1y': 366 * 864e5, '5y': 1830 * 864e5,
   get ytd() { return Date.now() - ytdStart() + 864e5; } };
 // midnight Jan 1 (New York time) of this year
 function ytdStart() { return Date.parse(new Date().toLocaleString('en-US', { timeZone: 'America/New_York', year: 'numeric' }) + '-01-01T00:00:00-05:00'); }
@@ -626,12 +662,13 @@ async function holdingSeries(sym,range,long) {
 function savedPortfolio(range,scope) {
   const track=recordings.get(scope);
   if (chartHoldings(scope).some(h=>quotes[h.symbol]?.currency && quotes[h.symbol].currency!=='USD')) return [];
-  if (PC_LONG[range] || !track || track.key!==pcHoldKey(scope) || track.day!==tradeDay()) return [];
+  if (PC_LONG[range] || !currentSamples(track)) return [];
   const now=Date.now(), start=range==='1h'?now-3600e3:now-864e5;
   return track.points.filter(p=>p.t>=start && p.t<=now && Number.isFinite(p.v) && p.v>0);
 }
 
 async function portfolioSeries(range,scope=chartScope()) {
+  const expected=pcHoldKey(scope),owner=scopedCache('pc-samples');
   const cur = {};
   for (const h of chartHoldings(scope)) cur[h.symbol] = (cur[h.symbol] || 0) + (+h.shares || 0);
   const held = sharesOverTime(scope, cur), syms = held.syms(Date.now() - SPAN_MS[range]);   // includes stocks sold during this range
@@ -641,8 +678,12 @@ async function portfolioSeries(range,scope=chartScope()) {
   const charts = await Promise.all(syms.map(s => holdingSeries(s,range,long)));
   // overnight (8 PM to 4 AM): minute bars from Alpaca fill the minutes the app wasn't open, so the line has no jumps back to the 8 PM price
   const night = !long ? await overnightBars(syms) : {};
+  if(expected!==pcHoldKey(scope)||owner!==scopedCache('pc-samples'))return null;
   const lines = syms.map((sym, k) => {
     let pts = ((charts[k] && charts[k].points) || []).map(p => ({ t: chartTime(p.t,step), v: p.v }));
+    const quote=quotes[sym];
+    if(range==='1h'&&!pts.length&&quote?.price>0&&quote.time>0&&quote.time<=Date.now()-3600e3)
+      pts.push({t:quote.time,v:quote.price});
     if (!charts[k]?.daily && Array.isArray(night[sym]) && night[sym].length) {
       const nb = night[sym].map(p => ({ t: Math.floor(p.t / step) * step, v: p.v }));
       const have = new Set(nb.map(p => p.t));
@@ -667,14 +708,16 @@ async function portfolioSeries(range,scope=chartScope()) {
         line.last=pt.v;
         line.lt=pt.t;
       }
-      if (line.lt>dataT) dataT=line.lt;
       const qty=held.at(line.sym,t);
+      if(qty>0&&line.lt>dataT)dataT=line.lt;
       // Never use the first available price to value a holding before its first bar.
       if (qty>0) v += qty * (line.last ?? NaN);
     }
     return v;
   };
-  const now = Date.now(), liveV = livePortfolioValue(scope);
+  const now=Date.now(),observation=portfolioObservation(scope,now);
+  const liveAt=range==='1h'?observation?.t:now;
+  const liveV=liveAt?observation?.v:null;
 
   if (long) {
     // every bar any stock traded (5-minute, hourly or daily), overnight/weekend gaps removed (drawn evenly like Robinhood)
@@ -692,13 +735,19 @@ async function portfolioSeries(range,scope=chartScope()) {
     if (lines.some(l=>l.daily)) out.hasDaily=true;
     return out;
   }
-  // 1D / 1H: one point every minute with no gaps (quiet minutes keep the last price), plus live samples
-  const end = Math.floor(Math.max(range === '1h' ? now : tLast, tLast) / step) * step;
-  const start = range === '1h' ? end - 60 * step : Math.max(tFirst,end-864e5);
-  const out = [];
-  for (let t = Math.min(start, tFirst); t <= end; t += step) { const v = valueAt(t); if (t >= start && Number.isFinite(v)) out.push({ t, v, d: dataT }); }
-  // live samples are more precise than minute bars: use them where we have them
-  const samp = (recordings.get(scope)?.points || []).filter(p => p.t >= start - 30 * 60e3);
+  // 1H uses actual minute bars and observed samples only. A stale
+  // close must not become sixty invented prices and a jump at the end.
+  const end=Math.floor((range==='1h'?now:tLast)/step)*step;
+  const start=range==='1h'?end-60*step:Math.max(tFirst,end-864e5);
+  const out=[];
+  for(let t=start;t<=end;t+=step){
+    const v=valueAt(t);
+    if(t<start||!Number.isFinite(v))continue;
+    if(range==='1h'&&(t<now-3600e3||dataT!==t))continue;
+    out.push({t,v,d:dataT});
+  }
+  if(range==='1h'&&!out.length)return null;
+  const samp=savedPortfolio(range,scope).filter(p=>p.t>=start-30*60e3);
   if (samp.length) {
     const byMin = new Map(); for (const p of samp) byMin.set(Math.floor(p.t / step) * step, true);
     const merged = out.filter(p => !byMin.has(p.t)).concat(samp.map(p => ({ ...p, s: 1 }))).sort((a, b) => a.t - b.t);
@@ -707,12 +756,12 @@ async function portfolioSeries(range,scope=chartScope()) {
     for (const p of merged) { if (p.s) lastS = p; else if (lastS && p.d <= lastS.t) p.v = lastS.v; }
     out.length = 0; out.push(...merged.filter(p => p.t >= start && (range!=='1h' || p.t>=now-3600e3)));
   }
-  if (liveV && out.at(-1)?.t===now) out.at(-1).v=liveV;
-  else if (liveV && (!out.length || now>out.at(-1).t)) out.push({t:now,v:liveV});
+  if(liveV&&out.at(-1)?.t===liveAt)out.at(-1).v=liveV;
+  else if(liveV&&(!out.length||liveAt>out.at(-1).t))out.push({t:liveAt,v:liveV});
   if (lines.some(l=>l.daily)) out.hasDaily=true;
   return out;
 }
-async function renderPChart() {
+async function renderPChart(freshSamples=false) {
   const box = $('pchart');
   // only on the main list of the Individual / Roth IRA tabs (not Allocation, History, Overnight or Watchlist)
   const on = showPChart() && allHoldings().length > 0 && !isWatchTab() && currentView() === 'list';
@@ -721,7 +770,7 @@ async function renderPChart() {
   const scope=chartScope();
   for (const b of document.querySelectorAll('#chartAccounts button')) b.setAttribute('aria-pressed',String(b.dataset.scope===scope));
   const range = pcRange(), ref = Insights.benchSymbol(), plot = $('pcPlot');
-  const key = [scope,range,ref,store.showBench!==false,store.showMarkers!==false,pcHoldKey(scope),tradeDay(),chartHoldings(scope).some(h=>quotes[h.symbol]?.currency && quotes[h.symbol].currency!=='USD'),(store.trades||[]).length,(store.dividends||[]).length].join('|');
+  const key = [scope,range,ref,store.showBench!==false,store.showMarkers!==false,pcHoldKey(scope),scopedCache('pc-samples'),range==='1h'?'':tradeDay(),chartHoldings(scope).some(h=>quotes[h.symbol]?.currency && quotes[h.symbol].currency!=='USD'),(store.trades||[]).length,(store.dividends||[]).length].join('|');
   if ((pcHover && key===pcSeqKey && plot.querySelector('svg')) || pcPending===key) return;
   const serial = ++pcSequence;
   pcPending=key;
@@ -736,7 +785,7 @@ async function renderPChart() {
   function status(source,count,benchmark,reason='') {
     plot.dataset.source=source;
     note.textContent=({saved:'Recorded',previous:'Cached',nav:'NAV'})[source] || '';
-    note.title=({saved:'Using totals recorded by this widget while price history is incomplete.',
+    note.title=({saved:'Using recorded portfolio totals while price history is incomplete.',
       previous:'Showing the last successful chart for this range. Retrying automatically.',
       nav:'Mutual funds use the last published daily net asset value between closes.'})[source] || '';
     note.hidden=!note.textContent;
@@ -849,7 +898,8 @@ async function renderPChart() {
   try {
     if (!long) await recordings.get(scope)?.loaded;
     if (serial!==pcSequence) return;
-    if (!plot.querySelector('svg') && savedPortfolio(range,scope).length>=2) renderBest(null,null,'loading');
+    if ((!plot.querySelector('svg')||freshSamples&&plot.dataset.source==='saved') &&
+        savedPortfolio(range,scope).length>=2)renderBest(null,null,'loading');
     let reference=null;
     const request=store.showBench===false?Promise.resolve(null):
       getChart(ref,long?long[0]:'live',long?long[2]:50e3).catch(()=>null);
