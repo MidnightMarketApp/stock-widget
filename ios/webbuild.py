@@ -44,7 +44,7 @@ def statement(start):
 
 logic = '\n\n'.join(statement(s) for s in STARTS)
 
-host = rd('ios/Web/host.template.js').replace('/*__MAIN__*/', logic).replace('__VERSION__', version)
+host = rd('ios/Web/host.template.js').replace('/*__CHARTS__*/',rd('mobile/chart-sync.js')).replace('/*__MAIN__*/', logic).replace('__VERSION__', version)
 html = rd('src/index.html')
 css = rd('src/styles.css') + '\n' + rd('mobile/mobile.css') + '\n' + rd('ios/Web/ios.css')
 renderer = '\n'.join(rd('src/' + n + '.js') for n in ('metrics', 'insights', 'renderer'))

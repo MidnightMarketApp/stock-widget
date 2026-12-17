@@ -13,6 +13,9 @@ struct WebHostView: UIViewControllerRepresentable {
 final class WebHostController: UIViewController, WKScriptMessageHandlerWithReply, UIDocumentPickerDelegate, WKNavigationDelegate {
     private var web: WKWebView!
     private var accessUntil = Date.distantPast
+    private var accessUID: String?
+    private var accessDevice: String?
+    private var currentScreen: URL?
     private var pickReply: ((Any?, String?) -> Void)?
     private var widgetTimer: Timer?
     private static let remoteBase = "https://raw.githubusercontent.com/MidnightMarketApp/stock-widget/main/ios/Web/"
@@ -57,6 +60,9 @@ final class WebHostController: UIViewController, WKScriptMessageHandlerWithReply
         let url = (dlV > bundledV && FileManager.default.fileExists(atPath: dl.path)) ? dl : bundled
         guard let url else { return }
         accessUntil = .distantPast
+        accessUID = nil
+        accessDevice = nil
+        currentScreen = url.standardizedFileURL
         web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
     }
     @discardableResult
@@ -90,12 +96,37 @@ final class WebHostController: UIViewController, WKScriptMessageHandlerWithReply
                 let result = await MobileLicense.verify(code: code, key: key)
                 let previous = accessUntil > Date()
                 accessUntil = min(MobileLicense.deadline(result) ?? .distantPast, Date().addingTimeInterval(90))
+                accessUID = result["uid"] as? String
+                accessDevice = result["device"] as? String
                 if previous != (accessUntil > Date()) { WidgetCenter.shared.reloadAllTimelines() }
                 replyHandler(result, nil)
             }
             return
         }
         guard accessUntil > Date(), m["key"] as? String != "mm-license-owner" else { replyHandler(nil, "license required"); return }
+
+        if op == "chartCredentials" || op == "chartRpc" {
+            guard msg.webView === web, let screen = currentScreen,
+                  msg.frameInfo.request.url?.standardizedFileURL == screen,
+                  let uid = m["uid"] as? String, uid == accessUID, let device = accessDevice
+            else { replyHandler(["error":"denied"], nil); return }
+            if op == "chartCredentials" {
+                replyHandler(MobileLicense.chartCredentials(m, uid: uid, device: device), nil)
+                return
+            }
+            guard Set(m.keys) == ["op","uid","args"], let args = m["args"] as? [String:Any]
+            else { replyHandler(["error":"invalid"], nil); return }
+            Task { @MainActor in
+                guard accessUntil > Date(), accessUID == uid, accessDevice == device, currentScreen == screen
+                else { replyHandler(["error":"denied"], nil); return }
+                let reply = await MobileLicense.chartRpc(args, uid: uid, device: device, until: accessUntil)
+                guard accessUntil > Date(), accessUID == uid, accessDevice == device, currentScreen == screen
+                else { replyHandler(["error":"denied"], nil); return }
+                replyHandler(reply, nil)
+            }
+            return
+        }
+
 
         let d = Store.defaults
         switch op {

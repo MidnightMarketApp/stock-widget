@@ -53,7 +53,7 @@ function validateGrant(r) {
     return {error:'unavailable'};
   const until = Math.min(Date.parse(r.sessionEnds), r.expires === null ? Infinity : Date.parse(r.expires));
   if (!(until > Date.now())) return {error:'denied'};
-  return {uid:r.uid, device:r.device, until};
+  return {uid:r.uid, device:r.device, rev:r.rev, until};
 }
 async function checkSession(store, rpc, label, mint, inputs) {
   const owner = await store.owner();
@@ -116,6 +116,7 @@ async function authorization(inputs) {
     return await checkSession(legacyStore,rpc,'iPhone',randomSession,inputs);
   }
 }
+let verifiedChart = null;
 let deadline = 0, started = false, checking = false, refreshTimer, expireTimer, held = false;
 const current = () => !held && deadline > Date.now();
 function curtain(error) {
@@ -155,6 +156,7 @@ async function verify(inputs) {
   }
   clearTimeout(refreshTimer);
   clearTimeout(expireTimer);
+  verifiedChart = result;
   deadline = Math.min(Date.now()+90000,result.until);
   held = document.hidden;
   expireTimer = setTimeout(() => lock('denied'), Math.max(0,deadline-Date.now()));
@@ -322,6 +324,37 @@ verify();
   };
   ready = boot();
   window.widget = api;
+  const chartStore=()=>data;
+  const chartGrant=()=>current()?verifiedChart:null;
+  const chartHostCall=nativeCall;
+  const chartApply=async view=>{
+    if(!current())throw Error('locked');
+    if(view&&view.chartViewAt>=(data.chartViewAt||0)){
+      data={...data,...view};
+      await flushSave();
+    }
+    send('ui:chart-history',{pcRange:data.pcRange,chartScope:data.chartScope});
+  };
+
+  /*__CHARTS__*/
+  const diskGet=api.kvGet,diskSet=api.kvSet;
+  let cacheWrites=Promise.resolve();
+  api.kvSet=(k,v)=>{
+    if(!/^(?:[a-f0-9]{12}-)?pc-samples(?:-(individual|roth))?$/.test(k))return diskSet(k,v);
+    const pending=cacheWrites.then(async()=>{
+      const prev=await diskGet(k);
+      const scope=k.endsWith('-individual')?'individual':k.endsWith('-roth')?'roth':'total';
+      const saved=chartStore();
+      if(!chartGrant()||ChartCore.file(saved,scope)!==k||
+         ChartCore.holdKey(saved.accounts,scope)!==ChartCore.canonical(v.key))return false;
+      return diskSet(k,ChartCore.mergeCache(prev,v,Date.now()));
+    });
+    cacheWrites=pending.catch(()=>{});
+    return pending;
+  };
+  if(document.createElement)phoneHistory({grant:chartGrant,read:chartStore,host:chartHostCall,
+    load:k=>api.kvGet(k),write:(k,v)=>api.kvSet(k,v),apply:chartApply});
+
   window.__mmNative = { send };   // the native app can push events (e.g. ui:edit)
   document.documentElement.classList.add('mobile', 'ios-app');
 })();

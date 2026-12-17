@@ -16,7 +16,8 @@ enum MobileLicense {
     private static let unavailable = ["error":"unavailable"]
     private static let denied = ["error":"denied"]
     private static let wrong = ["error":"wrong_account"]
-    private static func rpc(_ args: [String:String]) async throws -> [String:Any] {
+    private static func rpc(_ args: [String:Any], chart: Bool = false) async throws -> [String:Any] {
+        let endpoint = chart ? Self.endpoint.deletingLastPathComponent().appendingPathComponent("mm_chart") : Self.endpoint
         var r = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
         r.httpMethod = "POST"
         r.httpShouldHandleCookies = false
@@ -41,6 +42,87 @@ enum MobileLicense {
         guard let expires = date(reply["expires"]) else { return nil }
         return min(until, expires)
     }
+
+    // Bind both chart operations to the exact device verified by this screen.
+    // Only the derived chart key and proof may cross the credentials bridge.
+    private static func hex64(_ text: String) -> Bool {
+        text.utf8.count == 64 && text.range(of: #"^[0-9a-f]{64}$"#, options: .regularExpression) != nil
+    }
+    private static func chartToken(_ uid: String, _ device: String) throws -> String? {
+        guard uid.range(of: #"\A[0-9]{15,22}\z"#, options: .regularExpression) != nil,
+              Store.defaults.string(forKey: owner) == uid, UUID(uuidString: device) != nil,
+              let saved = try MMLicenseKeychain.read(),
+              let grant = try JSONSerialization.jsonObject(with: Data(saved.utf8)) as? [String:String],
+              grant["uid"] == uid, grant["device"] == device,
+              let token = grant["token"], hex64(token) else { return nil }
+        return token
+    }
+    static func chartCredentials(_ m: [String:Any], uid: String, device: String) -> [String:Any] {
+        do {
+            guard try chartToken(uid, device) != nil else { return denied }
+            let fields = Set(m.keys)
+            if fields == ["op","uid"] {
+                guard let saved = try MMLicenseKeychain.read(chartFor: uid) else { return [:] }
+                guard let pair = try JSONSerialization.jsonObject(with: Data(saved.utf8)) as? [String:String],
+                      pair["uid"] == uid, let key = pair["key"], hex64(key),
+                      let proof = pair["proof"], hex64(proof) else { return unavailable }
+                return ["key":key, "proof":proof]
+            }
+            if fields == ["op","uid","forget"], let flag = m["forget"] as? NSNumber,
+               CFGetTypeID(flag) == CFBooleanGetTypeID(), flag.boolValue {
+                try MMLicenseKeychain.store(nil, chartFor: uid)
+            } else if fields == ["op","uid","key","proof"], let key = m["key"] as? String, hex64(key),
+                      let proof = m["proof"] as? String, hex64(proof) {
+                let pair = try JSONSerialization.data(withJSONObject: ["uid":uid,"key":key,"proof":proof])
+                try MMLicenseKeychain.store(String(decoding: pair, as: UTF8.self), chartFor: uid)
+            } else { return ["error":"invalid"] }
+            return ["ok":true]
+        } catch { return unavailable }
+    }
+    private static func revision(_ value: Any?) -> Int? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              let n = value as? Int, n >= 0, n <= 9_007_199_254_740_991 else { return nil }
+        return n
+    }
+    private static func chartEnvelope(_ value: Any?) -> String? {
+        guard let text = value as? String, (52...524288).contains(text.utf8.count),
+              text.utf8.count % 4 == 0,
+              text.range(of: #"^c1\.[0-9a-f]{24}\."#, options: .regularExpression) != nil,
+              Data(base64Encoded: String(text.dropFirst(28))) != nil else { return nil }
+        return text
+    }
+    static func chartRpc(_ args: [String:Any], uid: String, device: String, until: Date) async -> [String:Any] {
+        let invalid = ["error":"invalid"]
+        guard let op = args["op"] as? String, op == "read" || op == "save",
+              let base = revision(args["base"]), let portfolio = revision(args["portfolio"]),
+              portfolio > 0, portfolio <= 2_147_483_647,
+              let proof = args["proof"] as? String, hex64(proof) else { return invalid }
+        var payload: [String:Any] = ["op":op, "base":base, "portfolio":portfolio, "proof":proof]
+        if op == "save" {
+            guard let sealed = chartEnvelope(args["sealed"]) else { return invalid }
+            payload["sealed"] = sealed
+        }
+        guard Set(args.keys) == Set(payload.keys) else { return invalid }
+        do {
+            guard let token = try chartToken(uid, device), until > Date() else { return denied }
+            payload["token"] = token
+            let response = try await rpc(payload, chart: true)
+            guard try chartToken(uid, device) == token else { return denied }
+            if let error = response["error"] as? String {
+                return ["error":["invalid","denied","conflict"].contains(error) ? error : "unavailable"]
+            }
+            guard response["uid"] as? String == uid, response["device"] as? String == device,
+                  let rev = revision(response["rev"]), rev >= base,
+                  op != "save" || rev == base + 1 else { return unavailable }
+            var result: [String:Any] = ["uid":uid, "device":device, "rev":rev]
+            if op == "read" && rev > base {
+                guard let sealed = chartEnvelope(response["sealed"]) else { return unavailable }
+                result["sealed"] = sealed
+            }
+            return result
+        } catch { return unavailable }
+    }
+
     static func widgetAccess() async -> Date? {
         let result = await verify()
         guard let end = deadline(result), end > Date() else { return nil }
@@ -104,8 +186,14 @@ private enum MMLicenseKeychain {
          kSecAttrAccessGroup as String: Store.groupID,
          kSecAttrAccount as String: "license-v1"]
     }
-    static func read() throws -> String? {
-        var q = id
+    private static func item(_ uid: String?) -> [String:Any] {
+        guard let uid else { return id }
+        return [kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: Store.groupID + ".chart-v1",
+                kSecAttrAccount as String: uid]
+    }
+    static func read(chartFor uid: String? = nil) throws -> String? {
+        var q = item(uid)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var value: CFTypeRef?
@@ -116,8 +204,8 @@ private enum MMLicenseKeychain {
         return text
     }
     enum Failure: Error { case locked }
-    static func store(_ value: String?) throws {
-        let q = id
+    static func store(_ value: String?, chartFor uid: String? = nil) throws {
+        let q = item(uid)
         guard let value else {
             let result = SecItemDelete(q as CFDictionary)
             guard result == errSecSuccess || result == errSecItemNotFound else { throw Failure.locked }
@@ -125,7 +213,7 @@ private enum MMLicenseKeychain {
         }
         let attrs: [String: Any] = [
             kSecValueData as String: Data(value.utf8),
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            kSecAttrAccessible as String: uid == nil ? kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly : kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         ]
         var result = SecItemUpdate(q as CFDictionary, attrs as CFDictionary)
         if result == errSecItemNotFound {
