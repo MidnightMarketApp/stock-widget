@@ -20,6 +20,14 @@ function readAppName() {
   } catch {}
   return 'Midnight Market';
 }
+
+const privateWindows = process.platform==='win32' && (()=>{
+  try{
+    const previous=fs.readFileSync(path.join(__dirname,'mm-owner-72','original-main.js'));
+    return require('node:crypto').createHash('sha256').update(previous).digest('hex')==='7ba6ef3cf01ef4b13d09f1cd5325e94992eb4c6abe1154716e16f6d4c5f1bbf9';
+  }catch{return false}
+})();
+const accountDesktop = process.platform==='darwin'||privateWindows;
 const APP_NAME = readAppName();
 // Running the source must never update itself or share the installed widget's settings.
 if (!app.isPackaged) {
@@ -62,8 +70,23 @@ let data = null;
 const storePath = () => path.join(app.getPath('userData'), 'widget-data.json');
 function load() {
   let d;
-  try { d = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(storePath(), 'utf8')) }; }
-  catch { d = { ...DEFAULTS, autoImport:app.isPackaged }; }
+  try {
+    const saved=JSON.parse(fs.readFileSync(storePath(),'utf8'));
+    if(accountDesktop){
+      const legacy=Array.isArray(saved?.holdings);
+      if(!legacy&&!ACCOUNTS.every(a=>Array.isArray(saved?.accounts?.[a])))throw Error('invalid portfolio');
+      for(const key of ['watchlist','alerts','history','trades','dividends'])
+        if(Object.hasOwn(saved,key)&&!Array.isArray(saved[key]))throw Error('invalid portfolio');
+    }
+    d={...DEFAULTS,...saved};
+  }catch(e){
+    if(accountDesktop&&e.code!=='ENOENT'){
+      dialog.showErrorBox('Midnight Market could not open your portfolio',
+        'The local file and cloud backup were left untouched. Check file access or restore a working copy, then reopen the widget.\n\n'+storePath());
+      return null;
+    }
+    d={...DEFAULTS,autoImport:app.isPackaged};
+  }
   // migrate v1 (single holdings list) -> Individual account
   if (Array.isArray(d.holdings)) {
     d.accounts = { individual: d.holdings, roth: [] };
@@ -327,6 +350,7 @@ function parseFidelityActivity(text) {
 // A screen that was already open can send that exact old list back when you press Done; it must not undo the buys.
 const rolledFrom = {};
 function applyTrades(list, fallback) {
+  const preserveUnnumbered=typeof accountDesktop!=='undefined'&&accountDesktop;
   const receipts = list.divs || [];
   const single = ![...list, ...receipts].some(t => t.acct);
   const bucket = (a) => /roth/i.test(a) ? 'roth' : /individual|brokerage|joint/i.test(a) ? 'individual' : (single ? fallback : 'individual');
@@ -338,7 +362,7 @@ function applyTrades(list, fallback) {
   // a different Fidelity account number for the same tab means a different person's history: drop the old one entirely
   const nums = {}; for (const t of add) if (t.n) (nums[t.a] = nums[t.a] || new Set()).add(t.n);
   const keep = (data.trades || []).filter(t => !(span[t.a] && t.d >= span[t.a].lo && t.d <= span[t.a].hi))
-    .filter(t => !(nums[t.a] && !nums[t.a].has(t.n || '')));
+    .filter(t => !((!preserveUnnumbered||t.n) && nums[t.a] && !nums[t.a].has(t.n || '')));
   data.trades = [...keep, ...add].sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
   // Dividend-only downloads replace payouts independently of trades. A payout
   // outside the file's trade dates must not be duplicated on a second import.
@@ -351,7 +375,7 @@ function applyTrades(list, fallback) {
   }
   data.dividends = [...(data.dividends || []).filter(t => {
     const x = dSpan[t.a];
-    return !(x && t.d >= x.lo && t.d <= x.hi) && (!dNums[t.a] || dNums[t.a].has(t.n || ''));
+    return !(x && t.d >= x.lo && t.d <= x.hi) && ((preserveUnnumbered&&!t.n) || !dNums[t.a] || dNums[t.a].has(t.n || ''));
   }), ...dAdd].sort((a,b) => a.d.localeCompare(b.d));
   if (!add.length) {
     save();
@@ -983,7 +1007,7 @@ function menuTemplate() {
       click: (i) => { data.alwaysOnTop = i.checked; applySettings(); save(); send('ui:settings', publicData()); } },
     { label: 'Lock Position && Size', type: 'checkbox', checked: !!data.locked,
       click: (i) => { data.locked = i.checked; applySettings(); save(); send('ui:settings', publicData()); } },
-    { label: 'Start with Windows', type: 'checkbox', checked: !!data.launchAtLogin,
+    { label: process.platform==='darwin'?'Open at login':'Start with Windows', type: 'checkbox', checked: !!data.launchAtLogin,
       click: (i) => { data.launchAtLogin = i.checked; applySettings(); save(); send('ui:settings', publicData()); } },
     { type: 'separator' },
     { label: 'Hide Widget', click: () => win.hide() },
@@ -1023,7 +1047,7 @@ function createWindow() {
     backgroundColor: '#00000000',
     icon: path.join(__dirname, 'assets', 'icon.png'),
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: path.join(__dirname,accountDesktop?'src/account-preload.js':'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
       backgroundThrottling: false
@@ -1035,7 +1059,8 @@ function createWindow() {
     if (/^https:\/\//.test(url)) require('electron').shell.openExternal(url);
     return { action: 'deny' };
   });
-  win.loadFile(path.join(__dirname, 'src', 'index.html'));
+  if(accountDesktop)win.webContents.on('will-navigate',e=>e.preventDefault());
+  win.loadFile(path.join(__dirname,'src',accountDesktop?'account.html':'index.html'));
   win.webContents.on('did-finish-load', () => win.setTitle(APP_NAME));
   win.once('ready-to-show', () => { applySettings(); win.showInactive(); });
   win.webContents.once('did-finish-load', () => {
@@ -1085,7 +1110,7 @@ const crypto = require('crypto');
 // the version people see, like v1.0.1 (the build number keeps counting up for the updater)
 function localVersionName() {
   if (!app.isPackaged) return 'v' + app.getVersion() + ' dev';
-  try { const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'manifest.json'), 'utf8')); return m.name ? 'v' + m.name : 'v' + (m.version || 0); }
+  try { const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'manifest.json'), 'utf8')); return 'v' + (m.name || m.version || 0) + (privateWindows?' · Private':''); }
   catch { return 'v0'; }
 }
 function localVersion() {
@@ -1147,6 +1172,10 @@ async function checkForUpdates(manual) {
     // then swap files in and reopen the widget on the new version ourselves
     let oldHashes = {};
     try { for (const f of JSON.parse(fs.readFileSync(path.join(__dirname, 'manifest.json'), 'utf8')).files || []) oldHashes[f.path] = f.sha256; } catch {}
+    if(accountDesktop && (editing || privateAccountBusy())){
+      if(manual)send('ui:toast','Close Settings and finish sync before updating.');
+      return;
+    }
     const needsRestart = manifest.files.some(f => /^(main\.js|preload\.js|src\/bot\.js|src\/ws-lite\.js)$/.test(f.path) && oldHashes[f.path] !== f.sha256);
     selfUpdating = true;
     for (const s of staged) {
@@ -1213,6 +1242,7 @@ if (!gotLock()) {
     if (process.platform === 'win32') app.setAppUserModelId('com.stockwidget.app');
     if (process.platform === 'darwin' && app.dock) app.dock.hide();   // Mac: lives in the menu bar like a widget, no Dock icon
     data = load();
+    if(!data){app.quit();return}
     createWindow();
     createTray();
     watchForUpdates();
@@ -1223,4 +1253,732 @@ if (!gotLock()) {
     setInterval(() => checkForUpdates(false), UPDATE_EVERY_MS);
   });
   app.on('window-all-closed', (e) => e.preventDefault && e.preventDefault());
+}
+
+let privateAccountBusy=()=>false;
+if(accountDesktop){
+(()=>{
+const crypto=require("node:crypto").webcrypto;const {TextEncoder,TextDecoder}=require("node:util");const {atob,btoa}=require("node:buffer");
+'use strict';
+function makeRpc(config,request) {
+  if(!/^https:\/\/[a-z0-9]{16,32}\.supabase\.co$/.test(config?.url) ||
+     !/^sb_publishable_[a-zA-Z0-9_-]{12,256}$/.test(config?.publishable))throw Error('configuration');
+  // Bind this transport to the validated values for its entire lifetime.
+  const endpoint=config.url+'/rest/v1/rpc/mm_portal',publishable=config.publishable;
+  return async function rpc(args){
+    const controller=typeof AbortController==='function'?new AbortController():null;
+    let timer;
+    // Native file-host bridges may ignore AbortSignal. Keep the portal usable
+    // even when the native request, or the response body, never completes.
+    const deadline=new Promise((_,reject)=>{
+      timer=setTimeout(()=>{controller?.abort();reject(Error('offline'))},12000);
+    });
+    try {
+      let response;
+      try {
+        response=await Promise.race([deadline,request(endpoint,{
+          method:'POST',redirect:'error',credentials:'omit',cache:'no-store',
+          headers:{'Content-Type':'application/json',apikey:publishable},
+          body:JSON.stringify({args}),signal:controller?.signal
+        })]);
+      }catch{throw Error('offline')}
+      if(!response?.ok||response.redirected)throw Error(response?.status===413?'too_large':'unavailable');
+      let data;
+      try{data=await Promise.race([deadline,response.json()])}
+      catch{throw Error('unavailable')}
+      if(!data||typeof data!=='object'||Array.isArray(data))throw Error('unavailable');
+      return data;
+    }finally{clearTimeout(timer)}
+  };
+}
+
+
+'use strict';
+// This module runs on the user's device. No broker numbers, tokens, news,
+// local paths, cache entries, raw Fidelity files or live quotes are exported.
+const Vault=(()=>{
+  const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
+  const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  const random=()=>hex(crypto.getRandomValues(new Uint8Array(32)));
+  const unhex=x=>Uint8Array.from(x.match(/../g),p=>parseInt(p,16));
+  const backupKey=()=> 'MM-R-'+random().toUpperCase();
+  const encode=bytes=>{
+    let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));
+    return btoa(s);
+  };
+  const decode=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
+  function recoveryBytes(raw){
+    if(!/^MM-R-[0-9a-f]{64}$/i.test(raw))throw Error('wrong_key');
+    return unhex(raw.slice(5));
+  }
+  async function key(raw){
+    return crypto.subtle.importKey('raw',recoveryBytes(raw),'AES-GCM',false,['encrypt','decrypt']);
+  }
+  // Authenticate writes separately from the device token. The service pins a
+  // digest of this account-specific value, never the recovery key itself.
+  async function writeProof(raw,uid){
+    const hmac=await crypto.subtle.importKey('raw',recoveryBytes(raw),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+    const proof=await crypto.subtle.sign('HMAC',hmac,encoder.encode('midnight-market/v1/write/'+uid));
+    return hex(new Uint8Array(proof));
+  }
+  const params=(iv,uid,rev)=>({name:'AES-GCM',iv,additionalData:encoder.encode('midnight-v1/'+uid+'/'+rev)});
+  async function seal(data,raw,uid,rev){
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    // Enforce the same allowlist even if a host accidentally passes its raw store.
+    const bytes=encoder.encode(JSON.stringify(snapshot(data)));
+    if(bytes.length>1572800)throw Error('too_large');
+    const ct=await crypto.subtle.encrypt(params(iv,uid,rev),await key(raw),bytes);
+    return 'v1.'+hex(iv)+'.'+encode(new Uint8Array(ct));
+  }
+  async function open(sealed,raw,uid,rev){
+    if(typeof sealed!=='string'||sealed.length>2097152||!/^v1\.[a-f0-9]{24}\.[a-zA-Z0-9+/]+=*$/.test(sealed))throw Error('damaged');
+    const [,iv,payload]=sealed.split('.');
+    let bytes;
+    try{bytes=await crypto.subtle.decrypt(params(unhex(iv),uid,rev),await key(raw),decode(payload));}
+    catch{throw Error('wrong_key')}
+    let decoded;
+    try{decoded=JSON.parse(decoder.decode(bytes))}catch{throw Error('damaged')}
+    if(decoded?.schema!==1)throw Error('upgrade');
+    return snapshot(decoded);
+  }
+  function check(ok){if(!ok)throw Error('invalid_data')}
+  const sym=s=>{check(typeof s==='string'&&/^[A-Z0-9^][A-Z0-9.\-^=]{0,19}$/.test(s));return s};
+  const num=n=>{check(typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<1e16);return n};
+  const opt=n=>n==null?null:num(n);
+  const day=d=>{
+    check(typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d));
+    const t=Date.parse(d+'T00:00:00Z');
+    check(Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===d);
+    return d;
+  };
+  const acct=a=>{check(['individual','roth'].includes(a));return a};
+  const arr=(list,fn)=>{check(Array.isArray(list)&&list.length<=60000);return list.map(fn)};
+  const flag=x=>{check(typeof x==='boolean');return x};
+  function project(source) {
+    const result={schema:1,accounts:{},holdingsAsOf:{}};
+    for(const name of ['individual','roth']){
+      result.accounts[name]=arr(source.accounts?.[name],h=>{
+        check(h?.shares>0&&(h.cost==null||h.cost>=0));return {symbol:sym(h.symbol),shares:num(h.shares),cost:opt(h.cost)};
+      });
+      if(source.holdingsAsOf?.[name])result.holdingsAsOf[name]=day(source.holdingsAsOf[name]);
+    }
+    result.watchlist=[...new Set(arr(source.watchlist??[],sym))];
+    result.trades=arr(source.trades??[],t=>({a:acct(t.a),sym:sym(t.sym),d:day(t.d),qty:num(t.qty),
+      price:opt(t.price),amt:opt(t.amt),act:/reinvest/i.test(t.act)?'Reinvestment':t.qty<0?'Sold':'Bought'}));
+    result.dividends=arr(source.dividends??[],t=>({a:acct(t.a),sym:sym(t.sym),d:day(t.d),amt:num(t.amt),
+      kind:/capital gain/i.test(t.kind)?'Capital gain':/reinvest/i.test(t.kind)?'Reinvestment':'Payout'}));
+    result.history=arr(source.history??[],t=>({d:day(t.d),t:num(t.t),i:opt(t.i),r:opt(t.r)}));
+    result.alerts=arr(source.alerts??[],a=>{
+      check(['move','above','below'].includes(a.type)&&typeof a.id==='string'&&/^[a-z0-9_-]{1,64}$/i.test(a.id)&&a.value>0);
+      return {id:String(a.id),type:a.type,value:num(a.value),symbol:sym(a.symbol),active:flag(a.active),
+        firedDay:a.firedDay?day(a.firedDay):null,firedAt:opt(a.firedAt)};
+    });
+    result.portfolioName=typeof source.portfolioName==='string'?source.portfolioName.replace(/[<>\u0000-\u001F]/g,'').slice(0,40):'';
+    result.theme=source.theme==='oled'?'oled':'default';
+    // Materialize the renderer defaults. Just opening Settings must not create
+    // another revision or carry a previous user's display flags into a restore.
+    result.look={accent:'violet',gain:'classic',text:'m',density:'comfy'};
+    for(const k of ['art','dayLine','statDay','statLife','statExt','flash','tabInsights','tabAlloc','tabHist','tabNight','logos','names'])
+      result.look[k]=flag(source.look?.[k]??true);
+    const choices={accent:['violet','blue','mint','gold','rose'],gain:['classic','cb'],text:['s','m','l'],density:['comfy','dense']};
+    for(const [k,allowed] of Object.entries(choices)){
+      const v=source.look?.[k];if(allowed.includes(v))result.look[k]=v;
+    }
+    for(const k of ['show52','showValues','showPChart','showBench','showMarkers','showExt','showSpark'])
+      result[k]=flag(source[k]??true);
+    return result;
+  }
+  // The widget writes an intraday estimate every couple of minutes. Never
+  // treat two different live ticks as competing edits or save them as backups.
+  const exchangeDay=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',
+    year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  function snapshot(data){
+    const result=project(data),day=exchangeDay();
+    result.history=result.history.filter(row=>row.d<day);
+    return result;
+  }
+  const digest=async d=>hex(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(JSON.stringify(d)))));
+  // Restore only the explicit allowlist. Preserve local importer identifiers for
+  // identical entries on this machine. Never transfer an account number.
+  function apply(local,snapshot,switching=false) {
+    const dto=project(snapshot),today=exchangeDay();
+    dto.history=dto.history.filter(row=>row.d<today);
+    if(switching){
+      // Keep machine credentials and window preferences on the host. Prevent
+      // automatic Discord sharing or file imports from crossing the switch.
+      const next={...local,...dto,localCacheScope:random().slice(0,12),autoImport:false,
+        discordShare:false,discordShareReturns:false,activeAccount:'individual',view:'list'};
+      delete next.schema;
+      for(const k of ['holdings','lastAutoImport','infoCache','zacksCache','labCopied'])delete next[k];
+      return next;
+    }
+    const priorData=project(local);
+    if(JSON.stringify(priorData.accounts)===JSON.stringify(dto.accounts)){
+      const live=priorData.history.find(row=>row.d===today);
+      if(live)dto.history.push(live);
+    }
+    for(const key of ['trades','dividends']){
+      const old=local[key]||[];
+      const index=new Map();
+      const prior=priorData[key];
+      prior.forEach((t,i)=>{if(old[i].n)index.set(JSON.stringify(t),old[i].n)});
+      for(const t of dto[key]){
+        const n=index.get(JSON.stringify(t));if(n)t.n=n;
+      }
+    }
+    delete dto.schema;
+    return {...local,...dto};
+  }
+  function describe(p){
+    return {individual:p.accounts.individual.length,roth:p.accounts.roth.length,
+      watchlist:p.watchlist.length,trades:p.trades.length,alerts:p.alerts.length,name:p.portfolioName};
+  }
+  return {random,backupKey,seal,open,project,snapshot,apply,digest,describe,exchangeDay,writeProof};
+})();
+
+
+'use strict';
+// The host provides access to local settings, atomic portfolio replacement,
+// OS-protected session storage and the HTTPS RPC. No tokens reach the UI.
+function accountEngine({rpc,platform,device,owner,read,replace,storeSession,discord,isEditing=()=>false,now=Date.now},V) {
+  let enrollment=null;
+  let session=device||null, staging=null, busy=false, lastError='', proposed=null;
+  const uidOK=u=>typeof u==='string'&&/^\d{15,22}$/.test(u);
+  const markerOK=o=>uidOK(o?.uid)&&/^[a-f0-9]{64}$/.test(o.hash);
+  // Session secrets are removed on logout. Retain only the local owner's
+  // identifier and last synchronized hash in the protected device envelope.
+  if(!owner&&session?.hash)owner={uid:session.uid,hash:session.hash};
+  if(owner&&(!markerOK(owner)||(owner.pending&&!markerOK(owner.pending))))throw Error('locked');
+  const different=()=>!!(session&&owner&&session.uid!==owner.uid);
+  const save=async (value,marker=owner)=>{
+    await storeSession(value,marker);
+    session=value;owner=marker;
+  };
+  const requireSession=()=>{if(!session)throw Error('signed_out')};
+  const local=()=>V.snapshot(read());
+  const localHash=()=>V.digest(local());
+  const scope=()=>read().localCacheScope||null;
+  const empty=()=>V.snapshot({accounts:{individual:[],roth:[]}});
+  const hasData=snap=>!!(snap.accounts.individual.length||snap.accounts.roth.length||
+    snap.watchlist.length||snap.trades.length||snap.dividends.length||snap.history.length||snap.alerts.length);
+  const emptyRestore=()=>!!(session?.needsSetup&&proposed&&hasData(proposed.data)&&!hasData(local()));
+  async function checkOwner(){
+    if(different()&&await localHash()!==owner.hash)throw Error('unsynced_owner');
+  }
+  // Recovery after a power loss between local replacement and session storage.
+  // No uncertain copy may be sent to either user.
+  async function settleSwitch(){
+    if(!owner?.pending)return;
+    const {pending,...previous}=owner;
+    const next={uid:pending.uid,hash:pending.hash};
+    // An atomic owner switch also rotates the device-local cache namespace.
+    // It still tells us which owner is active if the user edited after the
+    // failed session write and neither original snapshot hash matches.
+    let marker;
+    if(Object.hasOwn(pending,'beforeScope')){
+      const current=scope();
+      if(current===pending.beforeScope)marker=previous;
+      else if(/^[a-f0-9]{12}$/.test(current))marker=next;
+    }else{
+      const h=await localHash();
+      marker=h===pending.hash?next:h===previous.hash?previous:null;
+    }
+    if(!marker)throw Error('unsynced_owner');
+    await save(session,marker);
+  }
+  const ask=async fields=>{
+    const result=await rpc(fields);
+    if(result?.error)throw Error(result.error);
+    if(!result||typeof result!=='object'||Array.isArray(result))throw Error('unavailable');
+    return result;
+  };
+  async function query(op,params={}){
+    requireSession();
+    let result;
+    try{result=await ask({op,token:session.token,...params})}
+    catch(e){
+      if(e.message==='denied'&&op!=='logout'){
+        await save(null);proposed=null;staging=null;
+      }
+      throw e;
+    }
+    if(result.uid!==undefined&&result.uid!==session.uid)throw Error('wrong_account');
+    if(['status','save','read'].includes(op)){
+      if(result.uid!==session.uid||result.device&&result.device!==session.device)throw Error('wrong_account');
+      if(!Number.isSafeInteger(result.rev)||result.rev<0)throw Error('unavailable');
+    }
+    return result;
+  }
+  function state(){
+    if(!session)return {stage:'signed_out',error:lastError,platform,discord:!!discord};
+    const {rev,uid,expires,sessionEnds,lastSync,paused,needsSetup}=session;
+    return {stage:proposed?'review':needsSetup?(rev?'unlock':'create'):paused?'paused':'connected',
+      platform,uid,rev,expires,sessionEnds,lastSync,error:lastError,differentAccount:different(),
+      discord:!!discord,canReview:!!(needsSetup&&session.key),emptyRestore:emptyRestore(),
+      review:proposed?{local:V.describe(different()?empty():local()),cloud:V.describe(proposed.data),rev:proposed.rev,
+        saved:proposed.saved,old:proposed.old,conflict:proposed.conflict}:null};
+  }
+  const strip=v=>String(v||'').trim().toUpperCase();
+  async function signin(p,expectedUid){
+    if(session)throw Error('already_signed_in');
+    const code=strip(p.code),key=strip(p.key);
+    if(!/^MM-D-[A-F0-9]{32}$/.test(code))throw Error('bad_code');
+    if(key&&!/^MM-L-[A-F0-9]{32}$/.test(key))throw Error('license_required');
+    const token=V.random();
+    const r=await ask({op:'redeem',label:platform,code,key,token});
+    if(expectedUid&&r.uid!==expectedUid){
+      await ask({op:'logout',token}).catch(()=>{});throw Error('wrong_account');
+    }
+    if(!uidOK(r.uid)||!Number.isSafeInteger(r.rev)||r.rev<0)throw Error('unavailable');
+    const {uid,rev,device,expires,sessionEnds}=r;
+    try{await save({uid,rev,device,expires,sessionEnds,token,needsSetup:true,paused:true})}
+    catch(e){await ask({op:'logout',token}).catch(()=>{});throw e}
+    staging=null;proposed=null;
+  }
+  async function discordLogin(p){
+    if(session||!discord)throw Error('denied');
+    const key=strip(p.key);
+    if(key&&!/^MM-L-[A-F0-9]{32}$/.test(key))throw Error('license_required');
+    const result=await discord.authorize('login',!!key);
+    if(!uidOK(result.uid))throw Error('discord_failed');
+    await signin({code:result.code,key},result.uid);
+    if(!session.rev||!result.unlock)return;
+    await checkOwner();
+    const recovery=discord.unwrap(session.uid,result.unlock);
+    // Authenticate an existing backup before retaining the key. Stay paused
+    // until the user has reviewed and explicitly selected a portfolio.
+    await review(recovery);
+    try{await save({...session,key:recovery})}
+    catch(e){proposed=null;throw e}
+  }
+  async function manageDiscord(){
+    enrollment=null;
+    if(!discord||!session.key||session.needsSetup||different()||proposed)throw Error('key_first');
+    await query('status');
+    const entry=await discord.authorize('manage');
+    if(entry.uid!==session.uid||typeof entry.enabled!=='boolean')throw Error('wrong_account');
+    await query('status');
+    enrollment=entry;
+    return {...state(),unlockEnabled:entry.enabled};
+  }
+  async function changeDiscord(p){
+    const entry=enrollment;
+    enrollment=null;
+    if(!entry||entry.uid!==session.uid||!session.key||different()||session.needsSetup||
+       p.confirmed!==true||typeof p.enabled!=='boolean')throw Error('discord_expired');
+    if(p.enabled)await incoming(session.key);
+    else await query('status');
+    await discord.finish(entry,p.enabled,session.key);
+    return {...state(),unlockChanged:p.enabled};
+  }
+  async function remember(rev,key,hash){
+    await save({...session,rev,key,hash,needsSetup:false,paused:false,lastSync:now()},{uid:session.uid,hash});
+    proposed=null;staging=null;
+  }
+  async function upload(snapshot,base,key,rememberNow=true,expected=null){
+    if(different()&&rememberNow)throw Error('wrong_account');
+    const [sealed,proof,hash]=await Promise.all([
+      V.seal(snapshot,key,session.uid,base+1),V.writeProof(key,session.uid),V.digest(snapshot)
+    ]);
+    if(await localHash()!==(expected||hash))throw Error('review_again');
+    const out=await query('save',{base,sealed,proof});
+    if(out.rev!==base+1)throw Error('conflict');
+    if(rememberNow)await remember(out.rev,key,hash);
+    return out.rev;
+  }
+  async function incoming(key,rev){
+    const r=await query('read',rev?{rev}:{});
+    if(!r.rev||!r.sealed||rev&&r.rev!==rev)throw Error('gone');
+    const decoded=await V.open(r.sealed,key,session.uid,r.rev);
+    return {data:decoded,rev:r.rev,key,saved:r.saved,old:!!rev};
+  }
+  async function review(key,rev,conflict=false){
+    const remote=await incoming(key,rev);
+    if(!rev && remote.rev<session.rev)throw Error('conflict');
+    proposed={...remote,conflict,localHash:await localHash()};
+  }
+  async function install(copy,before,rev,key,manual){
+    const hash=await V.digest(copy);
+    const prior=different()?owner.uid:null;
+    if(prior){
+      await checkOwner();
+      await save({...session,paused:true},{...owner,pending:{uid:session.uid,hash,beforeScope:scope()}});
+    }
+    await replace(copy,before,manual,prior,session.uid);
+    await remember(rev,key,hash);
+  }
+  async function startFresh(){
+    await checkOwner();
+    const before=local(),blank=empty(),priorHash=owner.hash;
+    if(await V.digest(before)!==priorHash)throw Error('unsynced_owner');
+    const rev=await upload(blank,0,staging,false,priorHash);
+    // If the device changed during upload, re-open as an existing account.
+    await save({...session,rev});
+    await install(blank,before,rev,staging,true);
+  }
+  async function restore(){
+    if(!proposed)throw Error('review_again');
+    const chosen=proposed;
+    const r=await query('status');
+    if(r.rev!==(chosen.old?session.rev:chosen.rev))throw Error('review_again');
+    await checkOwner();
+    // Hosts compare the exact expected state just before the atomic write.
+    const before=local();
+    if(await V.digest(before)!==chosen.localHash)throw Error('review_again');
+    let head=chosen.rev;
+    if(chosen.old){
+      // An explicit restore creates a fresh version without rewriting history.
+      if(different())throw Error('wrong_account');
+      head=await upload(chosen.data,session.rev,chosen.key,false,chosen.localHash);
+      // If local storage fails after restoring an earlier server version, pause
+      // before attempting any other write. Never publish stale local data.
+      await save({...session,paused:true});
+    }
+    await install(chosen.data,before,head,chosen.key,true);
+  }
+  async function sync(auto=false){
+    if(!session||session.needsSetup||session.paused||proposed||auto&&isEditing())return;
+    if(different())throw Error('wrong_account');
+    const r=await query('status');
+    if(r.rev<session.rev)throw Error('conflict');
+    if(auto&&isEditing())return;
+    const snap=local(),hash=await V.digest(snap);
+    if(r.rev===session.rev){
+      if(hash!==session.hash){
+        // Missing local files and deliberate deletions both look like empty
+        // arrays. Never propagate a wipe without comparing the saved copy.
+        const noPositions=x=>!x.accounts.individual.length&&!x.accounts.roth.length;
+        if(noPositions(snap)){
+          const remote=await incoming(session.key);
+          if(remote.rev!==r.rev||await localHash()!==hash)throw Error('review_again');
+          if(!noPositions(remote.data)||(!hasData(snap)&&hasData(remote.data))){
+            proposed={...remote,conflict:true,localHash:hash};
+            return;
+          }
+        }
+        if(auto&&isEditing())return;
+        await upload(snap,r.rev,session.key);
+      }
+      else session.lastSync=now();
+      return;
+    }
+    const remote=await incoming(session.key);
+    if(remote.rev<r.rev)throw Error('conflict');
+    const cloudHash=await V.digest(remote.data);
+    if(hash===cloudHash){await remember(remote.rev,session.key,hash);return}
+    const latest=local(),latestHash=await V.digest(latest);
+    if(auto&&isEditing())return;
+    if(latestHash!==session.hash){
+      proposed={...remote,conflict:true,localHash:latestHash};
+      return;
+    }
+    await replace(remote.data,latest,!auto,null,session.uid);
+    await remember(remote.rev,session.key,cloudHash);
+  }
+  async function handle(op,p={}){
+    if(op==='state')return state();
+    if(busy)throw Error('busy');
+    busy=true;
+    lastError='';
+    try{
+      if(op!=='logout')await settleSwitch();
+      if(op!=='discord_change'&&op!=='auto')enrollment=null;
+      if(op==='signin')await signin(p);
+      else if(op==='discord_login')await discordLogin(p);
+      else if(op==='logout'){
+        if(session)await query('logout').catch(()=>{});
+        await save(null);proposed=null;staging=null;
+      }else{
+        requireSession();
+        if(op==='discord_manage')return await manageDiscord();
+        if(op==='discord_change')return await changeDiscord(p);
+        if(op==='make_key'){
+          if(!session.needsSetup||session.rev)throw Error('denied');
+          await checkOwner();
+          staging ||= V.backupKey();
+          return {...state(),recovery:staging};
+        }
+        if(op==='start'){
+          if(!staging||!session.needsSetup||session.rev||!p.saved)throw Error('key_first');
+          if(different()&&p.empty!==true)throw Error('wrong_account');
+          try{
+            if(different())await startFresh();
+            else await upload(local(),0,staging);
+          }
+          catch(e){
+            if(e.message==='conflict'){const current=await query('status');await save({...session,rev:current.rev});staging=null}
+            throw e;
+          }
+        }else if(op==='unlock'){
+          if(!session.needsSetup||!session.rev)throw Error('denied');
+          await checkOwner();
+          await review(strip(p.key));
+        }else if(op==='pull')await restore();
+        else if(op==='push'){
+          if(different())throw Error('wrong_account');
+          if(emptyRestore())throw Error('empty_restore');
+          const chosen=local();
+          if(!proposed||proposed.old||await V.digest(chosen)!==proposed.localHash)throw Error('review_again');
+          await upload(chosen,proposed.rev,proposed.key);
+        }else if(op==='cancel'){
+          if(!session.needsSetup)await save({...session,paused:true});
+          proposed=null;
+        }else if(op==='sync'||op==='auto')await sync(op==='auto');
+        else if(op==='pause'){await save({...session,paused:true});proposed=null}
+        else if(op==='resume'){
+          if(session.needsSetup)throw Error('key_first');
+          await save({...session,paused:false});await sync();
+        }else if(op==='devices')return {...state(),devices:(await query('devices')).devices};
+        else if(op==='disconnect'){
+          if(!/^[0-9a-f-]{36}$/i.test(p.device))throw Error('invalid');
+          await query('disconnect',{device:p.device});
+          return {...state(),devices:(await query('devices')).devices};
+        }else if(op==='versions')return {...state(),versions:(await query('versions')).versions};
+        else if(op==='version'){
+          if(!session.key||!Number.isSafeInteger(p.rev)||p.rev<1)throw Error('invalid');
+          await review(session.key,p.rev);
+        }else if(op==='review'){
+          if(!session.key)throw Error('key_first');
+          await checkOwner();
+          await review(session.key,undefined,!session.needsSetup);
+        }else if(op==='recovery'){
+          if(!session.key)throw Error('key_first');
+          await query('status');return {...state(),recovery:session.key};
+        }else throw Error('invalid');
+      }
+      return state();
+    }catch(e){
+      if(['review_again','conflict','gone'].includes(e.message))proposed=null;
+      lastError=e.message;throw e;
+    }finally{busy=false}
+  }
+  return {handle,state,canAuto:()=>!busy&&!!session&&!different()&&!owner?.pending&&!session.paused&&!session.needsSetup&&!proposed&&!isEditing()};
+}
+
+
+'use strict';
+// Compiled into the Lab's main process. Keep tokens and recovery keys out of widget-data.json.
+function registerMidnightAccount({config,require,app,safeStorage,ipcMain,read,commit,isEditing,isWidget,notify,Engine,V,makeRpc,discord}){
+  const path=require('node:path'),fs=require('node:fs');
+  const file=n=>path.join(app.getPath('userData'),n);
+  const loginFile=file('sync-session.bin');
+  const atomic=(target,bytes)=>{
+    const temp=target+'.'+require('node:crypto').randomUUID()+'.tmp';
+    try{
+      fs.writeFileSync(temp,bytes,{mode:0o600,flag:'wx',flush:true});
+      fs.renameSync(temp,target);
+    }catch{
+      try{fs.unlinkSync(temp)}catch{}
+      throw Error('locked');
+    }
+  };
+  let controller,problem='unconfigured',inFlight=0;
+  const platform=process.platform==='darwin'?'Mac':'Windows';
+  const status=()=>controller?.state()||{stage:'unconfigured',error:problem,platform};
+  function start(){
+    if(!config)return;
+    try {
+      problem='configuration';
+      const rpc=makeRpc(config,fetch);
+      problem='locked';
+      if(!safeStorage.isEncryptionAvailable()||
+         (process.platform==='linux'&&safeStorage.getSelectedStorageBackend?.()==='basic_text'))return;
+      const load=()=>JSON.parse(safeStorage.decryptString(fs.readFileSync(loginFile)));
+      const stored=fs.existsSync(loginFile)?load():null;
+      if(stored&&stored.origin!==config.url)return;
+      const storeSession=async(session,owner)=>{
+        if(!session&&!owner){if(fs.existsSync(loginFile))fs.unlinkSync(loginFile);return}
+        atomic(loginFile,safeStorage.encryptString(JSON.stringify({origin:config.url,session,owner})));
+      };
+      controller=Engine({rpc,platform,read,isEditing,discord,device:stored?.session,owner:stored?.owner,storeSession,
+        replace:async(snapshot,before,manual,previousOwner,incomingUid)=>{
+          if((!manual&&isEditing())||JSON.stringify(V.snapshot(read()))!==JSON.stringify(before))throw Error('review_again');
+          if(previousOwner&&(!manual||!/^\d{15,22}$/.test(previousOwner)))throw Error('wrong_account');
+          const backup=file(previousOwner?'before-switch-'+previousOwner+'.bin':'before-sync.bin');
+          const prior={...before};
+          if(previousOwner){
+            const current=read();
+            // Save device-specific flags only in this encrypted local backup.
+            // They are intentionally absent from portfolio sync payloads.
+            for(const k of ['autoImport','lastAutoImport','discordShare','discordShareReturns','localCacheScope'])
+              if(current[k]!==undefined)prior[k]=current[k];
+          }
+          atomic(backup,safeStorage.encryptString(JSON.stringify(prior)));
+          const next=V.apply(read(),snapshot,!!previousOwner);
+          // A legacy news webhook is independent of account authentication.
+          // Never send newly restored data to a different news recipient.
+          if(next.discordLink&&next.discordLink.u!==incomingUid){
+            delete next.discordLink;
+            next.discordShare=false;
+            next.discordShareReturns=false;
+          }
+          commit(next,manual);
+        }},V);
+    }catch{controller=null}
+  }
+  app.whenReady().then(()=>{
+    if(!read())return;
+    start();
+    const tick=async()=>{
+      if(!controller?.canAuto())return;
+      inFlight++;
+      try{
+        const s=await controller.handle('auto');
+        if(s.stage==='review')notify('Two devices changed. Choose a copy in Account & sync.');
+      }catch(e){if(e.message==='denied')notify('Your sync session ended. This device still has its local portfolio.')}
+      finally{inFlight--}
+    };
+    setTimeout(tick,9000);setInterval(tick,60000);
+  });
+  ipcMain.handle('mm:account',async(event,op,args={})=>{
+    if(!isWidget(event))return {error:'denied'};
+    if(op==='discord_cancel'){discord?.cancel();return status()}
+    if(typeof op!=='string'||!['discord_login','discord_manage','discord_change','state','signin','logout','make_key','start','unlock','pull','push','cancel',
+      'sync','pause','resume','devices','disconnect','versions','version','review','recovery'].includes(op))return {error:'denied'};
+    if(!controller&&problem==='locked')start();
+    if(!controller)return status();
+    inFlight++;
+    try{return await controller.handle(op,args)}
+    catch(e){return {...status(),error:/^[a-z_]+$/.test(e.message)?e.message:'unavailable'}}
+    finally{inFlight--}
+  });
+  return ()=>inFlight>0;
+}
+
+
+const widgetURL=require('node:url').pathToFileURL(path.join(__dirname,'src','account.html')).href;
+'use strict';
+// Main process only. The browser gets a state nonce and S256 challenge, never
+// a device token, recovery key, license, verifier or enrollment capability.
+function discordDesktop({request,openExternal,require,timeout=180000}){
+  const http=require('node:http'),C=require('node:crypto');
+  const {URL,URLSearchParams}=require('node:url');
+  const endpoint='https://stock-widget-production.up.railway.app/desktop/discord';
+  const redirect=new URL('http://127.0.0.1:48672/discord/callback');
+  let cancel;
+  async function post(payload){
+    try{
+      const response=await request(endpoint,{method:'POST',redirect:'error',credentials:'omit',cache:'no-store',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(24000)});
+      if(!response.ok||response.redirected)throw Error('discord_failed');
+      const result=await response.json();
+      if(result?.error)throw Error(result.error);
+      if(!result||typeof result!=='object')throw Error('discord_failed');
+      return result;
+    }catch(e){
+      if(['discord_failed','no_license','license_required','discord_expired'].includes(e.message))throw e;
+      throw Error('discord_unavailable');
+    }
+  }
+  function authorize(op,activating=false){
+    return new Promise((resolve,reject)=>{
+      if(cancel)return reject(Error('busy'));
+      const state=C.randomBytes(32).toString('hex'),verifier=C.randomBytes(32).toString('hex');
+      const challenge=C.createHash('sha256').update(verifier).digest('base64url');
+      let done=false,timer;
+      const server=http.createServer({maxHeaderSize:8192,headersTimeout:5000},(req,res)=>{
+        const reply=(status,msg)=>{
+          res.writeHead(status,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store',
+            'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'",'Referrer-Policy':'no-referrer',Connection:'close'});
+          res.end(msg);
+        };
+        let q;
+        try{q=new URL(req.url,redirect)}catch{}
+        if(done||req.method!=='GET'||req.headers.host!==redirect.host||q?.origin!==redirect.origin||
+           q.pathname!==redirect.pathname||q.searchParams.getAll('state').length!==1||
+           q.searchParams.get('state')!==state||q.searchParams.getAll('iss').length>1||
+           (q.searchParams.has('iss')&&q.searchParams.get('iss')!=='https://discord.com')){
+          return reply(400,'Invalid sign-in request.');
+        }
+        const code=q.searchParams.get('code');
+        if(q.searchParams.has('error')||q.searchParams.getAll('code').length!==1||!code){
+          reply(200,'Sign-in canceled. Return to Midnight Market.');
+          return stop('discord_cancelled');
+        }
+        reply(200,'Return to Midnight Market to finish signing in. You can close this tab.');
+        stop();
+        // The exchange can take a few seconds. Honor Cancel while it runs,
+        // too, so the engine never redeems a canceled response.
+        const abandon=()=>{cancel=null;reject(Error('discord_cancelled'))};
+        cancel=abandon;
+        post({op,code,verifier,activating}).then(resolve,reject)
+          .finally(()=>{if(cancel===abandon)cancel=null});
+      });
+      server.maxConnections=8;
+      server.setTimeout(5000);
+      function stop(error){
+        if(done)return;
+        done=true;cancel=null;clearTimeout(timer);
+        server.close();
+        if(error){server.closeAllConnections();reject(Error(error))}
+      }
+      cancel=()=>stop('discord_cancelled');
+      timer=setTimeout(()=>stop('discord_expired'),timeout);
+      server.on('error',()=>stop('discord_port'));
+      post({op:'config'}).then(({app})=>{
+        if(done)return;
+        if(typeof app!=='string'||!/^\d{15,22}$/.test(app))return stop('discord_unavailable');
+        const params=new URLSearchParams({client_id:app,response_type:'code',scope:'identify',prompt:'consent',
+          redirect_uri:redirect.href,state,code_challenge:challenge,code_challenge_method:'S256'});
+        server.listen(Number(redirect.port),redirect.hostname,()=>{
+          if(done){server.close();return}
+          Promise.resolve().then(()=>openExternal('https://discord.com/oauth2/authorize?'+params))
+            .catch(()=>stop('discord_unavailable'));
+        });
+      }).catch(()=>stop('discord_unavailable'));
+    });
+  }
+  function cipher(uid,entry,iv,encrypt){
+    if(!/^\d{15,22}$/.test(uid)||!/^([a-f0-9]{64})$/.test(entry.key)||
+       !/^[a-f0-9-]{36}$/.test(entry.version))throw Error('discord_failed');
+    const create=encrypt?C.createCipheriv:C.createDecipheriv;
+    const c=create('aes-256-gcm',Buffer.from(entry.key,'hex'),iv);
+    c.setAAD(Buffer.from('midnight/discord-unlock/v1/'+uid+'/'+entry.version));
+    return c;
+  }
+  function unwrap(uid,entry){
+    try{
+      if(!/^[a-f0-9]{120}$/.test(entry.box))throw Error();
+      const bytes=Buffer.from(entry.box,'hex');
+      const c=cipher(uid,entry,bytes.subarray(0,12),false);
+      c.setAuthTag(bytes.subarray(44));
+      return 'MM-R-'+Buffer.concat([c.update(bytes.subarray(12,44)),c.final()]).toString('hex').toUpperCase();
+    }catch{throw Error('discord_recovery')}
+  }
+  async function finish(entry,enabled,recovery){
+    const payload={op:'finish',ticket:entry.ticket,enabled};
+    if(enabled){
+      if(!/^MM-R-[A-F0-9]{64}$/.test(recovery))throw Error('wrong_key');
+      const iv=C.randomBytes(12),c=cipher(entry.uid,entry,iv,true);
+      payload.box=Buffer.concat([iv,c.update(Buffer.from(recovery.slice(5),'hex')),c.final(),c.getAuthTag()]).toString('hex');
+    }
+    const result=await post(payload);
+    if(result.uid!==entry.uid||result.enabled!==enabled)throw Error('discord_failed');
+  }
+  return {authorize,unwrap,finish,cancel:()=>cancel?.()};
+}
+
+
+const discord=discordDesktop({require,request:fetch,openExternal:url=>require('electron').shell.openExternal(url)});
+app.on('before-quit',()=>discord.cancel());
+privateAccountBusy=registerMidnightAccount({discord,config:{"url": "https://lxgplgqzbvxlfrvazgga.supabase.co", "publishable": "sb_publishable_WZHTojaHHueihQZ0DY9yzA_7O-lr2sA"},require,app,safeStorage,ipcMain,read:()=>data,Engine:accountEngine,V:Vault,makeRpc,
+  isEditing:()=>editing,isWidget:e=>!!win&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame&&e.senderFrame?.url===widgetURL,
+  notify:msg=>send('ui:toast',msg),
+  commit:next=>{
+    clearTimeout(saveTimer);
+    const target=storePath(),tmp=target+'.'+require('node:crypto').randomUUID()+'.tmp';
+    try {
+      fs.writeFileSync(tmp,JSON.stringify(next),{flag:'wx',mode:0o600,flush:true});
+      fs.renameSync(tmp,target);
+    }catch{
+      try{fs.unlinkSync(tmp)}catch{}
+      save();throw Error('locked');
+    }
+    data=next;
+    for(const a of ACCOUNTS)delete rolledFrom[a];
+    send('ui:imported',{store:publicData(),summary:'Portfolio synced'});
+  }
+});
+})();
+
 }

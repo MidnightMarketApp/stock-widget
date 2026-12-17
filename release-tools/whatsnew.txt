@@ -1,1 +1,3 @@
-- Fixed: when your Fidelity buy/sell history was imported while Settings was open, pressing Done could put your old share counts back, so new buys showed "add cost". New buys now always count toward your shares, and cost and P&L fill in from your history.
+- On Mac, open Settings → Account & sync to sign in with your licensed Discord account. Review your saved portfolio before replacing the local copy.
+- Enable optional Discord unlock on an already connected computer to sign in on another computer without typing a recovery key. Keep your recovery key safe. With this option enabled, anyone with access to your Discord account could access the backup.
+- Windows retains the existing interface. Previously enabled private Windows installations also receive the new sign-in options. Both desktop apps may restart to finish updating.
