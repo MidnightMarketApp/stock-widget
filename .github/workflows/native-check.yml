@@ -2,6 +2,7 @@ name: Native desktop smoke
 on:
   push:
     branches: [check/discord-desktop-73]
+    paths: ['manifest.json','main.js','src/**','dev/discord-smoke.cjs']
 permissions:
   contents: read
 jobs:

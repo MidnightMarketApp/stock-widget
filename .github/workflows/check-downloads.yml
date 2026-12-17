@@ -1,0 +1,38 @@
+name: Verify published downloads
+on:
+  push:
+    branches: [check/discord-desktop-73]
+    paths: ['.github/workflows/check-downloads.yml']
+permissions:
+  contents: read
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Verify the public update source and the three distributed archives
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,pathlib,urllib.request,shutil,zipfile
+          release='https://github.com/MidnightMarketApp/stock-widget/releases/download/'
+          raw='https://raw.githubusercontent.com/MidnightMarketApp/stock-widget/3a67ed57f301bdce8d17a266be9353764cae713f/'
+          def get(url):
+              with urllib.request.urlopen(url,timeout=60) as r:return r.read()
+          m=json.loads(get(raw+'manifest.json'))
+          assert m['version']==73 and m['name']=='1.14.8'
+          assert len(m['files'])==56
+          for f in m['files']:
+              assert hashlib.sha256(get(raw+f['path'])).hexdigest()==f['sha256'], f['path']
+          print('56 verified raw update files')
+          for tag,name in [('windows','Windows'),('mac','Mac-Intel'),('mac','Mac-Apple-Silicon')]:
+              url=release+tag+'-v1.14.8/Midnight-Market-'+name+'-v1.14.8.zip'
+              with urllib.request.urlopen(url,timeout=120) as response,open('release.zip','wb') as out:
+                  shutil.copyfileobj(response,out)
+              with zipfile.ZipFile('release.zip') as z:
+                  assert z.testzip() is None
+                  manifest,=[p for p in z.namelist() if p.endswith('/app-live/manifest.json')]
+                  assert json.loads(z.read(manifest))==m
+                  for f in m['files']:
+                      assert hashlib.sha256(z.read(manifest[:-13]+f['path'])).hexdigest()==f['sha256'],f['path']
+                  print('PASS:',name,'archive CRC and 56 files')
+          PY
