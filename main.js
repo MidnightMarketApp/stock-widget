@@ -1260,7 +1260,7 @@ if (!gotLock()) {
   };
   app.on('second-instance',focus);
   app.on('activate',focus);
-  app.on('window-all-closed',e=>e.preventDefault?.());
+  app.on('window-all-closed',e=>e?.preventDefault?.());
   app.whenReady().then(()=>{
     if(process.platform==='win32')app.setAppUserModelId('com.stockwidget.app');
     // Keep the updater alive even if sign-in is unavailable.

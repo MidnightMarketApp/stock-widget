@@ -73,7 +73,7 @@
       show('Unable to verify access','Your local data is still on this computer.');
       if(!error)explain('configuration');
     }else if(hasSession){
-      show('Verify your license','Your data stays on this computer. Retry the check or sign out to use a different account.');
+      show('Verify your license','Your data stays on this computer. Retry the check or sign out and reconnect with the same Discord account.');
     }else if(manual){
       show('Use a private code','Run /mystocks in Midnight Market and choose Account & sync → Get sign-in code. Codes expire in five minutes.');
     }else{

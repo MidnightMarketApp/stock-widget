@@ -228,7 +228,7 @@
     },
     {
       "path": "src/gate.js",
-      "sha256": "88dab1e45c1e6c9f5a3742cee2e61df135ef4da8c0434e8c609cd7b4d7b0e651"
+      "sha256": "c2f754a577c24720dea5f8d700d914a1cdd570e3bd1a68407b073b785bf03e2c"
     },
     {
       "path": "src/gate.css",
@@ -240,7 +240,7 @@
     },
     {
       "path": "main.js",
-      "sha256": "900f882b98549f911b732ce88d20537b0c7687c271f91ba97e5a15780d0d34a6"
+      "sha256": "593ddb5df17a7a47c7212dbaf788fd8e2d4bd4bb3a8f90a45cb5f470cf4f0098"
     }
   ]
 }
