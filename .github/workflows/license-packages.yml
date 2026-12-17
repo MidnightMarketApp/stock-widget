@@ -1,0 +1,91 @@
+name: Verify desktop packages
+on:
+  push:
+    branches: [check/licensed-74]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Verify client integrity and hosted entry point
+        run: |
+          set -eu
+          node --check server/discord-login.cjs
+          node --check server/index.js
+          node -e "const fs=require('fs'),vm=require('vm');new vm.Script(require('./server/build-hosted-bot.cjs').build(fs.readFileSync('src/bot.js','utf8')))"
+          node <<'NODE'
+          const fs=require('fs'),crypto=require('crypto'),vm=require('vm');
+          const files=require('./manifest.json').files;
+          for (const f of files) {
+            const x=fs.readFileSync(f.path);
+            if (crypto.createHash('sha256').update(x).digest('hex')!==f.sha256) throw Error(f.path);
+            if (f.path.endsWith('.js')) new vm.Script(x.toString('utf8'), {filename:f.path});
+          }
+          console.log(files.length, 'manifest entries verified');
+          NODE
+      - name: Build the Windows zip
+        run: |
+          set -e
+          V=$(node -p "const m=require('./manifest.json'); m.name || m.version")
+          echo "V=$V" >> "$GITHUB_ENV"
+          # Electron shell for Windows (the app itself lives in resources/app-live)
+          mkdir -p /tmp/stub
+          echo '{"name":"stock-widget","productName":"Midnight Market","version":"1.0.0","main":"x.js"}' > /tmp/stub/package.json
+          echo '' > /tmp/stub/x.js
+          npx --yes @electron/packager@20.3.1 /tmp/stub "Midnight Market" --platform=win32 --arch=x64 --electron-version=33.4.11 --out=/tmp/out --overwrite
+          D="/tmp/out/Midnight Market-win32-x64"
+          rm -rf "$D/resources/app.asar" "$D/resources/app"
+          cp release-tools/boot.asar "$D/resources/app.asar"
+          mkdir -p "$D/resources/app-live"
+          cp -r main.js preload.js package.json manifest.json src assets "$D/resources/app-live/"
+          cp release-tools/README.txt "$D/README.txt"
+          mv "$D" "/tmp/out/Midnight Market"
+          test -f "/tmp/out/Midnight Market/Midnight Market.exe"
+          (cd /tmp/out && zip -qr -9 "$GITHUB_WORKSPACE/Midnight-Market-Windows-v$V.zip" "Midnight Market")
+          for P in windows mac; do
+            { sed "s/{VERSION}/$V/g" release-tools/install-$P.md; sed "s/{VERSION}/$V/g" release-tools/features.md; printf "\nWhat's new in v%s\n" "$V"; cat release-tools/whatsnew.txt; } > /tmp/notes-$P.md
+          done
+          ls -l "$GITHUB_WORKSPACE/Midnight-Market-Windows-v$V.zip"
+
+      - name: Build the Mac zips (Apple silicon and Intel)
+        run: |
+          set -e
+          for ARCH in arm64 x64; do
+            npx --yes @electron/packager@20.3.1 /tmp/stub "Midnight Market" --platform=darwin --arch=$ARCH --electron-version=33.4.11 \
+              --icon=release-tools/icon.icns --app-bundle-id=com.midnightmarket.widget --out=/tmp/mac --overwrite
+            D="/tmp/mac/Midnight Market-darwin-$ARCH"
+            R="$D/Midnight Market.app/Contents/Resources"
+            rm -rf "$R/app.asar" "$R/app"
+            cp release-tools/boot-mac.asar "$R/app.asar"
+            mkdir -p "$R/app-live"
+            cp -r main.js preload.js package.json manifest.json src assets "$R/app-live/"
+            # menu-bar app: no Dock icon
+            /usr/bin/env python3 - "$D/Midnight Market.app/Contents/Info.plist" <<'PY'
+          import plistlib, sys
+          p = sys.argv[1]; d = plistlib.load(open(p, 'rb')); d['LSUIElement'] = True; plistlib.dump(d, open(p, 'wb'))
+          PY
+            cp release-tools/README-mac.txt "$D/README.txt"
+            NAME=$([ "$ARCH" = arm64 ] && echo "Apple-Silicon" || echo "Intel")
+            (cd "$D" && zip -qry -9 "$GITHUB_WORKSPACE/Midnight-Market-Mac-$NAME-v$V.zip" "Midnight Market.app" README.txt)
+            ls -l "$GITHUB_WORKSPACE/Midnight-Market-Mac-$NAME-v$V.zip"
+          done
+
+      - name: Check all three archives without releasing
+        run: |
+          set -eu
+          for z in Midnight-Market-*.zip; do
+            unzip -tqq "$z"
+            unzip -Z1 "$z" | grep -F '/app-live/src/gate.html'
+            unzip -Z1 "$z" | grep -F '/app-live/src/gate-preload.js'
+            unzip -Z1 "$z" | grep -F '/app-live/src/account.html'
+            unzip -Z1 "$z" | grep -F '/app-live/src/account-preload.js'
+          done
+          test "$(ls Midnight-Market-*.zip | wc -l)" = 3
