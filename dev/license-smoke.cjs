@@ -90,6 +90,7 @@ async function verify(w){
   await visible('logout');
   assert.ok(await js("document.getElementById('mmPortal').scrollWidth<=document.getElementById('mmPortal').clientWidth+1"));
   await click('close');
+  await wait("!overlay&&!document.getElementById('mmPortal').open");
   await js("document.getElementById('menuBtn').click()");
   await wait("document.getElementById('mmEntry').getBoundingClientRect().height>0");
   await js("document.getElementById('mmEntry').click()");
