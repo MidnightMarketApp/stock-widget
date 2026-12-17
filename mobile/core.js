@@ -3,18 +3,133 @@
 const VERSION = __VERSION__;
 const HTML = __HTML__;
 
-// The GitHub account moved to MidnightMarketApp: point the pasted loader script at the new address (one-time fix).
-try {
-  const dir = module.filename.substring(0, module.filename.lastIndexOf('/'));
-  const lfm = module.filename.includes('/Mobile Documents/') ? FileManager.iCloud() : FileManager.local();
-  for (const n of lfm.listContents(dir)) {
-    if (!n.endsWith('.js')) continue;
-    const p = lfm.joinPath(dir, n);
-    if (lfm.isFileStoredIniCloud(p) && !lfm.isFileDownloaded(p)) continue;
-    const t = lfm.readString(p);
-    if (t && t.includes('stock-widget-core.js') && t.includes('XXgamerman46XX/stock-widget')) lfm.writeString(p, t.split('XXgamerman46XX/stock-widget').join('MidnightMarketApp/stock-widget'));
+const portalConfig = {"url": "https://lxgplgqzbvxlfrvazgga.supabase.co", "publishable": "sb_publishable_WZHTojaHHueihQZ0DY9yzA_7O-lr2sA"};
+const cleanCode = s => String(s || '').trim().toUpperCase();
+const validUID = s => typeof s === 'string' && /^\d{15,22}$/.test(s);
+const validDevice = s => typeof s === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(s);
+const validToken = s => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
+const validInputs = (code,key) => /^MM-D-[0-9A-F]{32}$/.test(code) && (!key || /^MM-L-[0-9A-F]{32}$/.test(key));
+const licenseMessage = {
+  signed_out: 'Use /mystocks in Discord, then Account & sync → Get sign-in code.',
+  invalid: 'Paste a valid Discord code and, for first activation, your license key.',
+  denied: 'Check your license and get a fresh code in Discord.',
+  license_required: 'Enter the license key issued to this Discord account.',
+  wrong_account: 'Sign in with the Discord account linked to this portfolio.',
+  storage: 'Could not open this device’s portfolio. Your saved data is unchanged.',
+  unavailable: 'Could not verify access. Check your connection and try again.'
+};
+function validateGrant(r) {
+  if (r && r.error) return {error: Object.hasOwn(licenseMessage, r.error) ? r.error : 'unavailable'};
+  if (!r || !validUID(r.uid) || !validDevice(r.device) || !Number.isSafeInteger(r.rev) || r.rev < 0 ||
+      typeof r.sessionEnds !== 'string' || !(r.expires === null || typeof r.expires === 'string'))
+    return {error:'unavailable'};
+  const until = Math.min(Date.parse(r.sessionEnds), r.expires === null ? Infinity : Date.parse(r.expires));
+  if (!(until > Date.now())) return {error:'denied'};
+  return {uid:r.uid, device:r.device, until};
+}
+async function checkSession(store, rpc, label, mint, inputs) {
+  const owner = await store.owner();
+  if (owner != null && !validUID(owner)) return {error:'wrong_account'};
+  let token, device;
+  if (inputs) {
+    if (!validInputs(inputs.code, inputs.key)) return {error:'invalid'};
+    token = await mint();
+    if (!validToken(token)) return {error:'unavailable'};
+  } else {
+    const saved = await store.get();
+    if (!saved) return {error:'signed_out'};
+    if (!owner || owner !== saved.uid || !validDevice(saved.device) || !validToken(saved.token))
+      return {error:'wrong_account'};
+    ({token, device} = saved);
   }
-} catch (e) { /* not important: GitHub also redirects the old address */ }
+  const result = validateGrant(await rpc(inputs ?
+    {op:'redeem', label, token, code:inputs.code, key:inputs.key} : {op:'status', token}));
+  if (result.error) return result;
+  if ((owner && owner !== result.uid) || (device && device !== result.device)) {
+    if (inputs) await rpc({op:'logout',token}).catch(()=>{});
+    return {error:'wrong_account'};
+  }
+  if (inputs) {
+    try {
+      await store.save({uid:result.uid, device:result.device, token});
+    } catch (e) {
+      await rpc({op:'logout',token}).catch(()=>{});
+      return {error:'unavailable'};
+    }
+  }
+  return result;
+}
+
+const ownerKey = 'midnightmarket_license_owner_v1';
+const sessionKey = 'midnightmarket_license_session_v1';
+const secureSession = {
+  owner: () => Keychain.contains(ownerKey) ? Keychain.get(ownerKey) : null,
+  get: () => Keychain.contains(sessionKey) ? JSON.parse(Keychain.get(sessionKey)) : null,
+  save(session) {
+    Keychain.set(ownerKey, session.uid);
+    Keychain.set(sessionKey, JSON.stringify(session));
+    if (this.owner() !== session.uid || this.get()?.token !== session.token) throw Error('locked');
+  }
+};
+async function mintSession() {
+  const view = new WebView();
+  await view.loadHTML('<!DOCTYPE html><title>Midnight Market</title>');
+  return await view.evaluateJavaScript("Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')");
+}
+async function portalRequest(args) {
+  const req = new Request(portalConfig.url + '/rest/v1/rpc/mm_portal');
+  req.method = 'POST';
+  req.headers = { 'Content-Type':'application/json', apikey:portalConfig.publishable };
+  req.body = JSON.stringify({args});
+  req.timeoutInterval = 12;
+  req.onRedirect = () => null;
+  const response = await req.loadJSON();
+  if (req.response?.statusCode !== 200) throw Error('unavailable');
+  return response;
+}
+let allowedUntil = 0, checkAfter = 0;
+const licensed = () => allowedUntil > Date.now();
+function ensureLicensed() {
+  if (!licensed()) throw Error('Open Midnight Market to verify your license.');
+}
+async function verifyLicense(inputs) {
+  let result;
+  try {
+    result = await checkSession(secureSession,portalRequest,'Scriptable',mintSession,inputs);
+  } catch (e) { result = {error:'unavailable'}; }
+  allowedUntil = result.error ? 0 : Math.min(result.until, Date.now()+90000);
+  checkAfter = Math.min(allowedUntil, Date.now()+60000);
+  return result.error;
+}
+async function openLicense() {
+  let issue = await verifyLicense();
+  while (issue && config.runsInApp && !config.runsInWidget) {
+    const prompt = new Alert();
+    prompt.title = 'Midnight Market';
+    prompt.message = licenseMessage[issue];
+    prompt.addSecureTextField('Discord code · MM-D-…');
+    prompt.addSecureTextField('Key · first activation only · MM-L-…');
+    prompt.addAction('Continue');
+    if (issue === 'unavailable') prompt.addAction('Check again');
+    prompt.addCancelAction('Cancel');
+    const choice = await prompt.presentAlert();
+    if (choice < 0) return false;
+    issue = await verifyLicense(choice === 0 ?
+      {code:cleanCode(prompt.textFieldValue(0)),key:cleanCode(prompt.textFieldValue(1))} : null);
+  }
+  return licensed();
+}
+function lockedWidget() {
+  const w = new ListWidget();
+  w.addText('Open Midnight Market to verify your license');
+  w.refreshAfterDate = new Date(Date.now()+900000);
+  return w;
+}
+function marketRequest(url) {
+  ensureLicensed();
+  return new Request(url);
+}
+
 
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 const ACCT_LABEL = { individual: 'Individual', roth: 'Roth IRA' };
@@ -35,16 +150,16 @@ const fm = FileManager.local();
 const DATA = fm.joinPath(fm.documentsDirectory(), 'stock-widget-data.json');
 // small saved caches shared by the app and the widgets (like the portfolio chart's live samples)
 const kvFile = (k) => /^[a-z0-9-]{1,40}$/.test(String(k)) ? fm.joinPath(fm.documentsDirectory(), 'stock-widget-cache-' + k + '.json') : null;
-function kvRead(k) { const f = kvFile(k); try { return f && fm.fileExists(f) ? JSON.parse(fm.readString(f)) : null; } catch (e) { return null; } }
-function kvWrite(k, v) { const f = kvFile(k); if (!f) return false; try { fm.writeString(f, JSON.stringify(v)); return true; } catch (e) { return false; } }
-function loadStore() {
+function kvRead(k) { ensureLicensed(); const f = kvFile(k); try { return f && fm.fileExists(f) ? JSON.parse(fm.readString(f)) : null; } catch (e) { return null; } }
+function kvWrite(k, v) { ensureLicensed(); const f = kvFile(k); if (!f) return false; try { fm.writeString(f, JSON.stringify(v)); return true; } catch (e) { return false; } }
+function loadStore() { ensureLicensed();
   try {
     const d = { ...DEFAULTS, ...JSON.parse(fm.readString(DATA)) };
     d.accounts = { individual: [], roth: [], ...(d.accounts || {}) };
     return d;
   } catch (e) { return JSON.parse(JSON.stringify(DEFAULTS)); }
 }
-function saveStore(s) { fm.writeString(DATA, JSON.stringify(s)); }
+function saveStore(s) { ensureLicensed(); fm.writeString(DATA, JSON.stringify(s)); }
 
 // ---------- quotes (Yahoo Finance, same as desktop) ----------
 function period(m, name) {
@@ -67,7 +182,7 @@ async function fetchQuote(symbol) {
   let lastErr;
   for (const host of ['query1.finance.yahoo.com', 'query2.finance.yahoo.com']) {
     try {
-      const req = new Request(`https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?${qs}&_=${Date.now()}`);
+      const req = marketRequest(`https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?${qs}&_=${Date.now()}`);
       req.headers = { 'User-Agent': UA, Accept: 'application/json' };
       req.timeoutInterval = 12;
       let j = null;
@@ -136,7 +251,7 @@ async function fetchChart(symbol, range) {
   let lastErr;
   for (const host of ['query1.finance.yahoo.com', 'query2.finance.yahoo.com']) {
     try {
-      const req = new Request(`https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${({ live: '1d', week: '5d', pm1: '1mo', pm3: '3mo', py1: '1y', py5: '5y' })[range] || range}&interval=${interval}&includePrePost=${range === 'live'}&_=${Date.now()}`);
+      const req = marketRequest(`https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${({ live: '1d', week: '5d', pm1: '1mo', pm3: '3mo', py1: '1y', py5: '5y' })[range] || range}&interval=${interval}&includePrePost=${range === 'live'}&_=${Date.now()}`);
       req.headers = { 'User-Agent': UA, Accept: 'application/json' };
       req.timeoutInterval = 15;
       const j = await req.loadJSON();
@@ -162,7 +277,7 @@ function alpacaCreds() {
 async function fetchOvernight(symbols) {
   const c = alpacaCreds();
   if (!c) throw new Error('No Alpaca key saved');
-  const req = new Request(`https://data.alpaca.markets/v2/stocks/quotes/latest?symbols=${encodeURIComponent(symbols.join(','))}&feed=overnight`);
+  const req = marketRequest(`https://data.alpaca.markets/v2/stocks/quotes/latest?symbols=${encodeURIComponent(symbols.join(','))}&feed=overnight`);
   req.headers = { 'APCA-API-KEY-ID': c.id, 'APCA-API-SECRET-KEY': c.secret, Accept: 'application/json' };
   req.timeoutInterval = 10;
   let j = null;
@@ -185,9 +300,9 @@ function b64urlDecode(x) { x = x.replace(/-/g, '+').replace(/_/g, '/'); while (x
 const ownTickers = (store) => [...new Set(Object.values(store.accounts || {}).reduce((a, l) => a.concat(l || []), []).map(h => String(h.symbol).toUpperCase()))].sort();
 async function discordSync(store) {
   const link = store.discordLink;
-  if (!link) return { ok: false };
+  if (!link || store.discordShare === false) return { ok: false };
   const tickers = ownTickers(store);
-  const req = new Request(link.w);
+  const req = marketRequest(link.w);
   req.method = 'POST';
   req.headers = { 'Content-Type': 'application/json' };
   req.body = JSON.stringify({ username: 'Midnight Market widget', content: JSON.stringify({ mm: 1, u: link.u, t: link.t, tickers }) });
@@ -197,7 +312,7 @@ async function discordSync(store) {
   return { ok: true, count: tickers.length };
 }
 
-function notifyNow(title, body) {
+function notifyNow(title, body) { ensureLicensed();
   try { const n = new Notification(); n.title = title; n.body = body; n.sound = 'default'; n.schedule(); } catch (e) {}
 }
 
@@ -278,7 +393,8 @@ async function runApp() {
   store.discordLinked = !!store.discordLink;
   const pubInit = { ...store }; delete pubInit.discordLink;
   const wv = new WebView();
-  await wv.loadHTML(HTML.replace('/*__INIT__*/', `window.__INIT = ${JSON.stringify(pubInit)};`));
+  const accessGuard = "\n(() => {\n  let expires, paused = false;\n  const cover = () => {\n    clearTimeout(expires);\n    document.body.hidden = true;\n    document.body.style.setProperty('display','none','important');\n    paused = true;\n  };\n  window.__licensePaused = () => paused;\n  window.__licenseDeadline = until => {\n    if (document.hidden || until <= Date.now()) return cover();\n    document.body.hidden = false;\n    document.body.style.removeProperty('display');\n    paused = false;\n    clearTimeout(expires);\n    expires = setTimeout(cover,until-Date.now());\n  };\n  window.__licenseLock = () => {\n    cover();\n    document.body.replaceChildren();\n    document.body.textContent = 'License check failed. Close and reopen Midnight Market to sign in.';\n    document.body.style.cssText = 'display:block!important;background:#090b19;color:white;padding:80px 24px;font:18px system-ui';\n    document.body.hidden = false;\n  };\n  document.addEventListener('visibilitychange',() => { if (document.hidden) cover(); });\n  window.__licenseDeadline(__UNTIL__);\n})();\n".replace('__UNTIL__',String(allowedUntil));
+  await wv.loadHTML(HTML.replace('/*__INIT__*/', () => accessGuard + `window.__INIT = ${JSON.stringify(pubInit).replace(/</g,'\\u003c')};`));
   discordSync(store).catch(() => {});
 
   const reply = (id, value) => withTimeout(
@@ -286,6 +402,7 @@ async function runApp() {
   ).catch(() => {});
 
   const handle = async (m) => {
+    if (!licensed()) return;
     let res;
     try {
       if (m.type === 'quotes') res = await fetchQuotes(m.symbols || []);
@@ -303,7 +420,7 @@ async function runApp() {
           const j = JSON.parse(b64urlDecode(mm[1]));
           if (!/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\/\d+\/[\w-]+$/.test(j.w || '') || !/^\d+$/.test(j.u || '') || !j.t) throw new Error('That link code is damaged. Copy it again from Discord.');
           store.discordLink = { w: j.w, u: j.u, t: j.t };
-          store.discordLinked = true;
+          store.discordLinked = true; store.discordShare = true;
           saveStore(store);
           const r = await discordSync(store);
           const pub = { ...store }; delete pub.discordLink;
@@ -318,7 +435,7 @@ async function runApp() {
       else if (m.type === 'chart') res = await fetchChart(m.symbol, m.range);
       else if (m.type === 'eps') {
         const sym=String(m.symbol).toUpperCase();
-        const req=new Request('https://quote-feed.zacks.com/index?t='+encodeURIComponent(sym));
+        const req=marketRequest('https://quote-feed.zacks.com/index?t='+encodeURIComponent(sym));
         req.timeoutInterval=8;
         const payload=await req.loadJSON();
         const row=payload?.[sym];
@@ -338,19 +455,32 @@ async function runApp() {
         else { Keychain.set(KC_ID, id); if (secret) Keychain.set(KC_SECRET, secret); store.alpacaKeyId = id; }
         store.hasAlpaca = !!alpacaCreds();
         saveStore(store);
-        res = store;
+        res = { ...store }; delete res.discordLink;
       }
       else res = null;
     } catch (e) { res = { __error: String((e && e.message) || e) }; }
-    await reply(m.id, res);
+    if (licensed()) await reply(m.id, res);
   };
 
   let open = true;
   wv.present(true).then(() => { open = false; }, () => { open = false; });
   while (open) {
     let raw = '[]';
-    try { raw = await withTimeout(wv.evaluateJavaScript('typeof __bridgeDrain === "function" ? __bridgeDrain() : "[]"'), 2500, '[]'); }
-    catch (e) { raw = '[]'; }
+
+    try {
+      const state = await withTimeout(wv.evaluateJavaScript(
+        'document.hidden ? "hidden" : window.__licensePaused() ? "verify" : __bridgeDrain()'
+      ), 2500, 'hidden');
+      if (state === 'hidden') { await sleep(500); continue; }
+      if (state === 'verify' || Date.now() >= checkAfter) {
+        if (await verifyLicense()) {
+          await wv.evaluateJavaScript('window.__licenseLock()');
+          return;
+        }
+        await wv.evaluateJavaScript('window.__licenseDeadline('+allowedUntil+')');
+      }
+      raw = state === 'verify' ? '[]' : state;
+    } catch (e) { raw = '[]'; }
     let msgs = [];
     try { msgs = JSON.parse(raw || '[]'); } catch (e) {}
     for (const m of msgs) handle(m);   // don't await: quotes and saves run side by side
@@ -570,7 +700,7 @@ function lockScreenWidget(family, t, title, ext) {
   return w;
 }
 
-async function buildWidget() {
+async function buildWidget() { ensureLicensed();
   const store = loadStore();
   const family = config.widgetFamily || 'large';
   const param = String(args.widgetParameter || '').toLowerCase();
@@ -717,13 +847,19 @@ async function buildWidget() {
   return w;
 }
 
+
 module.exports = async function main() {
+  const access = await openLicense();
   if (config.runsInWidget) {
-    Script.setWidget(await buildWidget());
-  } else {
+    let screen;
+    if (access) {
+      try { screen = await buildWidget(); }
+      catch (e) { if (licensed()) throw e; }
+    }
+    Script.setWidget(screen && licensed() ? screen : lockedWidget());
+  } else if (access) {
     await runApp();
   }
   Script.complete();
 };
 module.exports.VERSION = VERSION;
-module.exports._test = { parseFidelityPositions, computeTotals, mergeBySymbol, buildWidget, fetchQuote };
