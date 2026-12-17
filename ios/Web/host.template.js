@@ -43,6 +43,7 @@ const licenseMessage = {
   denied: 'Check your license and get a fresh code in Discord.',
   license_required: 'Enter the license key issued to this Discord account.',
   wrong_account: 'Sign in with the Discord account linked to this portfolio.',
+  storage: 'Could not open this device’s portfolio. Your saved data is unchanged.',
   unavailable: 'Could not verify access. Check your connection and try again.'
 };
 function validateGrant(r) {
@@ -119,9 +120,10 @@ let deadline = 0, started = false, checking = false, refreshTimer, expireTimer, 
 const current = () => !held && deadline > Date.now();
 function curtain(error) {
   screen.classList.add('mm-locked');
+  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   el('mmLicenseMessage').textContent = error ? licenseMessage[error] : 'Checking your license…';
   el('mmLicenseForm').hidden = !error;
-  el('mmLicenseRetry').hidden = error !== 'unavailable';
+  el('mmLicenseRetry').hidden = error !== 'unavailable' && error !== 'storage';
 }
 function lock(error) {
   clearTimeout(refreshTimer);
@@ -133,10 +135,20 @@ async function verify(inputs) {
   if (checking || document.hidden) return;
   checking = true;
   if (!current() || held) curtain();
-  let result;
+  let result, initialStore;
   try { result = await authorization(inputs); }
   catch (e) { result = {error:'unavailable'}; }
+  if (!result.error && !started && !document.hidden) {
+    // Keep the gate in place until the owner's portfolio loads. An unreadable
+    // store must never be treated as an empty first launch.
+    try {
+      const raw = await sendNative('load');
+      initialStore = raw == null ? null : JSON.parse(raw);
+      if (raw != null && (!initialStore || typeof initialStore !== 'object' || Array.isArray(initialStore))) throw Error('storage');
+    } catch (e) { result = {error:'storage'}; }
+  }
   checking = false;
+  if (!result.error && result.until <= Date.now()) result = {error:'denied'};
   if (result.error) {
     lock(result.error);
     return;
@@ -152,7 +164,7 @@ async function verify(inputs) {
   screen.classList.remove('mm-locked');
   if (!started) {
     started = true;
-    startPhone();
+    startPhone(initialStore);
   }
 }
 el('mmLicenseRetry').onclick = () => verify();
@@ -166,6 +178,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { held = true; curtain(); }
   else if (held) verify();
 });
+document.addEventListener('keydown', e => { if (!current()) e.stopImmediatePropagation(); },true);
 window.addEventListener('offline', () => lock('unavailable'));
 window.addEventListener('online', () => { if (!current()) verify(); });
 verify();
@@ -249,7 +262,7 @@ verify();
   // ----- the same window.widget API the desktop preload gives the screens -----
   let ready = null;
   async function boot() {
-    const saved = JSON.parse((await nativeCall('load')) || 'null');
+    const saved = initialStore;
     data = { ...DEFAULTS, theme: 'oled', ...(saved || {}) };
     data.accounts = { individual: [], roth: [], ...(data.accounts || {}) };
     if (!saved) save();

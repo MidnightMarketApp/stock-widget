@@ -62,7 +62,7 @@ assert '<script src="renderer.js"></script>' in html
 
 import base64, hashlib
 license_start, host = host.split('/*__START_PHONE__*/')
-script = '\n(function () {\n"use strict";\n' + license_start + '\nfunction startPhone() {\n' + host + '\n' + renderer + '\n}\n})();\n'
+script = '\n(function () {\n"use strict";\n' + license_start + '\nfunction startPhone(initialStore) {\n' + host + '\n' + renderer + '\n}\n})();\n'
 digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
 policy = f"default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'sha256-{digest}'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src https://lxgplgqzbvxlfrvazgga.supabase.co/rest/v1/rpc/mm_portal"
 html = html.replace('<meta charset="UTF-8">', '<meta charset="UTF-8">\n  <meta http-equiv="Content-Security-Policy" content="'+policy+'">')
