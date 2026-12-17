@@ -9,4 +9,6 @@ RUN cd server && npm install --omit=dev --no-audit --no-fund
 COPY src ./src
 COPY assets ./assets
 COPY server ./server
+# Add private owner controls only to the container copy of the gateway.
+RUN node server/build-hosted-bot.cjs && node --check src/hosted-bot.js && mv src/hosted-bot.js src/bot.js
 CMD ["node", "server/index.js"]
