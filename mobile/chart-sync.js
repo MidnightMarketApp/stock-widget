@@ -206,7 +206,7 @@ function installChartSettings({status,connect,forget,refresh}){
     #mmChartEntry .sval { max-width:35%; white-space:normal; text-align:right }
     #mmChartDialog { box-sizing:border-box; width:min(396px,calc(100% - 28px)); max-height:86vh;
       max-height:86dvh; margin:auto; overflow:auto; overscroll-behavior:contain;
-      padding:0 18px 18px; background:var(--surface,#15182b); border-radius:20px;
+      padding:0 18px 18px; background:var(--surface,#15182b); border:1px solid #454760; border-radius:20px;
       color:var(--text,#f4f6ff); font:14px/1.45 system-ui,sans-serif; text-align:left; color-scheme:dark }
     #mmChartDialog [hidden] { display:none!important }
     #mmChartDialog .mc-top { display:flex; align-items:center; justify-content:space-between;
@@ -254,7 +254,7 @@ function installChartSettings({status,connect,forget,refresh}){
   entry.append(icon,label,badge,chevron);
   anchor.after(entry);
 
-  const dialog=create('dialog','','sheet no-drag'),title=create('h2','Chart sync');
+  const dialog=create('dialog','','no-drag'),title=create('h2','Chart sync');
   dialog.id='mmChartDialog';
   title.id='mmChartTitle';
   dialog.setAttribute('aria-labelledby',title.id);
@@ -322,8 +322,8 @@ function installChartSettings({status,connect,forget,refresh}){
     for(const control of [field,link,sync,unlink,remove,cancel])control.disabled=locked||!!pending;
     if(locked){dismiss();badge.textContent='';return}
     const saved=read(),value=result===undefined?saved:known(result);
-    const linked=['connected','synced','mismatch'].includes(value)||
-      ['connected','synced','mismatch','retry','inactive'].includes(saved);
+    const linked=['connected','synced','mismatch','retry'].includes(value)||
+      ['connected','synced','mismatch','retry'].includes(saved);
     badge.textContent=states[value][0];
     if(!dialog.open)return;
     headline.textContent=pending||states[value][0];
