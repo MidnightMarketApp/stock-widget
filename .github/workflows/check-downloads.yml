@@ -1,0 +1,54 @@
+name: Verify published downloads
+on:
+  push:
+    branches: [check/downloads-74]
+    paths: ['.github/workflows/check-downloads.yml']
+permissions:
+  contents: read
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Verify the public update source and all four distributed archives
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,pathlib,urllib.request,shutil,zipfile,time
+          release='https://github.com/MidnightMarketApp/stock-widget/releases/download/'
+          raw='https://raw.githubusercontent.com/MidnightMarketApp/stock-widget/38488eb2228be5a0fc216309587a77f5f25dc493/'
+          def get(url):
+              for attempt in range(4):
+                  try:
+                      with urllib.request.urlopen(url,timeout=40) as r:return r.read()
+                  except OSError:
+                      if attempt==3:raise
+                      time.sleep(3)
+          m=json.loads(get(raw+'manifest.json'))
+          assert m['version']==74 and m['name']=='1.14.9'
+          assert len(m['files'])==60
+          for f in m['files']:
+              assert hashlib.sha256(get(raw+f['path'])).hexdigest()==f['sha256'], f['path']
+          print('60 verified raw update files')
+          for tag,name in [('windows','Windows'),('mac','Mac-Intel'),('mac','Mac-Apple-Silicon')]:
+              url=release+tag+'-v1.14.9/Midnight-Market-'+name+'-v1.14.9.zip'
+              with urllib.request.urlopen(url,timeout=120) as response,open('release.zip','wb') as out:
+                  shutil.copyfileobj(response,out)
+              with zipfile.ZipFile('release.zip') as z:
+                  assert z.testzip() is None
+                  manifest,=[p for p in z.namelist() if p.endswith('/app-live/manifest.json')]
+                  assert json.loads(z.read(manifest))==m
+                  for f in m['files']:
+                      assert hashlib.sha256(z.read(manifest[:-13]+f['path'])).hexdigest()==f['sha256'],f['path']
+                  print('PASS:',name,'archive CRC and 60 files')
+          pathlib.Path('iphone.zip').write_bytes(get(release+'iphone-app/Midnight-Market-iPhone-Xcode.zip'))
+          with zipfile.ZipFile('iphone.zip') as z:
+              assert z.testzip() is None
+              assert z.read('ios/Web/version.txt').strip()==b'7400'
+              for p in ["ios/webbuild.py","ios/Web/host.template.js","ios/Web/index.html","ios/Web/version.txt","ios/App/WebHostView.swift","ios/Shared/MobileLicense.swift","ios/Widget/MidnightWidget.swift"]:
+                  assert get(raw+p)==z.read(p), p
+              assert 'ios/MidnightMarket.xcodeproj/project.pbxproj' in z.namelist()
+          print('PASS: iPhone archive, project, web screens and native widget')
+          script=get(raw+'mobile/stock-widget.js')
+          assert b'const VERSION = 74;' in script and b'MM-L-' in script
+          print('PASS: Scriptable build 74')
+          PY
