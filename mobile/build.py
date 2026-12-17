@@ -9,7 +9,7 @@ rd = lambda p: open(os.path.join(ROOT, p), encoding='utf-8').read()
 
 html = rd('src/index.html')
 css = rd('src/styles.css') + '\n' + rd('mobile/mobile.css')
-shim = rd('mobile/shim.js')
+shim = rd('mobile/shim.js').replace('/*__CHARTS__*/',rd('mobile/chart-sync.js'))
 renderer = '\n'.join(rd('src/' + n + '.js') for n in ('metrics', 'insights', 'renderer'))
 for n in ('metrics', 'insights'):
     html = html.replace(f'<script src="{n}.js"></script>', '')

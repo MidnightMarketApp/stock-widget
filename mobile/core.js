@@ -25,7 +25,7 @@ function validateGrant(r) {
     return {error:'unavailable'};
   const until = Math.min(Date.parse(r.sessionEnds), r.expires === null ? Infinity : Date.parse(r.expires));
   if (!(until > Date.now())) return {error:'denied'};
-  return {uid:r.uid, device:r.device, until};
+  return {uid:r.uid, device:r.device, rev:r.rev, until};
 }
 async function checkSession(store, rpc, label, mint, inputs) {
   const owner = await store.owner();
@@ -76,8 +76,8 @@ async function mintSession() {
   await view.loadHTML('<!DOCTYPE html><title>Midnight Market</title>');
   return await view.evaluateJavaScript("Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')");
 }
-async function portalRequest(args) {
-  const req = new Request(portalConfig.url + '/rest/v1/rpc/mm_portal');
+async function portalRequest(args,chart=false) {
+  const req = new Request(portalConfig.url + '/rest/v1/rpc/'+(chart===true?'mm_chart':'mm_portal'));
   req.method = 'POST';
   req.headers = { 'Content-Type':'application/json', apikey:portalConfig.publishable };
   req.body = JSON.stringify({args});
@@ -87,6 +87,7 @@ async function portalRequest(args) {
   if (req.response?.statusCode !== 200) throw Error('unavailable');
   return response;
 }
+let chartIdentity = null;
 let allowedUntil = 0, checkAfter = 0;
 const licensed = () => allowedUntil > Date.now();
 function ensureLicensed() {
@@ -97,6 +98,7 @@ async function verifyLicense(inputs) {
   try {
     result = await checkSession(secureSession,portalRequest,'Scriptable',mintSession,inputs);
   } catch (e) { result = {error:'unavailable'}; }
+  chartIdentity=result.error?null:{uid:result.uid,device:result.device,rev:result.rev};
   allowedUntil = result.error ? 0 : Math.min(result.until, Date.now()+90000);
   checkAfter = Math.min(allowedUntil, Date.now()+60000);
   return result.error;
@@ -394,7 +396,7 @@ async function runApp() {
   const pubInit = { ...store }; delete pubInit.discordLink;
   const wv = new WebView();
   const accessGuard = "\n(() => {\n  let expires, paused = false;\n  const cover = () => {\n    clearTimeout(expires);\n    document.body.hidden = true;\n    document.body.style.setProperty('display','none','important');\n    paused = true;\n  };\n  window.__licensePaused = () => paused;\n  window.__licenseDeadline = until => {\n    if (document.hidden || until <= Date.now()) return cover();\n    document.body.hidden = false;\n    document.body.style.removeProperty('display');\n    paused = false;\n    clearTimeout(expires);\n    expires = setTimeout(cover,until-Date.now());\n  };\n  window.__licenseLock = () => {\n    cover();\n    document.body.replaceChildren();\n    document.body.textContent = 'License check failed. Close and reopen Midnight Market to sign in.';\n    document.body.style.cssText = 'display:block!important;background:#090b19;color:white;padding:80px 24px;font:18px system-ui';\n    document.body.hidden = false;\n  };\n  document.addEventListener('visibilitychange',() => { if (document.hidden) cover(); });\n  window.__licenseDeadline(__UNTIL__);\n})();\n".replace('__UNTIL__',String(allowedUntil));
-  await wv.loadHTML(HTML.replace('/*__INIT__*/', () => accessGuard + `window.__INIT = ${JSON.stringify(pubInit).replace(/</g,'\\u003c')};`));
+  await wv.loadHTML(HTML.replace('/*__INIT__*/', () => accessGuard + `window.__INIT = ${JSON.stringify(pubInit).replace(/</g,'\\u003c')};`), 'https://midnight-market.invalid/');
   discordSync(store).catch(() => {});
 
   const reply = (id, value) => withTimeout(
@@ -447,6 +449,40 @@ async function runApp() {
       }
       else if (m.type === 'notify') { notifyNow(m.title, m.body); res = true; }
       else if (m.type === 'overnight') res = await fetchOvernight(m.symbols || []);
+
+      else if (m.type === 'chartGrant') res=chartIdentity;
+      else if (m.type === 'chartCredentials' || m.type === 'chartRpc') {
+        const cred=secureSession.get();
+        if(!chartIdentity||!cred||cred.uid!==m.uid||cred.uid!==chartIdentity.uid||cred.device!==chartIdentity.device)
+          throw Error('denied');
+        const item='midnightmarket_chart_v1_'+cred.uid;
+        const valid=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
+        if(m.type==='chartCredentials'){
+          if(m.forget===true){
+            if(Keychain.contains(item))Keychain.remove(item);
+            res={ok:!Keychain.contains(item)};
+          }else if(valid(m.key)&&valid(m.proof)){
+            const val=JSON.stringify({key:m.key,proof:m.proof});
+            Keychain.set(item,val);
+            res={ok:Keychain.get(item)===val};
+          }else{
+            const val=Keychain.contains(item)?JSON.parse(Keychain.get(item)):{};
+            res=valid(val.key)&&valid(val.proof)?{key:val.key,proof:val.proof}:{};
+          }
+        }else{
+          const {op,base,portfolio,proof,sealed}=m.args||{};
+          if(!['read','save'].includes(op)||!valid(proof)||!Number.isSafeInteger(base)||base<0||
+            !Number.isSafeInteger(portfolio)||portfolio<1||op==='save'&&
+            (typeof sealed!=='string'||sealed.length>524288||!/^c1\.[a-f0-9]{24}\.[A-Za-z0-9+/]+=*$/.test(sealed)))throw Error('invalid');
+          const reply=await portalRequest({op,base,portfolio,proof,token:cred.token,...(op==='save'?{sealed}:{})},true);
+          ensureLicensed();
+          if(secureSession.get()?.token!==cred.token)throw Error('denied');
+          if(reply?.error)res={error:['denied','conflict'].includes(reply.error)?reply.error:'unavailable'};
+          else if(reply.uid===cred.uid&&reply.device===cred.device&&Number.isSafeInteger(reply.rev))
+            res={uid:cred.uid,device:cred.device,rev:reply.rev,sealed:reply.sealed};
+          else throw Error('unavailable');
+        }
+      }
       else if (m.type === 'kvGet') res = kvRead(m.key);
       else if (m.type === 'kvSet') res = kvWrite(m.key, m.value);
       else if (m.type === 'alpacaSet') {
@@ -718,12 +754,14 @@ async function buildWidget() { ensureLicensed();
   const { sess, ext } = await applySession(quotes, holdings.map(h => h.symbol));
   checkAlertsBackground(store, quotes);
   const t = computeTotals(holdings, quotes);
-  if (!only && t.any) {   // add a sample to the app's 1H chart, so it keeps filling in while the app is closed
+  if (!only && t.any && holdings.every(h=>quotes[h.symbol]?.price>0&&(!quotes[h.symbol].currency||quotes[h.symbol].currency==='USD')) &&
+      (sess!=='overnight'||holdings.some(h=>quotes[h.symbol]?.extSession==='overnight'&&Date.now()-quotes[h.symbol].extTime<3600e3))) {   // add a sample to the app's 1H chart, so it keeps filling in while the app is closed
     try {
       const key = mergeBySymbol([...store.accounts.individual, ...store.accounts.roth]).map(h => h.symbol + ':' + h.shares).join(',');
       const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(Date.now() + 4 * 3600e3));
       const j = kvRead('pc-samples');
-      const list = j && j.key === key && j.day === day ? (j.s || []) : [];
+      const list = j && typeof j.key==='string' && j.key.split(',').sort().join(',')===key.split(',').sort().join(',')&&Array.isArray(j.s)
+        ? j.s.filter(p=>p?.t>=Date.now()-864e5&&p.t<=Date.now()&&p.v>0) : [];
       list.push({ t: Date.now(), v: t.value + (t.extGain || 0) });
       kvWrite('pc-samples', { key, day, s: list.slice(-4000) });
     } catch (e) {}
