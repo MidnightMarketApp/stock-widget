@@ -2,6 +2,15 @@
 
 A real iPhone app with home screen and lock screen widgets. No Scriptable needed.
 
+## Link the phone chart
+
+1. Update the [native Xcode project](https://github.com/MidnightMarketApp/stock-widget/releases/tag/iphone-app) with your existing app ID and team. For Scriptable, reopen the Midnight Market loader to download the update.
+2. Enable encrypted portfolio sync on Windows or Mac. Open **Settings → Account & sync → Recovery key** there.
+3. On the phone, sign in to the same licensed Discord account. Open **Settings → Chart sync**, enter your `MM-R-` recovery key once, then tap **Link chart history**. If you use both phone apps, link each separately. The phone saves a derived chart key and a verification value in Keychain.
+4. Match the symbols and share counts for each account you want to sync. Check **Sync now**. A phone can contribute readings for matching positions. It cannot replace the computer's holdings. Open the app to refresh charts. Home screen widgets follow the phone's own refresh schedule.
+
+To remove the saved chart credentials, choose **Unlink this iPhone** and confirm. Keep your recovery key private.
+
 ## License and updates
 
 Use your licensed Discord account. Run `/mystocks` in Midnight Market, choose **Account & sync**, then **Get sign-in code**. Enter the five-minute code in the app and include your personal license key on your first activation. The app and widgets require internet access to check your license.

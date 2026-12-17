@@ -14,6 +14,16 @@ An active license and an internet connection are required. Ask the Midnight Mark
 
 Signing out locks the widget and keeps your portfolio on the device. If your connection drops, reconnect to verify the license. For the native iPhone widget, install the current [Xcode project](https://github.com/MidnightMarketApp/stock-widget/releases/tag/iphone-app) to update the extension as well.
 
+## Sync portfolio charts
+
+On Windows and Mac, enable **Settings → Account & sync** for the same Discord account. On a new computer, choose **Use saved portfolio** after checking the positions. If your computer already syncs, leave the widget open for the first upload. **Sync now** also checks for chart updates.
+
+The **1H** and **1D** charts combine up to 24 hours of observed totals for matching positions. Total, Individual and Roth IRA each have their own history. Recent readings keep up to one value every two seconds, and older readings keep one per minute. Devices also share the last chart range and account selection. The app checks about every 20 seconds on desktop and 30 seconds on a linked phone while open. Longer ranges still use market history.
+
+On iPhone or Scriptable, open **Settings → Chart sync**. Follow the [iPhone setup instructions](ios/README.md) to link a local portfolio. Phone positions stay on the phone. Encrypted chart sync includes the symbols, share counts, values and timestamps needed to match and draw each series.
+
+If the app missed prices while it was closed, it uses available market bars. It cannot recover readings that no device or price feed recorded. Pausing desktop sync or unlinking a phone stops chart transfers on that device. It keeps the local chart.
+
 ## Desktop
 
 Download [Windows](https://github.com/MidnightMarketApp/stock-widget/releases/latest) or [Mac](https://github.com/MidnightMarketApp/stock-widget/releases) and follow the instructions for your platform. Mac downloads are available for Apple silicon and Intel.

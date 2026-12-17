@@ -1,3 +1,3 @@
-- An active Midnight Market license is now required on Windows, Mac and iPhone. First time? Enter your personal license key with your Discord sign-in. Returning users can sign in with the linked Discord account. On iPhone, use the private sign-in code from /mystocks → Account & sync.
-- Connect to the internet to open the widget and keep your license verified. Signing out or losing access locks the widget and preserves your local portfolio.
-- Encrypted portfolio backup is still optional. To update the native iPhone home screen widget, install the current Xcode project.
+- The 1H chart now uses recorded readings and recent price bars. Reopening the widget or crossing 8 p.m. Eastern keeps the rolling hour intact.
+- Encrypted sync shares up to 24 hours of chart history, the selected range and the selected account between Windows and Mac. Chart updates keep all five portfolio backup slots available.
+- To include an iPhone or Scriptable portfolio with matching holdings, install the latest phone version and choose Settings → Chart sync. Link it once using the recovery key from your computer.
