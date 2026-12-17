@@ -121,7 +121,9 @@ function startBot() {
 // ---------- small web server: health check + the widget hand-over ----------
 const json = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
 const readBody = (req) => new Promise((ok, bad) => { let b = ''; req.on('data', c => { b += c; if (b.length > 20e6) req.destroy(); }); req.on('end', () => { try { ok(b ? JSON.parse(b) : {}); } catch (e) { bad(e); } }); });
+const discordLogin = require('./discord-login.cjs').create(process.env, DIR);
 http.createServer(async (req, res) => {
+  if (req.url === '/desktop/discord') return discordLogin(req,res);
   const u = new URL(req.url, 'http://x');
   const authed = u.searchParams.get('key') === KEY || req.headers['x-mm-key'] === KEY;
   try {
