@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Midnight Market · License</title>
+  <link rel="stylesheet" href="gate.css">
+  <script src="gate.js" defer></script>
+</head>
+<body>
+  <header>
+    <svg viewBox="0 0 30 30" width="26" height="26" aria-hidden="true">
+      <path fill="#a9b7ff" d="M14 2a13 13 0 1 0 14 16A12 12 0 0 1 14 2Z"/>
+      <path fill="#75f5dc" d="m21 1 1.4 5.3L28 8l-5.6 1.6L21 15l-1.5-5.4L14 8l5.5-1.7Z"/>
+    </svg>
+    Midnight Market
+    <svg class="lock" viewBox="0 0 24 24" width="17" height="17" aria-label="Locked" role="img">
+      <rect x="5" y="10" width="14" height="11" rx="3"/>
+      <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>
+    </svg>
+  </header>
+  <main>
+    <!-- Moonlit lake artwork from the Account & sync screen. -->
+    <svg class="lake" aria-hidden="true" viewBox="0 0 400 148">
+      <defs>
+        <radialGradient id="glow" cx=".6" cy=".85" r=".68"><stop stop-color="#758cf5"/><stop offset=".43" stop-color="#313d8a"/><stop offset="1" stop-color="#080d1c"/></radialGradient>
+        <linearGradient id="ribbon"><stop stop-color="#b775fa" stop-opacity="0"/><stop offset=".44" stop-color="#9785ff"/><stop offset=".75" stop-color="#59e4cc"/><stop offset="1" stop-color="#7be5ff" stop-opacity="0"/></linearGradient>
+        <linearGradient id="water" x2="0" y2="1"><stop stop-color="#354367"/><stop offset="1" stop-color="#080d1c"/></linearGradient>
+        <filter id="blur" x="-.5" y="-.5" width="2" height="2"><feGaussianBlur stdDeviation="9"/></filter>
+        <pattern id="stars" width="129" height="69" patternUnits="userSpaceOnUse" fill="#e1f4ff">
+          <circle cx="6" cy="40" r=".6"/><circle cx="28" cy="8" r=".5"/><circle cx="43" cy="28" r="1"/>
+          <circle cx="85" cy="48" r=".7"/><circle cx="95" cy="14" r=".6"/><circle cx="61" cy="62" r=".6"/>
+          <circle cx="119" cy="35" r=".7"/><circle cx="20" cy="49" r=".4"/>
+        </pattern>
+      </defs>
+      <path fill="url(#glow)" d="M0 0h400v120H0z"/>
+      <path d="M0 114C86 76 102 106 155 72S248 73 293 45 325 21 400 13" fill="none" stroke="url(#ribbon)" stroke-width="21" opacity=".64" filter="url(#blur)"/>
+      <path d="M0 110C91 64 104 105 153 72S245 83 304 35Q339 5 400 8" fill="none" stroke="url(#ribbon)" stroke-width="3" opacity=".55"/>
+      <path fill="url(#stars)" d="M0 0h400v102H0z" opacity=".65"/>
+      <path fill="#c5d8ff" d="M183 15a32 32 0 1 0 37 47 29 29 0 0 1-37-47Z"/>
+      <path fill="#87f9e5" d="m210 15 2.5 10.5L223 28l-10.5 2.5L210 41l-2.5-10.5L197 28l10.5-2.5Z"/>
+      <path fill="#364486" d="m0 75 39-13 58 28 31-10 45 21 59-18 25 11 47-33 96 35v28H0Z"/>
+      <path fill="#1b2850" d="M0 70 38 54 76 91 110 70 158 101 196 113 238 103 258 88 278 91 323 51 383 91 400 77V124H0Z"/>
+      <path fill="#6378b4" opacity=".63" d="m38 54 22 21-13-8 3 10-14-14-12 4Zm72 16 31 20-22-9-7 5-4-11-18 8Zm213-19-36 40 24-19-2 14 19-20 15 11Z"/>
+      <path fill="#141e38" d="M0 101 55 81 143 110 201 117 298 93 326 96 377 66 400 84V130H0Z"/>
+      <path d="M0 116h400v32H0z" fill="url(#water)"/>
+      <path stroke="#9ebeff" opacity=".56" d="M170 117h39m-26 3h23m-12 3h24m-44 0h12m-26 4h43m-20 4h33m-26 4h12"/>
+      <path d="M0 88 36 101 63 99 111 119 171 127 0 148Zm400-15-45 21-37 6-50 19-49 7 181 22Z" fill="#080d1c"/>
+    </svg>
+    <div id="status" role="status" aria-live="polite">
+      <h1 id="title">Checking your license…</h1>
+      <p id="description"></p>
+    </div>
+    <p id="error" role="alert"></p>
+    <form id="credentials" autocomplete="off" hidden>
+      <label for="licenseKey">License key <span id="firstUse" hidden>· first activation only</span></label>
+      <input type="password" id="licenseKey" placeholder="MM-L-…" maxlength="64" aria-describedby="error" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off">
+      <div id="activation">
+        <button id="activate" class="primary" type="submit">Activate with Discord</button>
+        <div class="separator">Already activated?</div>
+        <button id="returning" type="button">Sign in with Discord</button>
+        <button id="manual" class="link" type="button">Use a private sign-in code</button>
+      </div>
+      <div id="privateCode" hidden>
+        <label for="discordCode">Discord sign-in code</label>
+        <input type="password" id="discordCode" placeholder="MM-D-…" maxlength="64" aria-describedby="error" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off">
+        <button id="submitCode" class="primary" type="submit">Continue</button>
+        <button id="back" class="link" type="button">Back to Discord sign-in</button>
+      </div>
+    </form>
+    <button id="retry" class="primary" type="button" hidden>Try again</button>
+    <button id="logout" class="link" type="button" hidden>Sign out of this device</button>
+    <button id="cancel" type="button" hidden>Cancel</button>
+  </main>
+  <footer>
+    <button id="update" type="button" class="link">Check for updates</button>
+    <button id="quit" type="button" class="link">Quit</button>
+  </footer>
+</body>
+</html>

@@ -1,6 +1,6 @@
 {
-  "version": 73,
-  "name": "1.14.8",
+  "version": 74,
+  "name": "1.14.9",
   "files": [
     {
       "path": "assets/bot-avatar.png",
@@ -156,7 +156,7 @@
     },
     {
       "path": "package.json",
-      "sha256": "aa08e998e252a904088a1768477f02adeabab964ed4ec2821b9bfc8f8c7222b1"
+      "sha256": "34a1d6f90db80af00400657e177968ee450d2db8a171eb8b358188f758f7be76"
     },
     {
       "path": "preload.js",
@@ -220,11 +220,27 @@
     },
     {
       "path": "src/account-renderer.js",
-      "sha256": "47b470babec161660f1009ade4e3011a2e61c0e07d554bd4238bc27e4886e9f3"
+      "sha256": "cc5bcce8ea72bfe3b793501b75af15534e80ee3cf703802908602c57bf873242"
+    },
+    {
+      "path": "src/gate.html",
+      "sha256": "f34d6b2aaca3ed26412d11a07d80e29392d0428d411a3de586a5d732c95d0a5e"
+    },
+    {
+      "path": "src/gate.js",
+      "sha256": "88dab1e45c1e6c9f5a3742cee2e61df135ef4da8c0434e8c609cd7b4d7b0e651"
+    },
+    {
+      "path": "src/gate.css",
+      "sha256": "07c73e56591d7325099c0d311f13fe9f95d5fca45547958d9d5d8d3cf18cc646"
+    },
+    {
+      "path": "src/gate-preload.js",
+      "sha256": "4467a9db2172471937836016538155f400e412e25d2245c39544caa0faebbbd3"
     },
     {
       "path": "main.js",
-      "sha256": "9008b052be682e58f9789f6f789223927e8ed80a6e592db19ea5f964ab9e6db8"
+      "sha256": "900f882b98549f911b732ce88d20537b0c7687c271f91ba97e5a15780d0d34a6"
     }
   ]
 }

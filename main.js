@@ -21,13 +21,7 @@ function readAppName() {
   return 'Midnight Market';
 }
 
-const privateWindows = process.platform==='win32' && (()=>{
-  try{
-    const previous=fs.readFileSync(path.join(__dirname,'mm-owner-72','original-main.js'));
-    return require('node:crypto').createHash('sha256').update(previous).digest('hex')==='7ba6ef3cf01ef4b13d09f1cd5325e94992eb4c6abe1154716e16f6d4c5f1bbf9';
-  }catch{return false}
-})();
-const accountDesktop = process.platform==='darwin'||privateWindows;
+const accountDesktop = true;
 const APP_NAME = readAppName();
 // Running the source must never update itself or share the installed widget's settings.
 if (!app.isPackaged) {
@@ -65,6 +59,16 @@ const DEFAULTS = {
 let win = null;
 let tray = null;
 let data = null;
+
+let license, accountHost, showSetup=false;
+const widgetURL=require('node:url').pathToFileURL(path.join(__dirname,'src','account.html')).href;
+const isWidget=e=>!!license?.valid()&&!!win&&!win.isDestroyed()&&e?.sender===win.webContents&&
+  e.senderFrame===win.webContents.mainFrame&&e.senderFrame?.url===widgetURL;
+const widgetIPC={
+  handle:(name,fn)=>ipcMain.handle(name,(e,...args)=>isWidget(e)?fn(e,...args):{error:'denied'}),
+  on:(name,fn)=>ipcMain.on(name,(e,...args)=>{if(isWidget(e))return fn(e,...args)})
+};
+
 
 // ---------- persistence ----------
 const storePath = () => path.join(app.getPath('userData'), 'widget-data.json');
@@ -207,7 +211,7 @@ async function fetchQuote(symbol) {
   throw lastErr || new Error('Failed');
 }
 
-ipcMain.handle('quotes:fetch', async (_e, symbols) => {
+widgetIPC.handle('quotes:fetch', async (_e, symbols) => {
   const results = await Promise.allSettled(symbols.map(fetchQuote));
   return results.map((r, i) => r.status === 'fulfilled'
     ? { symbol: symbols[i], ok: true, data: r.value }
@@ -237,9 +241,9 @@ async function fetchChart(symbol, range) {
   }
   throw lastErr || new Error('Failed');
 }
-ipcMain.handle('chart:fetch', (_e, symbol, range) => fetchChart(symbol, range));
+widgetIPC.handle('chart:fetch', (_e, symbol, range) => fetchChart(symbol, range));
 
-ipcMain.on('notify', (_e, { title, body }) => {
+widgetIPC.on('notify', (_e, { title, body }) => {
   try {
     if (!Notification.isSupported()) return;
     const n = new Notification({ title, subtitle: APP_NAME, body, icon: path.join(__dirname, 'assets', 'icon.png') });
@@ -410,7 +414,7 @@ function applyTrades(list, fallback) {
     + ` ${new Date(lo + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
   return `Imported ${add.length} buys and sells (${accts}) since ${new Date(lo + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
 }
-ipcMain.handle('import:activity', async (_e, fallback) => {
+widgetIPC.handle('import:activity', async (_e, fallback) => {
   const r = await dialog.showOpenDialog(win, {
     title: 'Choose your Fidelity history CSV files (you can pick several)',
     defaultPath: app.getPath('downloads'),
@@ -447,9 +451,9 @@ ipcMain.handle('import:activity', async (_e, fallback) => {
   const counts = [trades && `${trades} buys and sells`, payouts && `${payouts} payout${payouts === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
   return { summary: `Imported ${counts} from ${files} file${files > 1 ? 's' : ''}` + (since ? `. History starts ${since}` : '') + (bad.length ? ` (skipped ${bad.join(', ')})` : ''), store: publicData() };
 });
-ipcMain.handle('trades:clear', () => { data.trades = []; data.dividends = []; data.holdingsAsOf = {}; save(); return publicData(); });
+widgetIPC.handle('trades:clear', () => { data.trades = []; data.dividends = []; data.holdingsAsOf = {}; save(); return publicData(); });
 
-ipcMain.handle('import:fidelity', async () => {
+widgetIPC.handle('import:fidelity', async () => {
   const r = await dialog.showOpenDialog(win, {
     title: 'Choose your Fidelity positions CSV',
     defaultPath: app.getPath('downloads'),
@@ -477,6 +481,7 @@ function mergeInto(list, add) {
 }
 
 function autoImportFile(full) {
+  if(!license?.valid())return;
   if (data.autoImport === false) return;
   let st;
   try { st = fs.statSync(full); } catch { return; }
@@ -540,7 +545,7 @@ function alpacaCreds() {
     return { id: data.alpacaKeyId, secret };
   } catch { return null; }
 }
-ipcMain.handle('alpaca:set', (_e, { id, secret }) => {
+widgetIPC.handle('alpaca:set', (_e, { id, secret }) => {
   id = String(id || '').trim(); secret = String(secret || '').trim();
   if (!id) {
     delete data.alpacaKeyId; delete data.alpacaSecretEnc; delete data.alpacaSecretPlain;
@@ -601,7 +606,7 @@ async function fetchOvernight(symbols) {
   }
   return out;
 }
-ipcMain.handle('overnight:fetch', (_e, symbols) => fetchOvernight(symbols));
+widgetIPC.handle('overnight:fetch', (_e, symbols) => fetchOvernight(symbols));
 // minute bars from the overnight session (8 PM to 4 AM New York time), so charts have no holes for the minutes the app wasn't open
 async function fetchOvernightBars(symbols, sinceMs, timeframe) {
   const c = alpacaCreds();
@@ -626,7 +631,7 @@ async function fetchOvernightBars(symbols, sinceMs, timeframe) {
   }
   return out;
 }
-ipcMain.handle('overnight:bars', (_e, symbols, sinceMs, timeframe) => fetchOvernightBars(symbols || [], sinceMs, timeframe).catch(() => ({})));
+widgetIPC.handle('overnight:bars', (_e, symbols, sinceMs, timeframe) => fetchOvernightBars(symbols || [], sinceMs, timeframe).catch(() => ({})));
 
 // ---------- encrypted secrets (Windows DPAPI via safeStorage) ----------
 function encSecret(v) {
@@ -659,6 +664,7 @@ function writeBotStatus(st) {
 const cloudKey = (token) => require('crypto').createHash('sha256').update('mm-cloud:' + token).digest('hex').slice(0, 40);
 let cloudTimer = null;
 async function cloudTick() {
+  if(!license?.valid())return;
   const token = decSecret(data.botTokenEnc), base = String(data.botCloudUrl || '').replace(/\/+$/, '');
   if (!base || !token || !data.botEnabled) return;
   const key = cloudKey(token), post = (p, body) => fetch(`${base}${p}?key=${key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
@@ -680,6 +686,7 @@ async function cloudTick() {
   send('ui:bot', withInvite(botStatus)); writeBotStatus(botStatus);
 }
 function startBot() {
+  if(!license?.valid())return;
   if (bot) { try { bot.stop(); } catch {} bot = null; }
   clearInterval(cloudTimer); cloudTimer = null;
   const token = decSecret(data.botTokenEnc);
@@ -706,7 +713,7 @@ function startBot() {
     });
   } catch (e) { botStatus = { state: 'error', error: e.message }; send('ui:bot', botStatus); }
 }
-ipcMain.handle('bot:set', (_e, o) => {
+widgetIPC.handle('bot:set', (_e, o) => {
   o = o || {};
   data.botEnabled = !!o.enabled;
   if (o.token) data.botTokenEnc = encSecret(String(o.token).trim());
@@ -723,7 +730,7 @@ function withInvite(st) {
   const id = st.userId || (data.botState && data.botState.appId);
   return { ...st, invite: id ? `https://discord.com/oauth2/authorize?client_id=${id}&scope=bot%20applications.commands&permissions=${BOT_PERMS}` : null };
 }
-ipcMain.handle('bot:status', () => withInvite(bot ? bot.status() : botStatus));
+widgetIPC.handle('bot:status', () => withInvite(bot ? bot.status() : botStatus));
 
 // ---------- weekly % for the Discord leaderboard (opt-in; only the % is sent, never shares or dollars) ----------
 async function weeklyReturn() {
@@ -786,7 +793,7 @@ async function zacksStats(sym,epsOnly=false) {
   save();
   return out;
 }
-ipcMain.handle('zacks:get', (_e, sym, epsOnly) => zacksStats(sym,epsOnly).catch(() => null));
+widgetIPC.handle('zacks:get', (_e, sym, epsOnly) => zacksStats(sym,epsOnly).catch(() => null));
 const infoCache = {};
 async function stockInfo(sym) {
   const c = infoCache[sym] || (data.infoCache || {})[sym];
@@ -822,7 +829,7 @@ async function stockInfo(sym) {
   data.infoCache = { ...(data.infoCache || {}), [sym]: out };
   return out;
 }
-ipcMain.handle('info:get', async (_e, syms) => {
+widgetIPC.handle('info:get', async (_e, syms) => {
   const out = {};
   const queue = [...new Set(syms || [])].slice(0,60);
   await Promise.all(Array.from({length:Math.min(4,queue.length)}, async () => {
@@ -835,7 +842,7 @@ ipcMain.handle('info:get', async (_e, syms) => {
   return out;
 });
 let earnCache = { at: 0, map: {} };
-ipcMain.handle('earnings:get', async () => {
+widgetIPC.handle('earnings:get', async () => {
   if (Date.now() - earnCache.at < 6 * 3600e3) return earnCache.map;
   const map = {}; const start = new Date(todayET() + 'T12:00:00Z');
   for (let k = 0; k < 10; k++) {
@@ -866,6 +873,7 @@ async function renderPng(html, w, h) {
 // ---------- link this widget to the Midnight Market Discord (tickers only) ----------
 let lastSync = { key: null, at: 0 };
 async function syncDiscord(force) {
+  if(!license?.valid())return;
   const link = data.discordLink;
   if (!link || data.discordShare === false) return { ok: false };
   const tickers = ownTickers().sort();
@@ -880,7 +888,7 @@ async function syncDiscord(force) {
   lastSync = { key, at: Date.now() };
   return { ok: true, count: tickers.length };
 }
-ipcMain.handle('discord:link', async (_e, code) => {
+widgetIPC.handle('discord:link', async (_e, code) => {
   try {
     const m = String(code || '').trim().match(/^MM1-([A-Za-z0-9_-]+)$/);
     if (!m) throw new Error('That doesn\'t look like a link code. Type /link in the Midnight Market Discord to get one.');
@@ -893,9 +901,9 @@ ipcMain.handle('discord:link', async (_e, code) => {
     return { ok: true, count: res.count, store: publicData() };
   } catch (e) { return { ok: false, error: e.message }; }
 });
-ipcMain.on('log:error', (_e, msg) => { recentErrors.push(new Date().toISOString().slice(11, 19) + ' screen: ' + String(msg).slice(0, 300)); if (recentErrors.length > 30) recentErrors.shift(); });
+widgetIPC.on('log:error', (_e, msg) => { recentErrors.push(new Date().toISOString().slice(11, 19) + ' screen: ' + String(msg).slice(0, 300)); if (recentErrors.length > 30) recentErrors.shift(); });
 // "Report a problem": opens a help ticket in Discord through the same link, with the version, device and recent errors
-ipcMain.handle('discord:report', async (_e, text) => {
+widgetIPC.handle('discord:report', async (_e, text) => {
   try {
     const link = data.discordLink;
     if (!link) throw new Error('Link Discord first.');
@@ -910,8 +918,8 @@ ipcMain.handle('discord:report', async (_e, text) => {
     return { ok: true };
   } catch (e) { return { ok: false, error: e.message }; }
 });
-ipcMain.handle('discord:unlink', () => { delete data.discordLink; save(); return publicData(); });
-setInterval(() => { syncDiscord(false).catch(() => {}); }, 30 * 60 * 1000);
+widgetIPC.handle('discord:unlink', () => { delete data.discordLink; save(); return publicData(); });
+
 
 // ---------- store ----------
 function publicData() {
@@ -922,8 +930,12 @@ function publicData() {
   pub.discordLinked = !!discordLink;
   return pub;
 }
-ipcMain.handle('store:get', () => publicData());
-ipcMain.handle('store:set', (_e, patch) => {
+widgetIPC.handle('store:get', () => {
+  const store={...publicData(),showSetup};
+  showSetup=false;
+  return store;
+});
+widgetIPC.handle('store:set', (_e, patch) => {
   const { alpacaSecretEnc, alpacaSecretPlain, alpacaKeyId, hasAlpaca, botTokenEnc, xBearerEnc, discordLink, botState,
           botEnabled, botHasToken, botHasX, discordLinked, ...safe } = patch || {};  // secrets only via their own handlers
   if (safe.accounts) {
@@ -946,7 +958,7 @@ ipcMain.handle('store:set', (_e, patch) => {
 });
 
 // ---------- window ----------
-ipcMain.on('win:setBounds', (_e, b) => {
+widgetIPC.on('win:setBounds', (_e, b) => {
   if (!win) return;
   const cur = win.getBounds();
   const nb = {
@@ -968,10 +980,10 @@ ipcMain.on('win:setBounds', (_e, b) => {
     win.setResizable(true); win.setBounds(nb); win.setResizable(false);
   }
 });
-ipcMain.handle('win:getBounds', () => win ? win.getBounds() : null);
-ipcMain.on('win:menu', () => { if (win) buildContextMenu().popup({ window: win }); });
-ipcMain.on('win:hide', () => win && win.hide());
-ipcMain.on('app:quit', () => app.quit());
+widgetIPC.handle('win:getBounds', () => win ? win.getBounds() : null);
+widgetIPC.on('win:menu', () => { if (win) buildContextMenu().popup({ window: win }); });
+widgetIPC.on('win:hide', () => win && win.hide());
+widgetIPC.on('app:quit', () => app.quit());
 
 function applySettings() {
   if (!win) return;
@@ -984,7 +996,7 @@ function applySettings() {
   try { app.setLoginItemSettings(loginOpts); } catch {}
 }
 
-function send(channel, payload) { if (win) win.webContents.send(channel, payload); }
+function send(channel, payload) { if (win && license?.valid()) win.webContents.send(channel, payload); }
 
 const PRESETS = { Small: [200, 200], Medium: [380, 300], Large: [380, 470], Tall: [380, 680] };
 
@@ -1047,9 +1059,11 @@ function createWindow() {
     backgroundColor: '#00000000',
     icon: path.join(__dirname, 'assets', 'icon.png'),
     webPreferences: {
-      preload: path.join(__dirname,accountDesktop?'src/account-preload.js':'preload.js'),
+      preload: path.join(__dirname,'src/account-preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
+      devTools: false,
       backgroundThrottling: false
     }
   });
@@ -1059,8 +1073,8 @@ function createWindow() {
     if (/^https:\/\//.test(url)) require('electron').shell.openExternal(url);
     return { action: 'deny' };
   });
-  if(accountDesktop)win.webContents.on('will-navigate',e=>e.preventDefault());
-  win.loadFile(path.join(__dirname,'src',accountDesktop?'account.html':'index.html'));
+  win.webContents.on('will-navigate',e=>e.preventDefault());
+  win.loadFile(path.join(__dirname,'src','account.html'));
   win.webContents.on('did-finish-load', () => win.setTitle(APP_NAME));
   win.once('ready-to-show', () => { applySettings(); win.showInactive(); });
   win.webContents.once('did-finish-load', () => {
@@ -1085,7 +1099,7 @@ function createWindow() {
 
 // the editor temporarily enlarges the window; don't persist that size
 let editing = false;
-ipcMain.on('ui:editing', (_e, v) => { editing = !!v; });
+widgetIPC.on('ui:editing', (_e, v) => { editing = !!v; });
 
 function createTray() {
   let img = nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png'));
@@ -1110,7 +1124,7 @@ const crypto = require('crypto');
 // the version people see, like v1.0.1 (the build number keeps counting up for the updater)
 function localVersionName() {
   if (!app.isPackaged) return 'v' + app.getVersion() + ' dev';
-  try { const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'manifest.json'), 'utf8')); return 'v' + (m.name || m.version || 0) + (privateWindows?' · Private':''); }
+  try { const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'manifest.json'), 'utf8')); return 'v' + (m.name || m.version || 0); }
   catch { return 'v0'; }
 }
 function localVersion() {
@@ -1121,17 +1135,16 @@ function localVersion() {
 let updating = false, selfUpdating = false;
 // quit and start the new version; the new copy waits for this one to finish closing (see the single-instance check)
 function restartApp() {
-  saveNow();
+  if(win && data)saveNow();
   const args = process.argv.slice(1).filter(a => a !== '--after-update');
-  app.relaunch({ args: [...args, '--after-update'] });
-  app.exit(0);
+  try{app.relaunch({ args: [...args, '--after-update'] })}finally{app.exit(0)}
 }
 async function checkForUpdates(manual) {
   if (!app.isPackaged) {
     if (manual) send('ui:toast', 'Updates are disabled when running from source.');
-    return;
+    return null;
   }
-  if (updating) return;
+  if (updating || selfUpdating || license?.busy()) return 'busy';
   updating = true;
   try {
     // GitHub's raw files can be up to 5 minutes stale, so ask for the newest commit and read files from that exact
@@ -1154,8 +1167,9 @@ async function checkForUpdates(manual) {
     }
     if (!r || !r.ok) throw new Error('HTTP ' + (r ? r.status : 'offline'));
     const manifest = await r.json();
+    if(!Number.isSafeInteger(manifest?.version))throw Error('Invalid manifest');
     const cur = localVersion();
-    if (!(manifest.version > cur)) { if (manual) send('ui:toast', `Up to date (${localVersionName()})`); return; }
+    if (!(manifest.version > cur)) { if (manual) send('ui:toast', `Up to date (${localVersionName()})`); return false; }
     if (!Array.isArray(manifest.files) || !manifest.files.length) throw new Error('bad manifest');
 
     // download + verify everything first
@@ -1172,9 +1186,9 @@ async function checkForUpdates(manual) {
     // then swap files in and reopen the widget on the new version ourselves
     let oldHashes = {};
     try { for (const f of JSON.parse(fs.readFileSync(path.join(__dirname, 'manifest.json'), 'utf8')).files || []) oldHashes[f.path] = f.sha256; } catch {}
-    if(accountDesktop && (editing || privateAccountBusy())){
+    if(editing || accountHost() || license.busy()){
       if(manual)send('ui:toast','Close Settings and finish sync before updating.');
-      return;
+      return 'busy';
     }
     const needsRestart = manifest.files.some(f => /^(main\.js|preload\.js|src\/bot\.js|src\/ws-lite\.js)$/.test(f.path) && oldHashes[f.path] !== f.sha256);
     selfUpdating = true;
@@ -1184,22 +1198,25 @@ async function checkForUpdates(manual) {
       fs.renameSync(s.dest + '.new', s.dest);
     }
     fs.writeFileSync(path.join(__dirname, 'manifest.json'), JSON.stringify(manifest, null, 2));
-    data.updatedTo = manifest.name ? 'v' + manifest.name : 'v' + manifest.version; saveNow();          // the reopened widget shows "Updated to vN"
+    if(win && data){data.updatedTo = 'v'+(manifest.name || manifest.version);saveNow()}          // the reopened widget shows "Updated to vN"
     setTimeout(() => {
-      if (needsRestart) restartApp();
+      if (!win || needsRestart) restartApp();
       else if (win) { win.webContents.reloadIgnoringCache(); setTimeout(() => { selfUpdating = false; }, 3000); }
     }, 400);
+    return true;
   } catch (e) {
+    selfUpdating=false;
     console.error('update check failed', e);
     if (manual) send('ui:toast', 'Update check failed: ' + e.message);
+    return null;
   } finally { updating = false; }
 }
-ipcMain.handle('app:version', () => localVersionName());
+widgetIPC.handle('app:version', () => localVersionName());
 // small saved caches (like the portfolio chart's live samples) so they survive restarts
 const kvPath = (k) => /^[a-z0-9-]{1,40}$/.test(String(k)) ? path.join(app.getPath('userData'), 'cache-' + k + '.json') : null;
-ipcMain.handle('kv:get', (_e, k) => { const p = kvPath(k); if (!p) return null; try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } });
-ipcMain.handle('kv:set', (_e, k, v) => { const p = kvPath(k); if (!p) return false; try { fs.writeFileSync(p, JSON.stringify(v)); return true; } catch { return false; } });
-ipcMain.on('app:checkUpdates', () => checkForUpdates(true));
+widgetIPC.handle('kv:get', (_e, k) => { const p = kvPath(k); if (!p) return null; try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } });
+widgetIPC.handle('kv:set', (_e, k, v) => { const p = kvPath(k); if (!p) return false; try { fs.writeFileSync(p, JSON.stringify(v)); return true; } catch { return false; } });
+widgetIPC.on('app:checkUpdates', () => checkForUpdates(true));
 
 // ---------- live updates: reload when files in this folder change ----------
 function watchForUpdates() {
@@ -1233,32 +1250,50 @@ function gotLock() {
   }
   return false;
 }
+
 if (!gotLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => { if (win) { win.show(); win.focus(); } });
-  app.on('activate', () => { if (win) { win.show(); win.focus(); } });   // Mac: opening the app again shows the widget
-  app.whenReady().then(() => {
-    if (process.platform === 'win32') app.setAppUserModelId('com.stockwidget.app');
-    if (process.platform === 'darwin' && app.dock) app.dock.hide();   // Mac: lives in the menu bar like a widget, no Dock icon
-    data = load();
-    if(!data){app.quit();return}
+  const focus=()=>{
+    if(license?.valid()&&win&&!win.isDestroyed()){win.show();win.focus()}
+    else license?.focus();
+  };
+  app.on('second-instance',focus);
+  app.on('activate',focus);
+  app.on('window-all-closed',e=>e.preventDefault?.());
+  app.whenReady().then(()=>{
+    if(process.platform==='win32')app.setAppUserModelId('com.stockwidget.app');
+    // Keep the updater alive even if sign-in is unavailable.
+    setTimeout(()=>checkForUpdates(false),15000);
+    setInterval(()=>checkForUpdates(false),UPDATE_EVERY_MS);
+    return license.start(accountHost.start);
+  }).catch(()=>app.quit());
+
+  function readPortfolio(){
+    if(!data)data=load();
+    return data;
+  }
+  function openLicensedWidget(initiating,state){
+    if(!license.valid()||!readPortfolio()){app.quit();return}
+    if(process.platform==='darwin'&&app.dock)app.dock.hide();
+    showSetup=initiating&&['create','unlock','review'].includes(state.stage);
     createWindow();
     createTray();
     watchForUpdates();
     watchDownloads();
-    setTimeout(startBot, 3000);
-    setTimeout(() => syncDiscord(false).catch(() => {}), 8000);
-    setTimeout(() => checkForUpdates(false), 15000);
-    setInterval(() => checkForUpdates(false), UPDATE_EVERY_MS);
-  });
-  app.on('window-all-closed', (e) => e.preventDefault && e.preventDefault());
-}
-
-let privateAccountBusy=()=>false;
-if(accountDesktop){
-(()=>{
-const crypto=require("node:crypto").webcrypto;const {TextEncoder,TextDecoder}=require("node:util");const {atob,btoa}=require("node:buffer");
+    accountHost.beginSync();
+    setTimeout(startBot,3000);
+    setTimeout(()=>syncDiscord(false).catch(()=>{}),8000);
+    setInterval(()=>syncDiscord(false).catch(()=>{}),30*60*1000);
+  }
+  function stopLicensedWidget(){
+    // Relaunch terminates native watchers and all renderer capabilities.
+    try{win?.hide();tray?.destroy()}finally{restartApp()}
+  }
+  (()=>{
+    const crypto=require("node:crypto").webcrypto;
+    const {TextEncoder,TextDecoder}=require("node:util");
+    const {atob,btoa}=require("node:buffer");
 'use strict';
 function makeRpc(config,request) {
   if(!/^https:\/\/[a-z0-9]{16,32}\.supabase\.co$/.test(config?.url) ||
@@ -1440,7 +1475,7 @@ const Vault=(()=>{
 'use strict';
 // The host provides access to local settings, atomic portfolio replacement,
 // OS-protected session storage and the HTTPS RPC. No tokens reach the UI.
-function accountEngine({rpc,platform,device,owner,read,replace,storeSession,discord,isEditing=()=>false,now=Date.now},V) {
+function accountEngine({rpc,platform,device,owner,read,replace,storeSession,discord,isEditing=()=>false,now=Date.now,licensedOnly=false,onDenied=()=>{}},V) {
   let enrollment=null;
   let session=device||null, staging=null, busy=false, lastError='', proposed=null;
   const uidOK=u=>typeof u==='string'&&/^\d{15,22}$/.test(u);
@@ -1498,7 +1533,7 @@ function accountEngine({rpc,platform,device,owner,read,replace,storeSession,disc
     try{result=await ask({op,token:session.token,...params})}
     catch(e){
       if(e.message==='denied'&&op!=='logout'){
-        await save(null);proposed=null;staging=null;
+        try{await save(null)}finally{proposed=null;staging=null;onDenied()}
       }
       throw e;
     }
@@ -1526,7 +1561,7 @@ function accountEngine({rpc,platform,device,owner,read,replace,storeSession,disc
     if(key&&!/^MM-L-[A-F0-9]{32}$/.test(key))throw Error('license_required');
     const token=V.random();
     const r=await ask({op:'redeem',label:platform,code,key,token});
-    if(expectedUid&&r.uid!==expectedUid){
+    if((expectedUid&&r.uid!==expectedUid)||(licensedOnly&&owner&&owner.uid!==r.uid)){
       await ask({op:'logout',token}).catch(()=>{});throw Error('wrong_account');
     }
     if(!uidOK(r.uid)||!Number.isSafeInteger(r.rev)||r.rev<0)throw Error('unavailable');
@@ -1541,6 +1576,7 @@ function accountEngine({rpc,platform,device,owner,read,replace,storeSession,disc
     if(key&&!/^MM-L-[A-F0-9]{32}$/.test(key))throw Error('license_required');
     const result=await discord.authorize('login',!!key);
     if(!uidOK(result.uid))throw Error('discord_failed');
+    if(licensedOnly&&owner&&owner.uid!==result.uid)throw Error('wrong_account');
     await signin({code:result.code,key},result.uid);
     if(!session.rev||!result.unlock)return;
     await checkOwner();
@@ -1682,7 +1718,19 @@ function accountEngine({rpc,platform,device,owner,read,replace,storeSession,disc
     lastError='';
     try{
       if(op!=='logout')await settleSwitch();
-      if(op!=='discord_change'&&op!=='auto')enrollment=null;
+      if(op!=='discord_change'&&op!=='auto'&&op!=='verify_license')enrollment=null;
+      if(op==='verify_license'&&licensedOnly){
+        requireSession();
+        if(different())throw Error('wrong_account');
+        const r=await query('status');
+        const end=Date.parse(r.sessionEnds),expires=r.expires===null?Infinity:Date.parse(r.expires);
+        if(!uidOK(r.uid)||typeof r.device!=='string'||r.device!==session.device||
+           !/^[a-f0-9-]{36}$/.test(r.device)||typeof r.sessionEnds!=='string'||
+           !(r.expires===null||typeof r.expires==='string')||!(Math.min(end,expires)>now()))throw Error('denied');
+        // Bind even an unsynced profile to its first verified identity.
+        if(!owner)await save(session,{uid:r.uid,hash:await V.digest(empty())});
+        return {uid:r.uid,until:Math.min(end,expires)};
+      }
       if(op==='signin')await signin(p);
       else if(op==='discord_login')await discordLogin(p);
       else if(op==='logout'){
@@ -1757,8 +1805,8 @@ function accountEngine({rpc,platform,device,owner,read,replace,storeSession,disc
 
 
 'use strict';
-// Compiled into the Lab's main process. Keep tokens and recovery keys out of widget-data.json.
-function registerMidnightAccount({config,require,app,safeStorage,ipcMain,read,commit,isEditing,isWidget,notify,Engine,V,makeRpc,discord}){
+// Compiled into the desktop main process. Keep tokens and recovery keys out of widget-data.json.
+function registerMidnightAccount({config,require,app,safeStorage,ipcMain,read,commit,isEditing,isWidget,notify,Engine,V,makeRpc,discord,license}){
   const path=require('node:path'),fs=require('node:fs');
   const file=n=>path.join(app.getPath('userData'),n);
   const loginFile=file('sync-session.bin');
@@ -1776,6 +1824,7 @@ function registerMidnightAccount({config,require,app,safeStorage,ipcMain,read,co
   const platform=process.platform==='darwin'?'Mac':'Windows';
   const status=()=>controller?.state()||{stage:'unconfigured',error:problem,platform};
   function start(){
+    if(controller)return controller;
     if(!config)return;
     try {
       problem='configuration';
@@ -1791,7 +1840,9 @@ function registerMidnightAccount({config,require,app,safeStorage,ipcMain,read,co
         atomic(loginFile,safeStorage.encryptString(JSON.stringify({origin:config.url,session,owner})));
       };
       controller=Engine({rpc,platform,read,isEditing,discord,device:stored?.session,owner:stored?.owner,storeSession,
+        licensedOnly:!!license,onDenied:()=>license?.relock(),
         replace:async(snapshot,before,manual,previousOwner,incomingUid)=>{
+          if(license&&!license.valid())throw Error('denied');
           if((!manual&&isEditing())||JSON.stringify(V.snapshot(read()))!==JSON.stringify(before))throw Error('review_again');
           if(previousOwner&&(!manual||!/^\d{15,22}$/.test(previousOwner)))throw Error('wrong_account');
           const backup=file(previousOwner?'before-switch-'+previousOwner+'.bin':'before-sync.bin');
@@ -1815,38 +1866,50 @@ function registerMidnightAccount({config,require,app,safeStorage,ipcMain,read,co
           commit(next,manual);
         }},V);
     }catch{controller=null}
+    return controller;
   }
-  app.whenReady().then(()=>{
-    if(!read())return;
-    start();
+  function beginSync(){
     const tick=async()=>{
-      if(!controller?.canAuto())return;
+      if((license&&!license.valid())||!controller?.canAuto())return;
       inFlight++;
       try{
         const s=await controller.handle('auto');
         if(s.stage==='review')notify('Two devices changed. Choose a copy in Account & sync.');
-      }catch(e){if(e.message==='denied')notify('Your sync session ended. This device still has its local portfolio.')}
+      }catch(e){
+        if(e.message==='denied'){
+          if(license)license.relock();
+          else notify('Your sync session ended. This device still has its local portfolio.');
+        }
+      }
       finally{inFlight--}
     };
     setTimeout(tick,9000);setInterval(tick,60000);
-  });
+  }
+  // The licensed host owns startup and starts sync only after online verification.
+  if(!license)app.whenReady().then(()=>{start();beginSync()});
   ipcMain.handle('mm:account',async(event,op,args={})=>{
-    if(!isWidget(event))return {error:'denied'};
+    if(!isWidget(event)||license&&(!license.valid()||op==='discord_login'||op==='signin'))return {error:'denied'};
     if(op==='discord_cancel'){discord?.cancel();return status()}
     if(typeof op!=='string'||!['discord_login','discord_manage','discord_change','state','signin','logout','make_key','start','unlock','pull','push','cancel',
       'sync','pause','resume','devices','disconnect','versions','version','review','recovery'].includes(op))return {error:'denied'};
-    if(!controller&&problem==='locked')start();
+    if(!license&&!controller&&problem==='locked')start();
     if(!controller)return status();
     inFlight++;
-    try{return await controller.handle(op,args)}
-    catch(e){return {...status(),error:/^[a-z_]+$/.test(e.message)?e.message:'unavailable'}}
+    try{
+      const result=await controller.handle(op,args);
+      if(license&&(op==='logout'||result.stage==='signed_out'))license.relock();
+      return license&&!license.valid()?{error:'denied'}:result;
+    }
+    catch(e){
+      if(license&&e.message==='denied')license.relock();
+      return license&&!license.valid()?{error:'denied'}:{...status(),error:/^[a-z_]+$/.test(e.message)?e.message:'unavailable'};
+    }
     finally{inFlight--}
   });
-  return ()=>inFlight>0;
+  return Object.assign(()=>inFlight>0,{start,beginSync});
 }
 
 
-const widgetURL=require('node:url').pathToFileURL(path.join(__dirname,'src','account.html')).href;
 'use strict';
 // Main process only. The browser gets a state nonce and S256 challenge, never
 // a device token, recovery key, license, verifier or enrollment capability.
@@ -1959,12 +2022,126 @@ function discordDesktop({request,openExternal,require,timeout=180000}){
 }
 
 
+'use strict';
+// Kept outside the renderer. Only a fresh status from mm_portal can open the
+// real widget. No portfolio, keys or license/session identifiers in gate IPC.
+function licenseHost({app,BrowserWindow,ipcMain,screen,require,dir,open,stop,update,discord,now=Date.now}){
+  const path=require('node:path');
+  const gateFile=path.join(dir,'src','gate.html');
+  const gateURL=require('node:url').pathToFileURL(gateFile).href;
+  let gate,engine,init,deadline=0,lastCheck=0,renewTimer,expiryTimer;
+  let opened=false,ending=false,checking=false,error='',initiating=false;
+  const valid=()=>opened&&!ending&&now()<deadline;
+  const active=()=>engine?.state()?.stage!=='signed_out'&&!!engine;
+  const snapshot=()=>({stage:valid()?'granted':checking?'checking':!engine?'unconfigured':active()?'locked':'signed_out',
+    error,hasSession:active()});
+  const safeMessage=e=>/^[a-z_]{1,40}$/.test(e?.message)?e.message:'unavailable';
+  const focus=()=>{if(gate&&!gate.isDestroyed()){gate.show();gate.focus()}};
+  const sender=e=>!!gate&&!gate.isDestroyed()&&e.sender===gate.webContents&&
+    e.senderFrame===gate.webContents.mainFrame&&e.senderFrame?.url===gateURL;
+  function quit(){
+    if(ending||opened)return;
+    ending=true;
+    discord?.cancel();
+    app.quit();
+  }
+  function show(){
+    if(gate||opened||ending)return;
+    const area=screen.getPrimaryDisplay().workArea;
+    gate=new BrowserWindow({width:Math.min(area.width,410),height:Math.min(area.height,640),frame:false,
+      show:false,resizable:false,title:'Midnight Market',backgroundColor:'#080d1c',
+      icon:path.join(dir,'assets','icon.png'),webPreferences:{preload:path.join(dir,'src','gate-preload.js'),
+        contextIsolation:true,sandbox:true,nodeIntegration:false,devTools:false}});
+    gate.setMenu?.(null);
+    gate.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+    gate.webContents.on('will-navigate',e=>e.preventDefault());
+    gate.once('ready-to-show',focus);
+    gate.once('closed',()=>{gate=null;quit()});
+    gate.loadFile(gateFile);
+  }
+  function relock(){
+    if(ending||!opened)return;
+    ending=true;deadline=0;
+    clearTimeout(renewTimer);clearTimeout(expiryTimer);
+    // Terminate all renderer capabilities, timers and native jobs together.
+    stop();
+  }
+  function schedule(ms){
+    clearTimeout(renewTimer);
+    renewTimer=setTimeout(()=>verify(),ms);
+  }
+  async function verify(op='retry',args={}){
+    if(ending||checking)return snapshot();
+    checking=true;error='';
+    try{
+      if(!engine)engine=init();
+      if(!engine)throw Error('locked');
+      if(op==='logout'){await engine.handle('logout');return}
+      if(op==='signin'||op==='discord_login'){
+        if(active())throw Error('already_signed_in');
+        initiating=true;
+        await engine.handle(op,{code:args?.code,key:args?.key});
+      }
+      if(ending)return;
+      if(!active()){if(opened)relock();return}
+      const r=await engine.handle('verify_license');
+      if(ending)return;
+      const stamp=now();
+      if(!Number.isFinite(r?.until)||r.until<=stamp)throw Error('denied');
+      lastCheck=stamp;
+      // Bound a transient network interruption on a running, verified session.
+      deadline=Math.min(r.until,lastCheck+300000);
+      clearTimeout(expiryTimer);
+      expiryTimer=setTimeout(relock,deadline-stamp);
+      schedule(60000);
+      if(!opened){
+        opened=true;
+        if(gate&&!gate.isDestroyed())gate.destroy();
+        open(initiating,engine.state());
+      }
+    }catch(e){
+      error=safeMessage(e);
+      if(opened){
+        if(['offline','unavailable','busy'].includes(error)&&valid())schedule(error==='busy'?1500:15000);
+        else relock();
+      }
+    }finally{
+      checking=false;
+      if(!opened&&!ending)show();
+    }
+  }
+  ipcMain.handle('mm:license',async(e,op,args={})=>{
+    if(!sender(e)||opened||ending)return {error:'denied'};
+    if(op==='state')return snapshot();
+    if(op==='quit'){quit();return}
+    if(op==='discord_cancel'){discord.cancel();return snapshot()}
+    if(checking)return snapshot();
+    if(op==='update'){const result=await update();return {...snapshot(),update:result}}
+    if(!['signin','discord_login','retry','logout'].includes(op))return {error:'denied'};
+    await verify(op,args);
+    return snapshot();
+  });
+  return {
+    valid,focus,relock,busy:()=>checking,
+    start(factory){
+      init=factory;
+      const power=require('electron').powerMonitor;
+      power?.on('resume',()=>{if(opened){if(!valid())relock();else void verify()}});
+      return verify();
+    }
+  };
+}
+
+
 const discord=discordDesktop({require,request:fetch,openExternal:url=>require('electron').shell.openExternal(url)});
 app.on('before-quit',()=>discord.cancel());
-privateAccountBusy=registerMidnightAccount({discord,config:{"url": "https://lxgplgqzbvxlfrvazgga.supabase.co", "publishable": "sb_publishable_WZHTojaHHueihQZ0DY9yzA_7O-lr2sA"},require,app,safeStorage,ipcMain,read:()=>data,Engine:accountEngine,V:Vault,makeRpc,
-  isEditing:()=>editing,isWidget:e=>!!win&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame&&e.senderFrame?.url===widgetURL,
+license=licenseHost({app,BrowserWindow,ipcMain,screen,require,dir:__dirname,discord,
+  open:openLicensedWidget,stop:stopLicensedWidget,update:()=>checkForUpdates(true)});
+accountHost=registerMidnightAccount({license,discord,config:{"url": "https://lxgplgqzbvxlfrvazgga.supabase.co", "publishable": "sb_publishable_WZHTojaHHueihQZ0DY9yzA_7O-lr2sA"},require,app,safeStorage,ipcMain,read:()=>{const p=readPortfolio();if(!p)throw Error('locked');return p},Engine:accountEngine,V:Vault,makeRpc,
+  isEditing:()=>editing,isWidget,
   notify:msg=>send('ui:toast',msg),
   commit:next=>{
+    if(!license.valid())throw Error('denied');
     clearTimeout(saveTimer);
     const target=storePath(),tmp=target+'.'+require('node:crypto').randomUUID()+'.tmp';
     try {

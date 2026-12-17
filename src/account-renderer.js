@@ -2625,7 +2625,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
   initResize();
   applyLayout();
   render();
-  if (!allSymbols().length) openEditor();
+  if (store.showSetup) $('mmEntry').click();
+  else if (!allSymbols().length) openEditor();
   refresh();
 })();
 
@@ -2680,7 +2681,7 @@ function mountAccountPortal(dialog,live,demoFactory,{previewOnly=false}={}){
     unavailable:'The account service is unavailable. Check your connection and try again.',
     signed_out:'Run /mystocks in Discord, then tap Account & sync → Get sign-in code to continue.',
     already_signed_in:'Sign out before switching Discord accounts.',
-    offline:'Offline. Your local portfolio is still available.',too_large:'This backup exceeds the size limit. Nothing was uploaded.',
+    offline:'Reconnect to verify your license and continue syncing.',too_large:'This backup exceeds the size limit. Nothing was uploaded.',
     review_again:'The portfolio changed during review. Compare the current copies again.',busy:'Sync is already running. Try again in a moment.',
     invalid_data:'Some portfolio entries need review. Your data was left in place.',locked:'Device storage is locked. Reopen the app after unlocking your device.',
     configuration:'Cloud setup is incomplete.',conflict:'A newer version was saved. Sync again to compare the copies.',gone:'That backup is no longer available.',
@@ -2703,33 +2704,7 @@ function mountAccountPortal(dialog,live,demoFactory,{previewOnly=false}={}){
     if(trial)bar='<div class="mm-demo mm-row"><span>Sample account</span><select aria-label="Preview device" id="mmDevice">'+['Windows','Mac','iPhone'].map(n=>'<option '+(n===s.platform?'selected':'')+'>'+n+'</option>').join('')+'</select></div>';
     if(s.sessionOnly&&!trial)bar+='<div class="mm-session">'+icons.clock+'<span>Closing the app ends this sign-in. Save your recovery key for the next time you sign in.</span></div>';
     if(landing){
-      content=art+head(trial||previewOnly?'Private preview':'Account & sync','Your portfolio, everywhere.',
-        'Keep your Individual and Roth IRA accounts, watchlist and alerts in sync across devices.');
-      if(s.discord){
-        if(screen==='activate'||screen==='manual'){
-          const manual=screen==='manual';
-          content=head('Account & sync',manual?'Use a private code':'Activate a license',
-            'Run <code>/mystocks</code> in Midnight Market and select <strong>Account &amp; sync</strong>. '+
-            (manual?'Get a sign-in code. It expires in five minutes.':'Choose Show my key, or Create license if you own the server.'))+
-            (manual?input('mmCode','Discord sign-in code','MM-D-…'):'')+
-            input('mmKey',manual?'License key · first sign-in only':'License key','MM-L-…')+
-            (manual?btn('signin','Continue'):btn('discord_login','Activate with Discord'))+btn('state','Back','mm-link');
-        }else{
-          content+=btn('discord_login','Sign in with Discord')+
-            note('Use the Discord account linked to your license. If Discord unlock is on, you can open your backup without a recovery key.')+
-            btn('activate','Activate a license','mm-sub')+btn('manual','Use a private sign-in code','mm-link');
-        }
-      }else if(s.stage==='unconfigured'&&!demoFactory){
-        content+=note('Unlock secure storage and reopen the widget to try again.');
-      }else if(s.stage==='unconfigured'||trial){
-        content+='<div class="mm-cell"><div class="mm-row"><span class="mm-icon">'+icons.device+'</span><div class="mm-info"><b>One Discord account</b><span>Windows, Mac and iPhone</span></div></div><div class="mm-row"><span class="mm-icon">'+icons.key+'</span><div class="mm-info"><b>One license per person</b><span>Use your license once, then sign in with a private Discord code.</span></div></div></div>'+
-          btn('demo_signin','Try a sample account &nbsp; →')+note('This demo uses sample holdings only. Switch devices to try signing in and restoring a backup.');
-      }else{
-        content+='<p>Run <code>/mystocks</code> in the Midnight Market Discord. Tap <strong>Account &amp; sync</strong>, then choose <strong>Create license</strong> or <strong>Get sign-in code</strong>. Codes expire in five minutes.</p>'+
-        note('Use Show my key for a member license. Enter both fields the first time. Later, use a new code and your recovery key.')+
-        input('mmCode','Discord sign-in code','MM-D-…')+input('mmKey','License key · first sign-in only','MM-L-…')+btn('signin','Sign in with Discord code')+btn('demo_signin','Try sample data','mm-link');
-      }
-      subtitle='Your broker login, API keys and Fidelity account numbers stay on your device.';
+      content=head('Account & sync','License required','Sign in again to reopen the widget.');
     }else if(typeof s.unlockEnabled==='boolean'){
       const enabled=s.unlockEnabled;
       content=head('Account security','Discord unlock', 'Discord account ending in '+esc(s.uid.slice(-4)))+
@@ -2749,12 +2724,12 @@ function mountAccountPortal(dialog,live,demoFactory,{previewOnly=false}={}){
        btn('copy','Copy recovery key','mm-sub')+'<div role="status" class="mm-copy-status"></div>'+(s.stage==='create'?'<label class="mm-check"><input type="checkbox" id="mmSaved"><span>'+(trial?'I understand this is a sample key.':s.differentAccount?'I saved my key and want to replace the previous portfolio on this device with an empty one.':'I saved my key and want to sync the portfolio on this device.')+'</span></label>'+btn('start',trial?'Start sample sync':s.differentAccount?'Replace and start empty':'Enable encrypted sync',s.differentAccount?'mm-red':'','disabled')+btn('state','Go back','mm-link'):back);
       subtitle='Keep a private copy. Optional Discord unlock stores an encrypted copy with the login service.';
     }else if(s.stage==='create'){
-      content=art+head('License activated','Set up encrypted sync',s.differentAccount?'You’re switching Discord accounts on this device.':'Choose when to make your first backup. You can keep using this device offline.')+
+      content=art+head('License activated','Set up encrypted sync',s.differentAccount?'You’re switching Discord accounts on this device.':'Backups are optional. Close this panel to use this device without sync. An internet connection is required for license checks.')+
        (s.differentAccount?switchNotice:'')+
        (trial?stats('Sample portfolio on '+s.platform,s.sample):'')+
        '<div class="mm-cell"><b>What gets backed up</b><small>Holdings, activity, dividends, daily history, alerts, watchlist, portfolio name and appearance.</small></div>'+
        btn('make_key',trial?'Create sample recovery key':'Create my recovery key')+btn('logout','Sign out','mm-link');
-      subtitle='No portfolio leaves your device until you enable sync.';
+      subtitle='Your encrypted backup starts only when you enable sync.';
     }else if(s.stage==='unlock'){
       content=art+head('License recognized',s.canReview?'Review your portfolio':'Unlock your portfolio',s.canReview?'Your backup is ready to compare. Sync is paused.':'Use your saved key or find it on a connected device under Account & sync → Recovery key.')+
        (s.differentAccount?warning('This device has another account’s portfolio. Only your own encrypted backup can be restored. You’ll confirm before anything changes.'):'')+
@@ -2768,7 +2743,7 @@ function mountAccountPortal(dialog,live,demoFactory,{previewOnly=false}={}){
       content=intro+stats('Backup '+a.rev+' · '+stamp(a.saved),a.cloud)+
        btn('ask_pull',a.old?'Restore this backup':'Use saved portfolio')+(!a.old&&!s.differentAccount&&!s.emptyRestore?btn('ask_push','Use this device’s portfolio','mm-sub'):'')+btn('cancel',s.differentAccount?'Cancel':'Cancel and pause sync','mm-link');
     }else if(s.devices){
-      content=head('Account security','Signed-in devices','Signing out a device stops remote access. Its local portfolio stays on that device.')+'<div class="mm-cell">'+s.devices.map(d=>'<div class="mm-row"><span class="mm-icon">'+icons.device+'</span><div class="mm-info"><b>'+esc(d.label)+'</b><small>'+stamp(d.seen)+'</small></div>'+(d.current?'<span class="mm-tag">This device</span>':'<button class="mm-text" data-mm="disconnect" data-id="'+esc(d.id)+'">Sign out</button>')+'</div>').join('')+'</div>'+back;
+      content=head('Account security','Signed-in devices','Signing out a device locks its widget at the next license check. Its local portfolio stays on that device.')+'<div class="mm-cell">'+s.devices.map(d=>'<div class="mm-row"><span class="mm-icon">'+icons.device+'</span><div class="mm-info"><b>'+esc(d.label)+'</b><small>'+stamp(d.seen)+'</small></div>'+(d.current?'<span class="mm-tag">This device</span>':'<button class="mm-text" data-mm="disconnect" data-id="'+esc(d.id)+'">Sign out</button>')+'</div>').join('')+'</div>'+back;
     }else if(s.versions){
       content=head('Encrypted storage','Recent backups','The last five versions are kept. Review a backup before restoring it.')+'<div class="mm-cell">'+s.versions.map(v=>'<div class="mm-row"><div class="mm-info"><b>Version '+v.rev+'</b><small>'+stamp(v.saved)+'</small></div><button class="mm-text" data-mm="version" data-id="'+v.rev+'">Review</button></div>').join('')+'</div>'+back;
     }else {
@@ -2780,7 +2755,7 @@ function mountAccountPortal(dialog,live,demoFactory,{previewOnly=false}={}){
         btn(paused?'resume':'sync',icons.sync+(paused?'Resume sync':'Sync now'))+
         '<div class="mm-cell">'+(s.discord?row('discord_manage','Discord unlock','Sign in on another computer without typing keys','shield'):'')+row('devices','Devices','View or sign out devices','device')+row('versions','Backup history','Review recent copies','clock')+row('recovery','Recovery key','Keep a private copy','key')+'</div>'+
         (!paused?btn('pause','Pause sync','mm-sub'):'')+btn('logout',trial?'Sign out of sample account':'Sign out','mm-link');
-      subtitle=trial?'Sample data stays in memory until this preview closes.':'Your local portfolio stays on this device when you sign out.';
+      subtitle=trial?'Sample data stays in memory until this preview closes.':'Signing out locks the widget. Your local portfolio stays on this device.';
     }
     dialog.innerHTML='<div class="mm-top"><div class="mm-brand">'+brand+'Midnight Market</div><button data-mm="close" class="mm-close" aria-label="Close account">×</button></div><div class="mm-body">'+bar+
       '<div role="status" class="mm-warning" id="mmError">'+esc(s.error&&s.error!=='unconfigured'?errorMessage(s.error):'')+'</div>'+content+
@@ -2888,7 +2863,7 @@ function mountAccountPortal(dialog,live,demoFactory,{previewOnly=false}={}){
   };
 }
 
-// The modal is only in the private build. Save edits before opening it so
+// Save edits before opening the account panel so
 // a restore can never be overwritten by a stale draft in Settings.
 (()=>{
   const dialog=document.getElementById('mmPortal');
@@ -2899,7 +2874,7 @@ function mountAccountPortal(dialog,live,demoFactory,{previewOnly=false}={}){
     if(entry.disabled||dialog.open)return;
     entry.disabled=true;
     try{
-      await closeEditor();
+      if(overlay==='edit')await closeEditor();
       if(overlay)return;
       await enterOverlay('account',380,655);
       await account();
