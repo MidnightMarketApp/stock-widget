@@ -1,0 +1,39 @@
+name: Verify deployed license services
+on:
+  push:
+    branches: [check/downloads-74]
+    paths: ['.github/workflows/check-access.yml']
+permissions:
+  contents: read
+jobs:
+  readiness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the registered redirect, application configuration and unsigned session denial
+        run: |
+          node <<'NODE'
+          const assert=require('node:assert/strict');
+          async function main(){
+            const source=require('node:fs').readFileSync('main.js','utf8');
+            const handler='https://stock-widget-production.up.railway.app/desktop/discord';
+            assert.ok(source.includes(handler));
+            const config=JSON.parse(source.match(/registerMidnightAccount\(\{license,discord,config:(\{[^}]*\})/)[1]);
+            assert.equal(config.url,'https://lxgplgqzbvxlfrvazgga.supabase.co');
+            const request=async(url,body,headers={})=>{
+              const response=await fetch(url,{method:body?'POST':'GET',body:body&&JSON.stringify(body),headers:{'Content-Type':'application/json',...headers},redirect:'error',signal:AbortSignal.timeout(20000)});
+              assert.ok(response.ok);
+              return response.json();
+            };
+            assert.equal((await request(handler)).ready,true);
+            assert.ok(/^\d{15,22}$/.test((await request(handler,{op:'config'})).app));
+            console.log('PASS: Discord application and redirect registered');
+            const reply=await request(config.url+'/rest/v1/rpc/mm_portal',{args:{op:'status'}},{apikey:config.publishable});
+            assert.equal(reply.error,'denied');
+            console.log('PASS: license service online, no access without a session');
+          }
+          main().catch(e=>{console.error(e.message);process.exitCode=1});
+          NODE
