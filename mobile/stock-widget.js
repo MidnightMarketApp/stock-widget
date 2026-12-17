@@ -15,6 +15,7 @@ const licenseMessage = {
   denied: 'Check your license and get a fresh code in Discord.',
   license_required: 'Enter the license key issued to this Discord account.',
   wrong_account: 'Sign in with the Discord account linked to this portfolio.',
+  storage: 'Could not open this device’s portfolio. Your saved data is unchanged.',
   unavailable: 'Could not verify access. Check your connection and try again.'
 };
 function validateGrant(r) {
