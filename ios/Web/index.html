@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="mm-locked">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'sha256-SLhrGVvB+O2GsKOGtfBbYx7YhvCxUstEl+yfefh6fng='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src https://lxgplgqzbvxlfrvazgga.supabase.co/rest/v1/rpc/mm_portal">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <title>Midnight Market</title>
   <style>
@@ -1242,9 +1243,38 @@ html.ios-app input, html.ios-app textarea { -webkit-user-select: text; user-sele
 /* iPhone Duo: the status bar + camera sit in a column at the top right. Only the header steps around it; everything below uses the full width */
 html.ios-app .hdr { padding-right: max(18px, env(safe-area-inset-right, 0px)); }
 
+
+html.mm-locked body > :not(#mmLicense), #mmLicense [hidden], html:not(.mm-locked) #mmLicense { display:none!important }
+#mmLicense { position:fixed; inset:0; overflow:auto; color:#f4f4ff; background:radial-gradient(ellipse at top left,#292255,#090b19 62%); font:16px/1.45 system-ui; color-scheme:dark; }
+#mmLicense > div { max-width:410px; padding:max(58px,env(safe-area-inset-top)) 24px 50px; margin:auto }
+#mmLicense strong { color:#b3aafe; font-size:16px }
+#mmLicense h1 { margin:32px 0 10px; font-size:28px; letter-spacing:-.8px }
+#mmLicense p { color:#c2c6da; margin:0 0 28px }
+#mmLicense label { font:500 14px system-ui; display:block; margin-bottom:20px }
+#mmLicense input, #mmLicense button { display:block; font:16px system-ui; color:white; background:#15182b; width:100%; box-sizing:border-box; padding:14px; border-radius:12px; border:1px solid #424966; margin-top:8px; -webkit-user-select:text; user-select:text }
+#mmLicense button { background:#6453dc; border:0; font-weight:600 }
+#mmLicense #mmLicenseRetry { background:transparent; color:#b7b1ff }
 </style>
 </head>
 <body>
+<main id="mmLicense">
+  <div>
+    <strong>Midnight Market</strong>
+    <h1>Verify your license</h1>
+    <p id="mmLicenseMessage" role="status">Checking your license…</p>
+    <form id="mmLicenseForm" hidden autocomplete="off">
+      <label>Discord sign-in code
+        <input id="mmLicenseCode" type="password" placeholder="MM-D-…" maxlength="45" required autocomplete="off">
+      </label>
+      <label>License key · first activation only
+        <input id="mmLicenseKey" type="password" placeholder="MM-L-…" maxlength="45" autocomplete="off">
+      </label>
+      <button type="submit">Continue</button>
+      <button type="button" id="mmLicenseRetry" hidden>Check again</button>
+    </form>
+  </div>
+</main>
+
   <div id="widget" class="widget">
 
     <!-- FRONT: the widget -->
@@ -1744,11 +1774,206 @@ html.ios-app .hdr { padding-right: max(18px, env(safe-area-inset-right, 0px)); }
   
   
   <script>
+(function () {
+"use strict";
+'use strict';
+function makeRpc(config,request) {
+  if(!/^https:\/\/[a-z0-9]{16,32}\.supabase\.co$/.test(config?.url) ||
+     !/^sb_publishable_[a-zA-Z0-9_-]{12,256}$/.test(config?.publishable))throw Error('configuration');
+  // Bind this transport to the validated values for its entire lifetime.
+  const endpoint=config.url+'/rest/v1/rpc/mm_portal',publishable=config.publishable;
+  return async function rpc(args){
+    const controller=typeof AbortController==='function'?new AbortController():null;
+    let timer;
+    // Native file-host bridges may ignore AbortSignal. Keep the portal usable
+    // even when the native request, or the response body, never completes.
+    const deadline=new Promise((_,reject)=>{
+      timer=setTimeout(()=>{controller?.abort();reject(Error('offline'))},12000);
+    });
+    try {
+      let response;
+      try {
+        response=await Promise.race([deadline,request(endpoint,{
+          method:'POST',redirect:'error',credentials:'omit',cache:'no-store',
+          headers:{'Content-Type':'application/json',apikey:publishable},
+          body:JSON.stringify({args}),signal:controller?.signal
+        })]);
+      }catch{throw Error('offline')}
+      if(!response?.ok||response.redirected)throw Error(response?.status===413?'too_large':'unavailable');
+      let data;
+      try{data=await Promise.race([deadline,response.json()])}
+      catch{throw Error('unavailable')}
+      if(!data||typeof data!=='object'||Array.isArray(data))throw Error('unavailable');
+      return data;
+    }finally{clearTimeout(timer)}
+  };
+}
+
+const portalConfig = {"url": "https://lxgplgqzbvxlfrvazgga.supabase.co", "publishable": "sb_publishable_WZHTojaHHueihQZ0DY9yzA_7O-lr2sA"};
+const cleanCode = s => String(s || '').trim().toUpperCase();
+const validUID = s => typeof s === 'string' && /^\d{15,22}$/.test(s);
+const validDevice = s => typeof s === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(s);
+const validToken = s => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
+const validInputs = (code,key) => /^MM-D-[0-9A-F]{32}$/.test(code) && (!key || /^MM-L-[0-9A-F]{32}$/.test(key));
+const licenseMessage = {
+  signed_out: 'Use /mystocks in Discord, then Account & sync → Get sign-in code.',
+  invalid: 'Paste a valid Discord code and, for first activation, your license key.',
+  denied: 'Check your license and get a fresh code in Discord.',
+  license_required: 'Enter the license key issued to this Discord account.',
+  wrong_account: 'Sign in with the Discord account linked to this portfolio.',
+  storage: 'Could not open this device’s portfolio. Your saved data is unchanged.',
+  unavailable: 'Could not verify access. Check your connection and try again.'
+};
+function validateGrant(r) {
+  if (r && r.error) return {error: Object.hasOwn(licenseMessage, r.error) ? r.error : 'unavailable'};
+  if (!r || !validUID(r.uid) || !validDevice(r.device) || !Number.isSafeInteger(r.rev) || r.rev < 0 ||
+      typeof r.sessionEnds !== 'string' || !(r.expires === null || typeof r.expires === 'string'))
+    return {error:'unavailable'};
+  const until = Math.min(Date.parse(r.sessionEnds), r.expires === null ? Infinity : Date.parse(r.expires));
+  if (!(until > Date.now())) return {error:'denied'};
+  return {uid:r.uid, device:r.device, until};
+}
+async function checkSession(store, rpc, label, mint, inputs) {
+  const owner = await store.owner();
+  if (owner != null && !validUID(owner)) return {error:'wrong_account'};
+  let token, device;
+  if (inputs) {
+    if (!validInputs(inputs.code, inputs.key)) return {error:'invalid'};
+    token = await mint();
+    if (!validToken(token)) return {error:'unavailable'};
+  } else {
+    const saved = await store.get();
+    if (!saved) return {error:'signed_out'};
+    if (!owner || owner !== saved.uid || !validDevice(saved.device) || !validToken(saved.token))
+      return {error:'wrong_account'};
+    ({token, device} = saved);
+  }
+  const result = validateGrant(await rpc(inputs ?
+    {op:'redeem', label, token, code:inputs.code, key:inputs.key} : {op:'status', token}));
+  if (result.error) return result;
+  if ((owner && owner !== result.uid) || (device && device !== result.device)) {
+    if (inputs) await rpc({op:'logout',token}).catch(()=>{});
+    return {error:'wrong_account'};
+  }
+  if (inputs) {
+    try {
+      await store.save({uid:result.uid, device:result.device, token});
+    } catch (e) {
+      await rpc({op:'logout',token}).catch(()=>{});
+      return {error:'unavailable'};
+    }
+  }
+  return result;
+}
+
+const sendNative = (op,args) => window.webkit.messageHandlers.native.postMessage({op,...args});
+const screen = document.documentElement, el = id => document.getElementById(id);
+const rpc = makeRpc(portalConfig,(url,options) => window.fetch(url,options));
+const ownerKey = 'mm-license-owner';
+let legacySession = null;
+const legacyStore = {
+  owner: () => sendNative('kvGet',{key:ownerKey}),
+  get: () => legacySession,
+  async save(session) {
+    if (await sendNative('kvSet',{key:ownerKey,value:session.uid}) !== true ||
+        await this.owner() !== session.uid) throw Error('locked');
+    legacySession = session;
+  }
+};
+function randomSession() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,'0')).join('');
+}
+async function authorization(inputs) {
+  // Existing installs use the browser's fixed, redirect-rejecting transport.
+  // Only the owner ID persists. A restart requires another Discord code.
+  try {
+    const reply = await sendNative('license',inputs || {});
+    return validateGrant(reply);
+  } catch (e) {
+    if (!String(e).includes('unknown op license')) throw e;
+    return await checkSession(legacyStore,rpc,'iPhone',randomSession,inputs);
+  }
+}
+let deadline = 0, started = false, checking = false, refreshTimer, expireTimer, held = false;
+const current = () => !held && deadline > Date.now();
+function curtain(error) {
+  screen.classList.add('mm-locked');
+  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+  el('mmLicenseMessage').textContent = error ? licenseMessage[error] : 'Checking your license…';
+  el('mmLicenseForm').hidden = !error;
+  el('mmLicenseRetry').hidden = error !== 'unavailable' && error !== 'storage';
+}
+function lock(error) {
+  clearTimeout(refreshTimer);
+  clearTimeout(expireTimer);
+  deadline = 0;
+  curtain(error);
+}
+async function verify(inputs) {
+  if (checking || document.hidden) return;
+  checking = true;
+  if (!current() || held) curtain();
+  let result, initialStore;
+  try { result = await authorization(inputs); }
+  catch (e) { result = {error:'unavailable'}; }
+  if (!result.error && !started && !document.hidden) {
+    // Keep the gate in place until the owner's portfolio loads. An unreadable
+    // store must never be treated as an empty first launch.
+    try {
+      const raw = await sendNative('load');
+      initialStore = raw == null ? null : JSON.parse(raw);
+      if (raw != null && (!initialStore || typeof initialStore !== 'object' || Array.isArray(initialStore))) throw Error('storage');
+    } catch (e) { result = {error:'storage'}; }
+  }
+  checking = false;
+  if (!result.error && result.until <= Date.now()) result = {error:'denied'};
+  if (result.error) {
+    lock(result.error);
+    return;
+  }
+  clearTimeout(refreshTimer);
+  clearTimeout(expireTimer);
+  deadline = Math.min(Date.now()+90000,result.until);
+  held = document.hidden;
+  expireTimer = setTimeout(() => lock('denied'), Math.max(0,deadline-Date.now()));
+  refreshTimer = setTimeout(() => verify(),60000);
+  if (held) return;
+  el('mmLicenseCode').value = el('mmLicenseKey').value = '';
+  screen.classList.remove('mm-locked');
+  if (!started) {
+    started = true;
+    startPhone(initialStore);
+  }
+}
+el('mmLicenseRetry').onclick = () => verify();
+el('mmLicenseForm').onsubmit = e => {
+  e.preventDefault();
+  const code = cleanCode(el('mmLicenseCode').value), key = cleanCode(el('mmLicenseKey').value);
+  if (!validInputs(code,key)) return curtain('invalid');
+  verify({code,key});
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { held = true; curtain(); }
+  else if (held) verify();
+});
+document.addEventListener('keydown', e => { if (!current()) e.stopImmediatePropagation(); },true);
+window.addEventListener('offline', () => lock('unavailable'));
+window.addEventListener('online', () => { if (!current()) verify(); });
+verify();
+
+
+function startPhone(initialStore) {
+
 // Midnight Market for iPhone: runs the desktop app's own logic (copied from main.js at build time) inside the app,
 // with a few stand-ins for desktop-only things. Talks to the native app through window.webkit.messageHandlers.native.
 (function () {
   'use strict';
-  const nativeCall = (op, args) => window.webkit.messageHandlers.native.postMessage(Object.assign({ op }, args || {}));
+  const nativeCall = async (op, args) => {
+    if (!current()) throw Error('License required');
+    const value = await sendNative(op,args);
+    if (!current()) throw Error('License required');
+    return value;
+  };
   const handlers = {};            // renderer's api.on(channel, fn)
   const send = (ch, payload) => { if (handlers[ch]) handlers[ch](payload); };
 
@@ -1787,7 +2012,9 @@ html.ios-app .hdr { padding-right: max(18px, env(safe-area-inset-right, 0px)); }
   const require = (m) => m === 'electron' ? { net, BrowserWindow: null } : m === 'path' ? path : m === 'fs' ? fs : {};
   const Notification = { isSupported: () => true };
   const ipc = {};
-  const ipcMain = { handle: (ch, fn) => { ipc[ch] = fn; }, on: (ch, fn) => { ipc[ch] = fn; } };
+  const license = {valid:current};
+  let showSetup = false;
+  const widgetIPC = { handle: (ch, fn) => { ipc[ch] = fn; }, on: (ch, fn) => { ipc[ch] = fn; } };
   const win = null, bot = null;
   const applySettings = () => {}, rebuildTrayMenu = () => {};
 
@@ -1926,7 +2153,7 @@ async function fetchQuote(symbol) {
   throw lastErr || new Error('Failed');
 }
 
-ipcMain.handle('quotes:fetch', async (_e, symbols) => {
+widgetIPC.handle('quotes:fetch', async (_e, symbols) => {
   const results = await Promise.allSettled(symbols.map(fetchQuote));
   return results.map((r, i) => r.status === 'fulfilled'
     ? { symbol: symbols[i], ok: true, data: r.value }
@@ -1957,7 +2184,7 @@ async function fetchChart(symbol, range) {
   throw lastErr || new Error('Failed');
 }
 
-ipcMain.handle('chart:fetch', (_e, symbol, range) => fetchChart(symbol, range));
+widgetIPC.handle('chart:fetch', (_e, symbol, range) => fetchChart(symbol, range));
 
 function parseCsv(text) {
   const rows = []; let row = [], cell = '', q = false;
@@ -2058,6 +2285,7 @@ function parseFidelityActivity(text) {
 const rolledFrom = {};
 
 function applyTrades(list, fallback) {
+  const preserveUnnumbered=typeof accountDesktop!=='undefined'&&accountDesktop;
   const receipts = list.divs || [];
   const single = ![...list, ...receipts].some(t => t.acct);
   const bucket = (a) => /roth/i.test(a) ? 'roth' : /individual|brokerage|joint/i.test(a) ? 'individual' : (single ? fallback : 'individual');
@@ -2069,7 +2297,7 @@ function applyTrades(list, fallback) {
   // a different Fidelity account number for the same tab means a different person's history: drop the old one entirely
   const nums = {}; for (const t of add) if (t.n) (nums[t.a] = nums[t.a] || new Set()).add(t.n);
   const keep = (data.trades || []).filter(t => !(span[t.a] && t.d >= span[t.a].lo && t.d <= span[t.a].hi))
-    .filter(t => !(nums[t.a] && !nums[t.a].has(t.n || '')));
+    .filter(t => !((!preserveUnnumbered||t.n) && nums[t.a] && !nums[t.a].has(t.n || '')));
   data.trades = [...keep, ...add].sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
   // Dividend-only downloads replace payouts independently of trades. A payout
   // outside the file's trade dates must not be duplicated on a second import.
@@ -2082,7 +2310,7 @@ function applyTrades(list, fallback) {
   }
   data.dividends = [...(data.dividends || []).filter(t => {
     const x = dSpan[t.a];
-    return !(x && t.d >= x.lo && t.d <= x.hi) && (!dNums[t.a] || dNums[t.a].has(t.n || ''));
+    return !(x && t.d >= x.lo && t.d <= x.hi) && ((preserveUnnumbered&&!t.n) || !dNums[t.a] || dNums[t.a].has(t.n || ''));
   }), ...dAdd].sort((a,b) => a.d.localeCompare(b.d));
   if (!add.length) {
     save();
@@ -2118,7 +2346,7 @@ function applyTrades(list, fallback) {
   return `Imported ${add.length} buys and sells (${accts}) since ${new Date(lo + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
 }
 
-ipcMain.handle('import:activity', async (_e, fallback) => {
+widgetIPC.handle('import:activity', async (_e, fallback) => {
   const r = await dialog.showOpenDialog(win, {
     title: 'Choose your Fidelity history CSV files (you can pick several)',
     defaultPath: app.getPath('downloads'),
@@ -2156,9 +2384,9 @@ ipcMain.handle('import:activity', async (_e, fallback) => {
   return { summary: `Imported ${counts} from ${files} file${files > 1 ? 's' : ''}` + (since ? `. History starts ${since}` : '') + (bad.length ? ` (skipped ${bad.join(', ')})` : ''), store: publicData() };
 });
 
-ipcMain.handle('trades:clear', () => { data.trades = []; data.dividends = []; data.holdingsAsOf = {}; save(); return publicData(); });
+widgetIPC.handle('trades:clear', () => { data.trades = []; data.dividends = []; data.holdingsAsOf = {}; save(); return publicData(); });
 
-ipcMain.handle('import:fidelity', async () => {
+widgetIPC.handle('import:fidelity', async () => {
   const r = await dialog.showOpenDialog(win, {
     title: 'Choose your Fidelity positions CSV',
     defaultPath: app.getPath('downloads'),
@@ -2193,7 +2421,7 @@ function alpacaCreds() {
   } catch { return null; }
 }
 
-ipcMain.handle('alpaca:set', (_e, { id, secret }) => {
+widgetIPC.handle('alpaca:set', (_e, { id, secret }) => {
   id = String(id || '').trim(); secret = String(secret || '').trim();
   if (!id) {
     delete data.alpacaKeyId; delete data.alpacaSecretEnc; delete data.alpacaSecretPlain;
@@ -2257,7 +2485,7 @@ async function fetchOvernight(symbols) {
   return out;
 }
 
-ipcMain.handle('overnight:fetch', (_e, symbols) => fetchOvernight(symbols));
+widgetIPC.handle('overnight:fetch', (_e, symbols) => fetchOvernight(symbols));
 
 async function fetchOvernightBars(symbols, sinceMs, timeframe) {
   const c = alpacaCreds();
@@ -2283,7 +2511,7 @@ async function fetchOvernightBars(symbols, sinceMs, timeframe) {
   return out;
 }
 
-ipcMain.handle('overnight:bars', (_e, symbols, sinceMs, timeframe) => fetchOvernightBars(symbols || [], sinceMs, timeframe).catch(() => ({})));
+widgetIPC.handle('overnight:bars', (_e, symbols, sinceMs, timeframe) => fetchOvernightBars(symbols || [], sinceMs, timeframe).catch(() => ({})));
 
 function ownTickers() { return [...new Set(Object.values(data.accounts || {}).flat().map(h => String(h.symbol).toUpperCase()))]; }
 
@@ -2352,7 +2580,7 @@ async function zacksStats(sym,epsOnly=false) {
   return out;
 }
 
-ipcMain.handle('zacks:get', (_e, sym, epsOnly) => zacksStats(sym,epsOnly).catch(() => null));
+widgetIPC.handle('zacks:get', (_e, sym, epsOnly) => zacksStats(sym,epsOnly).catch(() => null));
 
 const infoCache = {};
 
@@ -2391,7 +2619,7 @@ async function stockInfo(sym) {
   return out;
 }
 
-ipcMain.handle('info:get', async (_e, syms) => {
+widgetIPC.handle('info:get', async (_e, syms) => {
   const out = {};
   const queue = [...new Set(syms || [])].slice(0,60);
   await Promise.all(Array.from({length:Math.min(4,queue.length)}, async () => {
@@ -2406,7 +2634,7 @@ ipcMain.handle('info:get', async (_e, syms) => {
 
 let earnCache = { at: 0, map: {} };
 
-ipcMain.handle('earnings:get', async () => {
+widgetIPC.handle('earnings:get', async () => {
   if (Date.now() - earnCache.at < 6 * 3600e3) return earnCache.map;
   const map = {}; const start = new Date(todayET() + 'T12:00:00Z');
   for (let k = 0; k < 10; k++) {
@@ -2425,6 +2653,7 @@ ipcMain.handle('earnings:get', async () => {
 let lastSync = { key: null, at: 0 };
 
 async function syncDiscord(force) {
+  if(!license?.valid())return;
   const link = data.discordLink;
   if (!link || data.discordShare === false) return { ok: false };
   const tickers = ownTickers().sort();
@@ -2440,7 +2669,7 @@ async function syncDiscord(force) {
   return { ok: true, count: tickers.length };
 }
 
-ipcMain.handle('discord:link', async (_e, code) => {
+widgetIPC.handle('discord:link', async (_e, code) => {
   try {
     const m = String(code || '').trim().match(/^MM1-([A-Za-z0-9_-]+)$/);
     if (!m) throw new Error('That doesn\'t look like a link code. Type /link in the Midnight Market Discord to get one.');
@@ -2454,7 +2683,7 @@ ipcMain.handle('discord:link', async (_e, code) => {
   } catch (e) { return { ok: false, error: e.message }; }
 });
 
-ipcMain.handle('discord:unlink', () => { delete data.discordLink; save(); return publicData(); });
+widgetIPC.handle('discord:unlink', () => { delete data.discordLink; save(); return publicData(); });
 
 function publicData() {
   const { alpacaSecretEnc, alpacaSecretPlain, botTokenEnc, xBearerEnc, discordLink, botState, ...pub } = data;
@@ -2465,9 +2694,13 @@ function publicData() {
   return pub;
 }
 
-ipcMain.handle('store:get', () => publicData());
+widgetIPC.handle('store:get', () => {
+  const store={...publicData(),showSetup};
+  showSetup=false;
+  return store;
+});
 
-ipcMain.handle('store:set', (_e, patch) => {
+widgetIPC.handle('store:set', (_e, patch) => {
   const { alpacaSecretEnc, alpacaSecretPlain, alpacaKeyId, hasAlpaca, botTokenEnc, xBearerEnc, discordLink, botState,
           botEnabled, botHasToken, botHasX, discordLinked, ...safe } = patch || {};  // secrets only via their own handlers
   if (safe.accounts) {
@@ -2489,14 +2722,16 @@ ipcMain.handle('store:set', (_e, patch) => {
   return publicData();
 });
 
-  const invoke = (ch, ...a) => Promise.resolve(ipc[ch]({}, ...a));
-  setInterval(() => { syncDiscord(false).catch(() => {}); }, 30 * 60 * 1000);
+  const invoke = async (ch, ...a) => {
+    if (!current()) throw Error('License required');
+    return ipc[ch]({}, ...a);
+  };
+  setInterval(() => { if (current()) syncDiscord(false).catch(() => {}); }, 30 * 60 * 1000);
 
   // ----- the same window.widget API the desktop preload gives the screens -----
   let ready = null;
   async function boot() {
-    let saved = null;
-    try { saved = JSON.parse((await nativeCall('load')) || 'null'); } catch {}
+    const saved = initialStore;
     data = { ...DEFAULTS, theme: 'oled', ...(saved || {}) };
     data.accounts = { individual: [], roth: [], ...(data.accounts || {}) };
     if (!saved) save();
@@ -2505,6 +2740,7 @@ ipcMain.handle('store:set', (_e, patch) => {
     getStore: async () => { await ready; return invoke('store:get'); },
     setStore: async (patch) => {
       await ready;
+      if (!current()) throw Error('License required');
       if (!patch?.accounts) return invoke('store:set', patch);
       // Done must reach the shared store even if the app is backgrounded immediately.
       const previous = data;
@@ -2544,7 +2780,7 @@ ipcMain.handle('store:set', (_e, patch) => {
     discordLink: (code) => invoke('discord:link', code),
     discordUnlink: () => invoke('discord:unlink'),
     notify: (title, body) => { nativeCall('notify', { title, body }); },
-    version: async () => 'v' + (await nativeCall('version')) + ' (screens 72.1)',
+    version: async () => 'v' + (await nativeCall('version')) + ' (screens 74)',
     checkUpdates: () => { nativeCall('checkUpdates'); },
     kvGet: (k) => nativeCall('kvGet', { key: String(k) }).then(v => v == null ? null : JSON.parse(v)).catch(() => null),
     kvSet: (k, v) => nativeCall('kvSet', { key: String(k), value: JSON.stringify(v) }),
@@ -2559,8 +2795,6 @@ ipcMain.handle('store:set', (_e, patch) => {
   document.documentElement.classList.add('mobile', 'ios-app');
 })();
 
-</script>
-<script>
 // Shared, dependency-free portfolio calculations. No network, storage or DOM access.
 const MM = (() => {
   'use strict';
@@ -5783,6 +6017,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
   refresh();
 })();
 
+}
+})();
 </script>
 </body>
 </html>

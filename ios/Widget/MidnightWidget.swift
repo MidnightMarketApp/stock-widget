@@ -52,6 +52,7 @@ struct StockIntent: WidgetConfigurationIntent {
 struct RefreshPricesIntent: AppIntent {
     static var title: LocalizedStringResource = "Refresh prices"
     func perform() async throws -> some IntentResult {
+        guard await MobileLicense.widgetAccess() != nil else { return .result() }
         let p = Store.load(), syms = p.allSymbols
         if !syms.isEmpty {
             var q = Store.loadQuotes()
@@ -65,6 +66,12 @@ struct RefreshPricesIntent: AppIntent {
 // MARK: - Data
 
 struct Entry: TimelineEntry {
+    var locked = false
+    static func blocked(_ when: Date = .now) -> Entry {
+        var e = Entry(date: when, holdings: [], watch: [], quotes: [:])
+        e.locked = true
+        return e
+    }
     let date: Date
     let holdings: [Holding]
     let watch: [String]
@@ -161,12 +168,14 @@ struct Provider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> Entry { Self.sampleEntry() }
 
     func snapshot(for c: PortfolioIntent, in context: Context) async -> Entry {
+        guard await MobileLicense.widgetAccess() != nil else { return .blocked() }
         let p = Store.load()
         if p.individual.isEmpty && p.roth.isEmpty && p.watchlist.isEmpty { return Self.sampleEntry(c) }
         return entry(c, p, Store.loadQuotes())
     }
 
     func timeline(for c: PortfolioIntent, in context: Context) async -> Timeline<Entry> {
+        guard let until = await MobileLicense.widgetAccess() else { return Timeline(entries: [.blocked()], policy: .after(Date().addingTimeInterval(900))) }
         let p = Store.load()
         var quotes = Store.loadQuotes()
         let syms = p.allSymbols
@@ -177,7 +186,11 @@ struct Provider: AppIntentTimelineProvider {
         // ask iOS to refresh again soon while markets are moving (iOS decides the final timing)
         let s = Session.now
         let next = Calendar.current.date(byAdding: .minute, value: s == .open ? 10 : s == .closed ? 60 : 20, to: .now)!
-        return Timeline(entries: [entry(c, p, quotes)], policy: .after(next))
+
+        // Provide a lock entry even if iOS postpones the requested refresh.
+        guard until > Date() else { return Timeline(entries: [.blocked()], policy: .after(Date().addingTimeInterval(900))) }
+        let lockAt = min(until, next.addingTimeInterval(300))
+        return Timeline(entries: [entry(c, p, quotes), .blocked(lockAt)], policy: .after(min(next, until)))
     }
 
     func entry(_ c: PortfolioIntent, _ p: Portfolio, _ q: [String: Quote]) -> Entry {
@@ -492,7 +505,10 @@ struct LockView: View {
 struct MidnightWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "MidnightMarket", intent: PortfolioIntent.self, provider: Provider()) { e in
-            PortfolioView(e: e)
+            Group {
+                if e.locked { Text("Open Midnight Market to verify your license").font(.caption) }
+                else { PortfolioView(e: e) }
+            }
             .containerBackground(for: .widget) { WBackground(style: e.style, mood: e.totals.dayChange) }
             .widgetURL(URL(string: "midnightmarket://open"))
         }
@@ -505,6 +521,12 @@ struct MidnightWidget: Widget {
 // MARK: - Single stock widget
 
 struct StockEntry: TimelineEntry {
+    var locked = false
+    static func blocked(_ when: Date = .now) -> StockEntry {
+        var e = StockEntry(date: when, q: nil, symbol: "", shares: 0)
+        e.locked = true
+        return e
+    }
     let date: Date
     let q: Quote?
     let symbol: String
@@ -515,16 +537,22 @@ struct StockEntry: TimelineEntry {
 struct StockProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> StockEntry { StockEntry(date: .now, q: Provider.sampleEntry().quotes["NVDA"], symbol: "NVDA", shares: 10) }
     func snapshot(for c: StockIntent, in context: Context) async -> StockEntry {
+        guard await MobileLicense.widgetAccess() != nil else { return .blocked() }
         let s = clean(c.symbol)
         let q = Store.loadQuotes()[s] ?? (context.isPreview ? Provider.sampleEntry().quotes["NVDA"] : nil)
         return StockEntry(date: .now, q: q, symbol: s, shares: shares(s), style: c.style)
     }
     func timeline(for c: StockIntent, in context: Context) async -> Timeline<StockEntry> {
+        guard let until = await MobileLicense.widgetAccess() else { return Timeline(entries: [.blocked()], policy: .after(Date().addingTimeInterval(900))) }
         let s = clean(c.symbol)
         var q = Store.loadQuotes()[s]
         if let fresh = try? await Market.quote(s) { q = fresh; var all = Store.loadQuotes(); all[s] = fresh; Store.saveQuotes(all) }
         let next = Calendar.current.date(byAdding: .minute, value: Session.now == .open ? 10 : 30, to: .now)!
-        return Timeline(entries: [StockEntry(date: .now, q: q, symbol: s, shares: shares(s), style: c.style)], policy: .after(next))
+
+        // Provide a lock entry even if iOS postpones the requested refresh.
+        guard until > Date() else { return Timeline(entries: [.blocked()], policy: .after(Date().addingTimeInterval(900))) }
+        let lockAt = min(until, next.addingTimeInterval(300))
+        return Timeline(entries: [StockEntry(date: .now, q: q, symbol: s, shares: shares(s), style: c.style), .blocked(lockAt)], policy: .after(min(next, until)))
     }
     func clean(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
     func shares(_ s: String) -> Double {
@@ -570,7 +598,10 @@ struct StockView: View {
 struct MidnightStockWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "MidnightStock", intent: StockIntent.self, provider: StockProvider()) { e in
-            StockView(e: e)
+            Group {
+                if e.locked { Text("Open Midnight Market to verify your license").font(.caption) }
+                else { StockView(e: e) }
+            }
                 .containerBackground(for: .widget) { WBackground(style: e.style, mood: e.q?.change ?? 0) }
                 .widgetURL(URL(string: "midnightmarket://open"))
         }
