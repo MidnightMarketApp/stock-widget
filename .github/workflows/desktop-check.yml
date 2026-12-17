@@ -2,6 +2,7 @@ name: Verify desktop packages
 on:
   push:
     branches: [check/discord-desktop-73]
+    paths: ['manifest.json','main.js','src/**','assets/**']
 permissions:
   contents: read
 jobs:
