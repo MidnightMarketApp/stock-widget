@@ -1,0 +1,28 @@
+name: Native desktop smoke
+on:
+  push:
+    branches: [check/license-release-74]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 6
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Launch the candidate with an isolated profile and synthetic data
+        shell: bash
+        run: |
+          set -eu
+          npm install --no-save --no-audit --no-fund electron@33.4.11
+          node node_modules/electron/cli.js dev/license-smoke.cjs
