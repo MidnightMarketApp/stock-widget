@@ -55,4 +55,9 @@ async function verify(w){
   console.log('PASS: Settings, account IPC, activation, manual recovery, browser handoff, cancellation and preservation of local watchlist.');
   app.exit(0);
 }
+require('electron').Menu.prototype.popup=function(){
+  const settings=this.items.find(item=>item.label.startsWith('Settings'));
+  assert.ok(settings,'native Settings menu item');
+  settings.click();
+};
 require('../main.js');
