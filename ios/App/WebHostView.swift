@@ -12,6 +12,7 @@ struct WebHostView: UIViewControllerRepresentable {
 
 final class WebHostController: UIViewController, WKScriptMessageHandlerWithReply, UIDocumentPickerDelegate, WKNavigationDelegate {
     private var web: WKWebView!
+    private var accessUntil = Date.distantPast
     private var pickReply: ((Any?, String?) -> Void)?
     private var widgetTimer: Timer?
     private static let remoteBase = "https://raw.githubusercontent.com/MidnightMarketApp/stock-widget/main/ios/Web/"
@@ -55,6 +56,7 @@ final class WebHostController: UIViewController, WKScriptMessageHandlerWithReply
         let dlV = Self.version(Self.updatesDir.appendingPathComponent("version.txt"))
         let url = (dlV > bundledV && FileManager.default.fileExists(atPath: dl.path)) ? dl : bundled
         guard let url else { return }
+        accessUntil = .distantPast
         web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
     }
     @discardableResult
@@ -73,12 +75,28 @@ final class WebHostController: UIViewController, WKScriptMessageHandlerWithReply
     // links open in Safari, never inside the app
     func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if let u = a.request.url, u.scheme == "http" || u.scheme == "https" { UIApplication.shared.open(u); decisionHandler(.cancel); return }
-        decisionHandler(.allow)
+        decisionHandler(a.request.url?.isFileURL == true ? .allow : .cancel)
     }
 
     // MARK: bridge
     func userContentController(_ uc: WKUserContentController, didReceive msg: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
+
+        guard msg.frameInfo.isMainFrame, msg.frameInfo.request.url?.isFileURL == true else { replyHandler(nil, "untrusted frame"); return }
         guard let m = msg.body as? [String: Any], let op = m["op"] as? String else { replyHandler(nil, "bad message"); return }
+        if op == "license" {
+            let code = m["code"] as? String
+            let key = m["key"] as? String
+            Task { @MainActor in
+                let result = await MobileLicense.verify(code: code, key: key)
+                let previous = accessUntil > Date()
+                accessUntil = min(MobileLicense.deadline(result) ?? .distantPast, Date().addingTimeInterval(90))
+                if previous != (accessUntil > Date()) { WidgetCenter.shared.reloadAllTimelines() }
+                replyHandler(result, nil)
+            }
+            return
+        }
+        guard accessUntil > Date(), m["key"] as? String != "mm-license-owner" else { replyHandler(nil, "license required"); return }
+
         let d = Store.defaults
         switch op {
         case "load":
