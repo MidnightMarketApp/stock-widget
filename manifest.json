@@ -1,6 +1,6 @@
 {
-  "version": 74,
-  "name": "1.14.9",
+  "version": 76,
+  "name": "1.14.11",
   "files": [
     {
       "path": "assets/bot-avatar.png",
@@ -156,7 +156,7 @@
     },
     {
       "path": "package.json",
-      "sha256": "34a1d6f90db80af00400657e177968ee450d2db8a171eb8b358188f758f7be76"
+      "sha256": "145cd84a87ec8146aba107e3284d6b1f5af994c40c641fd1bc2476786855068d"
     },
     {
       "path": "preload.js",
@@ -184,7 +184,7 @@
     },
     {
       "path": "src/index.html",
-      "sha256": "54a9f39a4bd795c2d0bf06e35b2f0e2c632e15760653e820385724140e86dabc"
+      "sha256": "09972a8e51ad0aa1669f7c07cf294d3bee3a022061271f5190e80ae48a585ebc"
     },
     {
       "path": "src/insights.js",
@@ -196,11 +196,11 @@
     },
     {
       "path": "src/renderer.js",
-      "sha256": "23f5deade7a2469fb7a72076f4145e8c107d6d331e56ddff8ae709862de00c85"
+      "sha256": "6d6584f675c91ab9a479da102357f20029cb8d25604884073834732bc10b351a"
     },
     {
       "path": "src/styles.css",
-      "sha256": "fff3762ee41eb5cd1e8803fc08920d750b883ed80e0841c6af81ab1382775f46"
+      "sha256": "5455c4dbe9478de3c860963e8452854bd634bcbd9dad8d75537f48217004e1d8"
     },
     {
       "path": "src/ws-lite.js",
@@ -208,7 +208,7 @@
     },
     {
       "path": "src/account.html",
-      "sha256": "f0510692ac98f8447134e139bf737bde471da966a6dd85e8b317278607f6f7a6"
+      "sha256": "309c78f9826739a162b7ba363842797adaf0b06a2c03960185aef2c9b0feb753"
     },
     {
       "path": "src/account-preload.js",
@@ -216,11 +216,11 @@
     },
     {
       "path": "src/account-styles.css",
-      "sha256": "46f0149c8d5cd9e0372a2f991a72f528e8036cc2b6db8ba0a8ca714af68cd494"
+      "sha256": "01a788b198639e6052196ac253ebcb987d45e293fd0af137424f64e6d8f9e3e5"
     },
     {
       "path": "src/account-renderer.js",
-      "sha256": "cc5bcce8ea72bfe3b793501b75af15534e80ee3cf703802908602c57bf873242"
+      "sha256": "81aa94e38af953dd872dc8a943da1a4929ef9315d0f9f0502b5c88f67f0da36f"
     },
     {
       "path": "src/gate.html",
@@ -240,7 +240,7 @@
     },
     {
       "path": "main.js",
-      "sha256": "593ddb5df17a7a47c7212dbaf788fd8e2d4bd4bb3a8f90a45cb5f470cf4f0098"
+      "sha256": "da8dbf3e485481de4a0d46148d6a8dbe3ba4835d3573bf01a85683c04514ecbb"
     }
   ]
 }

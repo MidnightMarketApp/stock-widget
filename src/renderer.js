@@ -2094,8 +2094,18 @@ $('acctTitle').onclick=async()=>{
   $('setPortfolioName').select();
 };
 let openedHoldings=false;
+const positionsSnapshot = new Set();
+if (!api.importActivity) $('importAct').closest('.trade-box').hidden=true;
+function previewPositions(current, incoming, account) {
+  const old = new Map(current.map(h=>[h.symbol,Number(h.shares)]));
+  const next = new Map(incoming.map(h=>[h.symbol,h.shares]));
+  return [...new Set([...old.keys(),...next.keys()])].filter(sym=>old.get(sym)!==next.get(sym))
+    .map(sym=>ACCT_LABEL[account]+' '+sym+' '+(old.get(sym)||0)+' → '+(next.get(sym)||0));
+}
 async function openEditor(tab, page) {
   openedHoldings=false;
+  positionsSnapshot.clear();
+  $('trMsg').textContent='';
   $('setPortfolioName').value=cleanPortfolioName(store.portfolioName);
   $('setPortfolioName').placeholder=portfolioTitle('');
   previewPortfolioName();
@@ -2216,6 +2226,7 @@ async function closeEditor() {
     results[tab] = r.out;
   }
   store=await api.setStore({...settingsPatch(),
+    ...(api.importActivity ? {positionsSnapshot:[...positionsSnapshot]} : {}),
     accounts:{individual:results.individual,roth:results.roth},watchlist:results.watch});
   const keep = new Set(allSymbols());
   for (const k of Object.keys(quotes)) if (!keep.has(k)) delete quotes[k];
@@ -2380,13 +2391,16 @@ $('importFid').onclick = async () => {
     const b = bucketFor(g.name, r.groups.length === 1);
     incoming[b] = mergeHoldings(incoming[b] || [], g.holdings);
   }
-  const parts = [];
-  for (const b of Object.keys(incoming)) { drafts[b] = incoming[b]; parts.push(`${incoming[b].length} ${ACCT_LABEL[b]}`); }
-  const kept = Object.keys(ACCT_LABEL).filter(b => !incoming[b]);
+  const changes = Object.keys(incoming).flatMap(a=>previewPositions(drafts[a],incoming[a],a));
+  for (const a of Object.keys(incoming)) {
+    drafts[a]=incoming[a];
+    positionsSnapshot.add(a);
+  }
   showEdAccount(incoming[edAcct] ? edAcct : Object.keys(incoming)[0]);
-  msg.className = 'ed-msg ok';
-  msg.textContent = `Imported ${parts.join(' and ')} positions from ${r.file}.` +
-    (kept.length ? ` ${kept.map(k => ACCT_LABEL[k]).join(', ')} unchanged.` : '') + ' Press Done to save.';
+  const tabs=Object.keys(incoming).map(a=>ACCT_LABEL[a]).join(' and ');
+  msg.className='ed-msg ok';
+  msg.textContent=(changes.length ? changes.slice(0,5).join(' · ')+(changes.length>5?' · '+(changes.length-5)+' more':'') :
+    'Share counts match.')+' Review the full list above. Done replaces '+tabs+' with these positions.';
 };
 
 // ---------- buy/sell history import ----------
@@ -2422,7 +2436,8 @@ function rollDrafts(before) {
     drafts[a]=drafts[a].flatMap(h=>{
       const old=saved.get(h.symbol), changed=unused.get(h.symbol);
       unused.delete(h.symbol);
-      if (!old || +old.shares!==+h.shares || +(old.cost||0)!==+(h.cost||0)) return [h];
+      if (!old || +old.shares!==+h.shares) return [h];
+      if (changed && String(old.cost??'')!==String(h.cost??'')) return [{...changed,cost:h.cost}];
       return changed ? [{...changed}] : [];
     });
     for (const h of unused.values()) if (!saved.has(h.symbol)) drafts[a].push({...h});
@@ -2432,6 +2447,16 @@ const afterTrades = () => { pcSeqKey=''; updateTradeStat(); histKey = ''; pcHove
 $('importAct').onclick = async () => {
   const msg = $('trMsg'); msg.className = 'ed-msg'; msg.textContent = '';
   stashRows();
+  const modified=Object.keys(ACCT_LABEL).some(a=>{
+    const checked=validate(drafts[a],false);
+    if (checked.problems.length || previewPositions(checked.out,store.accounts[a],a).length) return true;
+    const saved=new Map(store.accounts[a].map(h=>[h.symbol,h.cost??null]));
+    return checked.out.some(h=>saved.get(h.symbol)!==h.cost);
+  });
+  if (positionsSnapshot.size || modified) {
+    msg.textContent='Save the changes above with Done before importing history.';
+    return;
+  }
   const before=store.accounts;
   const r = await api.importActivity(edAcct !== 'watch' ? edAcct : store.activeAccount);
   if (!r || r.canceled) return;
@@ -2439,7 +2464,8 @@ $('importAct').onclick = async () => {
   store = r.store;
   rollDrafts(before);
   showEdAccount(edAcct);
-  msg.className = 'ed-msg ok'; msg.textContent = r.summary + '. Your charts now use it.';
+  msg.className = 'ed-msg'+(/^Updated shares/.test(r.summary)?' ok':' info');
+  msg.textContent = r.summary;
   afterTrades();
 };
 $('clearAct').onclick = async () => {
@@ -2586,15 +2612,21 @@ api.on('ui:account', switchAccount);
 api.on('ui:preset', (b) => { api.setBounds({ ...b, keepOnScreen: true }); showSize(b.width, b.height); });
 api.on('ui:toast', (t) => { toast(t); if ($('suVer') && /^(Up to date|Update check failed|Updated)/.test(String(t))) $('suVer').textContent = String(t); });
 api.on('ui:settings', (s) => { store = s; applyLayout(); render(); });
-api.on('ui:imported', ({ store: s, summary }) => {
+api.on('ui:imported', ({ store: s, summary, activity=false }) => {
   const before = store && store.accounts;
   store = s;
-  if (/buys and sells|payout/.test(summary || '')) afterTrades();
-  if (overlay === 'edit' && (!/buys and sells/.test(summary || '') || /^Synced/.test(summary || ''))) {   // keep the editor in sync with the new holdings
+  if (activity) {
+    afterTrades();
+    if(overlay==='edit') {
+      $('trMsg').className='ed-msg'+(/^Updated shares/.test(summary)?' ok':' info');
+      $('trMsg').textContent=summary;
+    }
+  }
+  if (overlay === 'edit' && !activity) {   // keep the editor in sync with the new holdings
     drafts.individual = (store.accounts.individual || []).map(h => ({ ...h }));
     drafts.roth = (store.accounts.roth || []).map(h => ({ ...h }));
     showEdAccount(edAcct);
-  } else if (overlay === 'edit' && /buys and sells/.test(summary || '')) {   // a history file from Downloads moved your shares: Done keeps the new ones
+  } else if (overlay === 'edit' && activity) {   // a history file from Downloads moved your shares: Done keeps the new ones
     stashRows(); rollDrafts(before); showEdAccount(edAcct);
   }
   histKey = '';

@@ -282,6 +282,10 @@ function parseFidelityPositions(text) {
   const iSym = col(/^symbol$/), iQty = col(/^quantity$/), iAvg = col(/average cost basis/),
         iTot = col(/cost basis total/), iType = col(/^type$/), iAcct = col(/^account name$/);
   if (iQty < 0) throw new Error('No "Quantity" column found.');
+  if (head.some(h => /^(run date|trade date|settlement date|action|transaction type|status|order\b.*|date placed|filled\b.*|execution\b.*|side|buy\/sell)$/i.test(h)))
+    throw new Error('This looks like activity or orders. Choose the current Positions CSV to replace holdings.');
+  if (iAvg < 0 && iTot < 0 && !head.some(h => /^(current value|last price|market value|average cost|cost basis)( \(\$\))?$/.test(h)))
+    throw new Error('Choose the full Fidelity Positions CSV with current balances or cost basis.');
 
   const out = new Map(); // account name -> Map(symbol -> agg)
   for (const r of rows.slice(hi + 1)) {
@@ -323,16 +327,25 @@ function parseFidelityActivity(text) {
   const iDate = col(/^run date$/), iAct = col(/^action$/), iSym = col(/^symbol$/), iQty = col(/^quantity$/),
         iPrice = col(/^price( \(\$\))?$/), iAcct = col(/^account( name)?$/), iNum = col(/^account number$/), iDesc = col(/description/), iAmt = col(/^amount( \(\$\))?$/);
   if (iQty < 0 || iSym < 0) throw new Error('No "Symbol" or "Quantity" column found.');
+  const status = col(/^(status|order status)$/);
   const out = [], divs = [];
+  out.excluded = 0;
   out.divs = divs;
   for (const r of rows.slice(hi + 1)) {
     const m = String(r[iDate] || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-    if (!m) continue;                                                          // footer text
+    if (!m) continue;
+    const day = m[3]+'-'+m[1].padStart(2,'0')+'-'+m[2].padStart(2,'0');
+    const stamp = Date.parse(day+'T00:00:00Z');
+    if (!Number.isFinite(stamp) || new Date(stamp).toISOString().slice(0,10)!==day) { out.excluded++; continue; }
     const sym = String(r[iSym] || '').trim().toUpperCase();
     if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(sym) || sym.endsWith('**')) continue;   // cash, money market, options, CUSIPs
     const act = String(r[iAct] || '').trim();
     if (/money market|core position/i.test(act + ' ' + (iDesc >= 0 ? r[iDesc] : '')) || /^[A-Z]{3}XX$/.test(sym)) continue;   // cash sweep (SPAXX etc.)
     if (/split/i.test(act)) continue;                                          // chart prices are already split-adjusted
+    if (/\b(pending|open order|cancel(?:led|ed)?|rejected|expired|unfilled|reversal|correction|short sale|sold short|buy to cover)\b/i.test(act) ||
+        (status>=0 && !/^(filled|executed|completed|settled|posted)$/i.test(String(r[status]||'').trim()))) {
+      out.excluded++; continue;
+    }
     let qty = num(r[iQty]);
     if (/dividend received|interest earned|cap gain/i.test(act) && iAmt >= 0 && num(r[iAmt]) > 0) {   // cash dividends, for the dividend tracker
       const kind = /cap gain/i.test(act) ? 'Capital gain' : /interest/i.test(act) ? 'Interest' : 'Dividend';
@@ -340,7 +353,8 @@ function parseFidelityActivity(text) {
         acct: [iAcct >= 0 ? r[iAcct] : '', iNum >= 0 ? r[iNum] : ''].join(' ').trim(), num: iNum >= 0 ? String(r[iNum] || '').trim() : '' });
       continue;
     }
-    if (!qty) continue;                                                        // fees, interest
+    if (!qty || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(String(r[iQty]).replace(/,/g,'').trim()) || !+qty.toFixed(6)) { out.excluded++; continue; }
+    if (!/^(?:YOU )?(?:BOUGHT|SOLD|BUY|SELL|REDEMPTION|REINVEST(?:MENT|ED)?)\b/i.test(act)) { out.excluded++; continue; }
     if (/\bsold\b|\bsell\b|redemption/i.test(act)) qty = -Math.abs(qty);   // some exports list sells as positive
     else if (/\bbought\b|\bbuy\b|reinvest/i.test(act)) qty = Math.abs(qty);
     out.push({ d: `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`, sym, qty: +qty.toFixed(6), price: iPrice >= 0 ? num(r[iPrice]) : null,
@@ -353,67 +367,176 @@ function parseFidelityActivity(text) {
 // account -> its holdings (as JSON) from just before a history file moved the shares forward.
 // A screen that was already open can send that exact old list back when you press Done; it must not undo the buys.
 const rolledFrom = {};
-function applyTrades(list, fallback) {
-  const preserveUnnumbered=typeof accountDesktop!=='undefined'&&accountDesktop;
-  const receipts = list.divs || [];
-  const single = ![...list, ...receipts].some(t => t.acct);
-  const bucket = (a) => /roth/i.test(a) ? 'roth' : /individual|brokerage|joint/i.test(a) ? 'individual' : (single ? fallback : 'individual');
-  const add = list.map(t => ({ d: t.d, sym: t.sym, qty: t.qty, price: t.price, amt: t.amt, act: t.act, n: t.num || '', a: bucket(t.acct) }));
-  const dAdd = receipts.map(t => ({ d:t.d, sym:t.sym, amt:t.amt, n:t.num || '', a:bucket(t.acct), kind:t.kind || 'Payout' }));
-  if (!add.length && !dAdd.length) return null;
-  const span = {};
-  for (const t of add) { const x = span[t.a] || (span[t.a] = { lo: t.d, hi: t.d }); if (t.d < x.lo) x.lo = t.d; if (t.d > x.hi) x.hi = t.d; }
-  // a different Fidelity account number for the same tab means a different person's history: drop the old one entirely
-  const nums = {}; for (const t of add) if (t.n) (nums[t.a] = nums[t.a] || new Set()).add(t.n);
-  const keep = (data.trades || []).filter(t => !(span[t.a] && t.d >= span[t.a].lo && t.d <= span[t.a].hi))
-    .filter(t => !((!preserveUnnumbered||t.n) && nums[t.a] && !nums[t.a].has(t.n || '')));
-  data.trades = [...keep, ...add].sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
-  // Dividend-only downloads replace payouts independently of trades. A payout
-  // outside the file's trade dates must not be duplicated on a second import.
-  const dSpan = {}, dNums = {...nums};
-  for (const t of dAdd) {
-    const x = dSpan[t.a] ||= { lo:t.d, hi:t.d };
-    if (t.d < x.lo) x.lo = t.d;
-    if (t.d > x.hi) x.hi = t.d;
-    if (t.n) (dNums[t.a] ||= new Set()).add(t.n);
-  }
-  data.dividends = [...(data.dividends || []).filter(t => {
-    const x = dSpan[t.a];
-    return !(x && t.d >= x.lo && t.d <= x.hi) && ((preserveUnnumbered&&!t.n) || !dNums[t.a] || dNums[t.a].has(t.n || ''));
-  }), ...dAdd].sort((a,b) => a.d.localeCompare(b.d));
-  if (!add.length) {
-    save();
-    return `Imported ${dAdd.length} payout${dAdd.length === 1 ? '' : 's'}`;
-  }
-  // buys and sells newer than your last positions update change your share counts (so the history file alone keeps you current)
-  const changed = [];
-  for (const a of Object.keys(span)) {
-    const asOf = (data.holdingsAsOf || {})[a];
-    if (!asOf) { (data.holdingsAsOf = data.holdingsAsOf || {})[a] = span[a].hi; continue; }   // first import: assume positions are current
-    const newer = add.filter(t => t.a === a && t.d > asOf).sort((a,b) => a.d.localeCompare(b.d));
-    if (!newer.length) continue;
-    const list2 = (data.accounts[a] || []).map(h => ({ ...h }));
-    for (const t of newer) {
-      let h = list2.find(x => x.symbol === t.sym);
-      if (!h) { h = { symbol: t.sym, shares: 0, cost: null }; list2.push(h); }
-      const before = +h.shares || 0, after = Math.max(0, +(before + t.qty).toFixed(6));
-      if (t.qty > 0 && h.cost != null && h.cost !== '' && after > 0 && !/reinvest/i.test(t.act || ''))   // re-average a cost you typed in
-        h.cost = +(((+h.cost) * before + (t.amt != null ? -t.amt : t.qty * (+t.price || 0))) / after).toFixed(4);
-      h.shares = after;
-      changed.push(`${t.qty > 0 ? '+' : ''}${t.qty} ${t.sym}`);
+// Included verbatim in the desktop main process and native iPhone web host.
+// A snapshot date is inclusive. A date reached by importing fills is not a
+// snapshot: another fill on that day, or between those dates, can arrive later.
+function applyTrades(first, fallback, rest = []) {
+  const batches = [first, ...rest];
+  const accounts = ['individual', 'roth'];
+  const label = a => a === 'roth' ? 'Roth IRA' : 'Individual';
+  const asOf = { ...data.holdingsAsOf };
+  const floor = { ...data.activitySince };
+  const prior = data.trades || [];
+  const cash = data.dividends || [];
+  const cutoff = {}, recent = [], received = [], incoming = [], ids = {};
+  let excluded = 0, ambiguous = false;
+
+  // An export may contain both accounts. A single unidentified account
+  // belongs to the selected tab. Do not infer a tab from an account number.
+  for (const batch of batches) {
+    const rows = [...batch, ...(batch.divs || [])];
+    const single = new Set(rows.map(t => t.acct)).size === 1;
+    const account = t => /roth/i.test(t.acct) ? 'roth' :
+      /individual|brokerage|joint/i.test(t.acct) ? 'individual' :
+      single && fallback === 'roth' ? 'roth' : 'individual';
+    const file = { fills: [], payouts: [] };
+    excluded += batch.excluded || 0;
+    for (const t of batch) {
+      const a = account(t);
+      const row = {a, d:t.d, sym:t.sym, qty:t.qty, price:t.price, amt:t.amt, act:t.act, n:t.num || ''};
+      file.fills.push(row);
+      if (row.n) (ids[a] ||= new Set()).add(row.n);
+      if (t.d > (cutoff[a] || '')) cutoff[a] = t.d;
     }
-    rolledFrom[a] = JSON.stringify(data.accounts[a] || []);   // the list before this roll-forward (see store:set)
-    data.accounts[a] = list2.filter(h => h.shares > 0);
-    data.holdingsAsOf[a] = newer.reduce((m, t) => t.d > m ? t.d : m, asOf);
+    for (const t of batch.divs || []) {
+      file.payouts.push({a:account(t), d:t.d, sym:t.sym, amt:t.amt, n:t.num || '', kind:t.kind || 'Payout'});
+    }
+    incoming.push(file);
   }
+  if (!Object.keys(cutoff).length && !incoming.some(f => f.payouts.length)) return null;
+
+  // Multiple Fidelity accounts can share one tab. An export of just one
+  // must not erase the others' receipts or rewind the snapshot date.
+  // Identity hints stay on-device. A restored history has no numbers.
+  for (const a of Object.keys(ids)) {
+    const known = prior.filter(t => t.a===a && t.n);
+    if (known.length && !known.some(t => ids[a].has(t.n))) {
+      return 'No changes. The account in this file differs from your saved '+label(a)+' history. Check the account or import a combined report.';
+    }
+  }
+  const trades = prior.map(t=>({...t})), payouts = cash.slice();
+  const uncertain = new Set();
+  for (const a of Object.keys(cutoff)) {
+    if (!asOf[a]) {
+      asOf[a] = cutoff[a];
+      floor[a] = asOf[a];
+      uncertain.add(a);
+    } else if (!floor[a] || floor[a] > asOf[a]) {
+      // A legacy date cannot tell us whether the user already entered these
+      // shares. Never replay it automatically when upgrading.
+      floor[a] = asOf[a];
+    }
+  }
+
+  // Match occurrence counts per file. Two identical fills in the same
+  // export count twice, but importing that export again adds nothing.
+  // Keep rows omitted by a partial report, including inside its date span.
+  // The same fill may return without account number, price or fee detail.
+  const index = (rows, key) => {
+    const map = new Map();
+    for (const row of rows) {
+      const k = key(row);
+      if (!map.has(k)) map.set(k, []);
+      map.get(k).push(row);
+    }
+    return map;
+  };
+  const side = t => [t.a,t.d,t.sym,Math.sign(t.qty),/reinvest/i.test(t.act)].join('|');
+  const fillKey = t => side(t) + '|' + t.qty;
+  const payoutKey = t => [t.a,t.d,t.sym,t.amt,/capital/i.test(t.kind)].join('|');
+  const seen = index(trades, fillKey), paid = index(payouts, payoutKey);
+  for (const file of incoming) {
+    const merge = (rows, key, known, all, added) => {
+      for (const [k, group] of index(rows, key)) {
+        const old = known.get(k) || [];
+        if (group.length <= old.length) {
+          if (key === fillKey && group.some(t => t.price != null &&
+              !old.some(u => u.price == null || u.price === t.price))) ambiguous = true;
+          continue;
+        }
+        // Prefer exact matches before allowing a changed price/fee on an
+        // existing row. A richer re-export alone must not increase shares.
+        const outstanding = group.slice();
+        for (const t of old) {
+          const i = outstanding.findIndex(u => u.price === t.price && u.amt === t.amt);
+          outstanding.splice(i < 0 ? 0 : i, 1);
+        }
+        known.set(k, old.concat(outstanding));
+        for (const t of outstanding) { all.push(t); added.push(t); }
+      }
+    };
+    merge(file.fills, fillKey, seen, trades, recent);
+    merge(file.payouts, payoutKey, paid, payouts, received);
+  }
+  const byDate = (a,b) => a.d.localeCompare(b.d);
+  const changes = [], unresolved = new Set();
+  const round = n => +n.toFixed(6);
+  for (const a of Object.keys(cutoff)) {
+    const prev = data.accounts?.[a] || [];
+    const next = new Map(prev.map(h => [h.symbol,{...h}]));
+    const touched = new Set();
+    // Downloads can be newest first. Cover same-day sales with purchases
+    // before checking for negative holdings.
+    const pending = trades.filter(t => t.a===a && t.pendingShares && t.d>floor[a]);
+    const sorted = pending.concat(recent.filter(t => t.a === a))
+      .sort((u,v) => byDate(u,v) || Math.sign(v.qty)-Math.sign(u.qty));
+    // Apply all new fills for one ticker together or leave them pending.
+    // A later export can contain the missing buy that covers an earlier sale.
+    const balance = new Map(), blocked = new Set();
+    for (const t of sorted) {
+      if (t.d <= floor[a]) continue;
+      const qty = round((balance.get(t.sym) ?? next.get(t.sym)?.shares ?? 0) + t.qty);
+      if (qty < 0) blocked.add(t.sym);
+      balance.set(t.sym,qty);
+    }
+    for (const t of sorted) {
+      if (t.d <= floor[a]) { uncertain.add(a); continue; }
+      if (blocked.has(t.sym)) { t.pendingShares=true; unresolved.add(t.sym); continue; }
+      delete t.pendingShares;
+      const h = next.get(t.sym) || {symbol:t.sym,shares:0,cost:null};
+      const before = h.shares, after = round(before + t.qty);
+      if (t.qty > 0 && !/reinvest/i.test(t.act || '')) {
+        const spent = t.amt < 0 ? -t.amt : t.price > 0 ? t.qty*t.price : null;
+        h.cost = (before === 0 || h.cost != null) && spent != null ?
+          +(((h.cost || 0)*before + spent)/after).toFixed(4) : null;
+      }
+      h.shares = after;
+      if (after) next.set(t.sym, h); else next.delete(t.sym);
+      touched.add(t.sym);
+    }
+    asOf[a] = cutoff[a] > asOf[a] ? cutoff[a] : asOf[a];
+    if (!touched.size) continue;
+    rolledFrom[a] = JSON.stringify(prev);
+    data.accounts[a] = [...next.values()];
+    for (const sym of touched) {
+      const before = prev.find(h => h.symbol === sym)?.shares || 0;
+      const after = next.get(sym)?.shares || 0;
+      if (before !== after) changes.push(label(a)+' '+sym+' '+before+' → '+after);
+    }
+  }
+  data.trades = trades.sort(byDate);
+  data.dividends = payouts.sort(byDate);
+  data.holdingsAsOf = asOf;
+  data.activitySince = floor;
   save();
-  if (changed.length) { syncDiscord(false).catch(() => {}); if (bot) bot.syncOwner(); }
-  const lo = add.reduce((m, t) => t.d < m ? t.d : m, add[0].d);
-  const accts = Object.keys(span).map(a => a === 'roth' ? 'Roth IRA' : 'Individual').join(' and ');
-  if (changed.length) return `Updated your shares (${changed.slice(0, 4).join(', ')}${changed.length > 4 ? '…' : ''}) and imported ${add.length} buys and sells since`
-    + ` ${new Date(lo + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
-  return `Imported ${add.length} buys and sells (${accts}) since ${new Date(lo + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
+  if (changes.length) { syncDiscord(false).catch(() => {}); if (bot) bot.syncOwner(); }
+  const parts = [changes.length ? 'Updated shares · '+changes.slice(0,4).join(', ')+(changes.length>4?'…':'.') : 'Share counts unchanged.'];
+  if (recent.length || received.length) {
+    parts.push('Added '+[recent.length && recent.length+' trade'+(recent.length===1?'':'s'),
+      received.length && received.length+' payout'+(received.length===1?'':'s')].filter(Boolean).join(' and ')+' to history.');
+  } else if (!ambiguous) parts.push('Already in history.');
+  if (excluded) parts.push('Skipped '+excluded+' unsupported or unfilled rows.');
+  if (unresolved.size) {
+    parts.push('Sales exceed available shares for '+[...unresolved].slice(0,4).join(', ')+'. Import the missing purchases or current Positions CSV.');
+  } else if (ambiguous) {
+    parts.push('Some same-day trades look alike. Import the full day together or check your Positions CSV.');
+  } else if (uncertain.size || (!changes.length && Object.keys(cutoff).length)) {
+    parts.push(uncertain.size ? 'Some trades may already be in your holdings. Compare with a current Positions CSV.' :
+      'If shares are missing, compare with a current Positions CSV.');
+  }
+  return parts.join(' ');
 }
+
 widgetIPC.handle('import:activity', async (_e, fallback) => {
   const r = await dialog.showOpenDialog(win, {
     title: 'Choose your Fidelity history CSV files (you can pick several)',
@@ -422,36 +545,23 @@ widgetIPC.handle('import:activity', async (_e, fallback) => {
     properties: ['openFile', 'multiSelections']
   });
   if (r.canceled || !r.filePaths.length) return { canceled: true };
-  // each file only replaces its own dates, so several 90-day downloads stack into one long history
-  let files = 0, trades = 0, payouts = 0;
-  const bad = [], batches = [], initial = { ...(data.holdingsAsOf || {}) };
+  const batches = [];
   for (const f of r.filePaths) {
     try {
       const list = parseFidelityActivity(fs.readFileSync(f, 'utf8'));
-      if (!list.length && !list.divs.length) { bad.push(path.basename(f)); continue; }
-      batches.push(list);
-    } catch { bad.push(path.basename(f)); }
+      if (list.length || list.divs.length) batches.push(list);
+    } catch {}
   }
-  if (!batches.length) return { error: 'No trades or payouts found. Choose a Fidelity activity history CSV.' };
-  // Apply chronologically. First-time imports assume the positions already
-  // represent the latest snapshot, even when several files are selected.
-  const latest = list => list.reduce((d,t) => t.d>d ? t.d : d,'');
-  batches.sort((a,b) => latest(a).localeCompare(latest(b)));
-  const firstAsOf = {};
-  for (const list of batches) {
-    for (const a of ACCOUNTS) if (!initial[a]) delete (data.holdingsAsOf || {})[a];
-    applyTrades(list, ACCOUNTS.includes(fallback) ? fallback : 'individual');
-    for (const a of ACCOUNTS) if (!initial[a] && data.holdingsAsOf?.[a] > (firstAsOf[a] || '')) firstAsOf[a] = data.holdingsAsOf[a];
-    files++; trades += list.length; payouts += list.divs.length;
-  }
-  data.holdingsAsOf = { ...(data.holdingsAsOf || {}), ...firstAsOf };
-  save();
-  const all = data.trades || [];
-  const since = all.length ? new Date(all[0].d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
-  const counts = [trades && `${trades} buys and sells`, payouts && `${payouts} payout${payouts === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
-  return { summary: `Imported ${counts} from ${files} file${files > 1 ? 's' : ''}` + (since ? `. History starts ${since}` : '') + (bad.length ? ` (skipped ${bad.join(', ')})` : ''), store: publicData() };
+  if (!batches.length) return {error:'No completed trades or payouts found. Choose Fidelity Activity & Orders → History, or use a current Positions CSV to update shares.'};
+  const summary = applyTrades(batches[0], fallback, batches.slice(1));
+  const skipped = r.filePaths.length - batches.length;
+  return {summary:summary+(skipped ? ' Skipped '+skipped+' file(s).' : ''), store:publicData()};
 });
-widgetIPC.handle('trades:clear', () => { data.trades = []; data.dividends = []; data.holdingsAsOf = {}; save(); return publicData(); });
+widgetIPC.handle('trades:clear', () => {
+  data.trades = []; data.dividends = []; data.holdingsAsOf = {}; data.activitySince = {};
+  for (const a of ACCOUNTS) delete rolledFrom[a];
+  save(); return publicData();
+});
 
 widgetIPC.handle('import:fidelity', async () => {
   const r = await dialog.showOpenDialog(win, {
@@ -495,7 +605,7 @@ function autoImportFile(full) {
     try { summary = applyTrades(parseFidelityActivity(text), ACCOUNTS.includes(data.activeAccount) ? data.activeAccount : 'individual'); } catch { return; }
     if (!summary) return;
     data.lastAutoImport = sig; save();
-    send('ui:imported', { store: publicData(), summary });
+    send('ui:imported', { store: publicData(), summary, activity:true });
     try { if (Notification.isSupported()) new Notification({ title: APP_NAME, body: summary + ` (${path.basename(full)})` }).show(); } catch {}
     return;
   }
@@ -512,7 +622,10 @@ function autoImportFile(full) {
     incoming[b] = mergeInto(incoming[b] || [], g.holdings);
   }
   data.accounts = { ...data.accounts, ...incoming };
-  data.holdingsAsOf = { ...(data.holdingsAsOf || {}) }; for (const b of Object.keys(incoming)) data.holdingsAsOf[b] = todayET();
+  data.holdingsAsOf = { ...(data.holdingsAsOf || {}) }; for (const b of Object.keys(incoming)) {
+    data.holdingsAsOf[b] = todayET();
+    delete data.activitySince?.[b]; delete rolledFrom[b];
+  }
   data.lastAutoImport = sig;
   save();
   const parts = Object.keys(incoming).map(b => `${incoming[b].length} ${b === 'roth' ? 'Roth IRA' : 'Individual'}`);
@@ -938,16 +1051,30 @@ widgetIPC.handle('store:get', () => {
 widgetIPC.handle('store:set', (_e, patch) => {
   const { alpacaSecretEnc, alpacaSecretPlain, alpacaKeyId, hasAlpaca, botTokenEnc, xBearerEnc, discordLink, botState,
           botEnabled, botHasToken, botHasX, discordLinked, ...safe } = patch || {};  // secrets only via their own handlers
-  if (safe.accounts) {
-    safe.accounts = { ...safe.accounts };
-    for (const a of ACCOUNTS) if (rolledFrom[a] && safe.accounts[a] && JSON.stringify(safe.accounts[a]) === rolledFrom[a]) safe.accounts[a] = data.accounts[a];
-  }
-  const accountsChanged = safe.accounts && JSON.stringify(safe.accounts) !== JSON.stringify(data.accounts);
+  const snapshots = Array.isArray(safe.positionsSnapshot) ? safe.positionsSnapshot : [];
+  delete safe.positionsSnapshot;
+  delete safe.holdingsAsOf;
+  delete safe.activitySince;
   const prevAccounts = data.accounts || {};
+  if (safe.accounts) {
+    safe.accounts = { ...prevAccounts, ...safe.accounts };
+    const sizes = rows => JSON.stringify((rows||[]).map(h=>[h.symbol,+h.shares]).sort((a,b)=>a[0].localeCompare(b[0])));
+    const through = {...data.holdingsAsOf}, since = {...data.activitySince};
+    for (const a of ACCOUNTS) {
+      const snapshot = snapshots.includes(a);
+      if (!snapshot && rolledFrom[a] === JSON.stringify(safe.accounts[a])) safe.accounts[a]=prevAccounts[a];
+      if (snapshot || sizes(safe.accounts[a])!==sizes(prevAccounts[a])) {
+        through[a]=todayET();
+        delete since[a];
+      }
+      delete rolledFrom[a];
+    }
+    safe.holdingsAsOf = through;
+    safe.activitySince = since;
+  }
+  const accountsChanged = safe.accounts && JSON.stringify(safe.accounts) !== JSON.stringify(prevAccounts);
   data = { ...data, ...safe };
   if (accountsChanged) {
-    data.holdingsAsOf = { ...(data.holdingsAsOf || {}) };
-    for (const a of ACCOUNTS) if (JSON.stringify((safe.accounts || {})[a]) !== JSON.stringify(prevAccounts[a])) data.holdingsAsOf[a] = todayET();
     syncDiscord(false).catch(() => {}); if (bot) bot.syncOwner();
   }
   if ('discordShareReturns' in safe) syncDiscord(true).catch(() => {});
@@ -2142,6 +2269,7 @@ accountHost=registerMidnightAccount({license,discord,config:{"url": "https://lxg
   notify:msg=>send('ui:toast',msg),
   commit:next=>{
     if(!license.valid())throw Error('denied');
+    delete next.activitySince;
     clearTimeout(saveTimer);
     const target=storePath(),tmp=target+'.'+require('node:crypto').randomUUID()+'.tmp';
     try {

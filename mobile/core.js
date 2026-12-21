@@ -346,6 +346,10 @@ function parseFidelityPositions(text) {
   const iSym = col(/^symbol$/), iQty = col(/^quantity$/), iAvg = col(/average cost basis/),
         iTot = col(/cost basis total/), iType = col(/^type$/), iAcct = col(/^account name$/);
   if (iQty < 0) throw new Error('No "Quantity" column found.');
+  if (head.some(h => /^(run date|trade date|settlement date|action|transaction type|status|order\b.*|date placed|filled\b.*|execution\b.*|side|buy\/sell)$/i.test(h)))
+    throw new Error('This looks like activity or orders. Choose the current Positions CSV to replace holdings.');
+  if (iAvg < 0 && iTot < 0 && !head.some(h => /^(current value|last price|market value|average cost|cost basis)( \(\$\))?$/.test(h)))
+    throw new Error('Choose the full Fidelity Positions CSV with current balances or cost basis.');
   const out = new Map();
   for (const r of rows.slice(hi + 1)) {
     const sym = (r[iSym] || '').trim().toUpperCase();

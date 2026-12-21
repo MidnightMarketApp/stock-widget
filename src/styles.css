@@ -1191,3 +1191,6 @@ html:not(.mobile) .mobile-only { display: none !important; }
   color: var(--text); padding: 7px 9px; font: inherit; font-size: 12.5px; outline: none; }
 #reportText:focus { border-color: var(--accent); }
 .theme-oled #reportText { background: #141414; }
+
+.ed-msg.info { color:var(--label); }
+#trMsg,#edMsg { line-height:1.45; overflow-wrap:anywhere; }

@@ -285,13 +285,13 @@
           <div id="edRows"></div>
           <div class="ed-actions">
             <button id="addRow" class="link-btn">+ Add stock</button>
-            <button id="importFid" class="link-btn" title="Fidelity.com → Positions → Download (CSV)">⤓ Import from Fidelity CSV</button>
+            <button id="importFid" class="link-btn" title="Fidelity.com → Positions → Download (CSV)">⤓ Import Positions CSV</button>
           </div>
-          <p id="edMsg" class="ed-msg"></p>
+          <p id="edMsg" role="status" class="ed-msg"></p>
           <p class="fine desk-only">Tip: download your positions from Fidelity.com (Positions → Download) and the widget picks the file up from your Downloads folder automatically. You can turn this off in General.</p>
           <div class="trade-box">
             <div class="tb-head"><b>Buy and sell history</b><span id="trStat" class="muted">Not imported</span></div>
-            <p class="fine" style="margin:4px 0 8px">Makes your history charts exact: they use how many shares you actually owned each day, including stocks you've sold. Keep your positions above up to date too, since the history is worked out backwards from them.</p>
+            <p class="fine" style="margin:4px 0 8px">History adds trade and payout details. Trades after your last positions snapshot can update shares. If a purchase is missing, import your current Positions CSV above and review the changes before pressing Done.</p>
             <ol class="fine tb-steps">
               <li>On Fidelity.com open <b>Activity &amp; Orders → History</b>.</li>
               <li>Pick the longest period Fidelity offers (like <b>Year to date</b> or a past year) and press <b>Download</b>. If it only allows shorter periods, download each one.</li>
@@ -300,7 +300,7 @@
             </ol>
             <p id="trWarn" class="tb-warn" hidden></p>
             <div class="ed-actions"><button id="importAct" class="link-btn">⤓ Import Fidelity history CSV</button><button id="clearAct" class="link-btn danger" hidden>Clear</button></div>
-            <p id="trMsg" class="ed-msg"></p>
+            <p id="trMsg" role="status" class="ed-msg"></p>
           </div>
         </div>
 

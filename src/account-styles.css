@@ -1265,3 +1265,6 @@ html.mobile #mmPortal .mm-flat,html.mobile #mmPortal .mm-link,html.mobile #mmPor
 html.mobile #mmPortal .mm-check input{height:20px;width:20px}
 html.mobile #mmPortal #mmDevice{font-size:16px;min-height:40px}
 @media(max-height:470px){#mmPortal .mm-art{display:none}}
+
+.ed-msg.info { color:var(--label); }
+#trMsg,#edMsg { line-height:1.45; overflow-wrap:anywhere; }
