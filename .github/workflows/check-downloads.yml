@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
-      - name: Verify the public update source and the three desktop downloads
+      - name: Verify the public update source and all four distributed archives
         run: |
           python3 - <<'PY'
           import hashlib,json,pathlib,urllib.request,shutil,zipfile,time
@@ -46,6 +46,14 @@ jobs:
                   for f in m['files']:
                       assert hashlib.sha256(z.read(manifest[:-13]+f['path'])).hexdigest()==f['sha256'],f['path']
                   print('PASS:',name,'archive CRC and 60 files')
+          pathlib.Path('iphone.zip').write_bytes(get(release+'iphone-app/Midnight-Market-iPhone-Xcode.zip'))
+          with zipfile.ZipFile('iphone.zip') as z:
+              assert z.testzip() is None
+              assert z.read('ios/Web/version.txt').strip()==b'7600'
+              for p in ["ios/webbuild.py","ios/Web/host.template.js","ios/Web/index.html","ios/Web/version.txt","ios/App/WebHostView.swift","ios/Shared/MobileLicense.swift","ios/Widget/MidnightWidget.swift"]:
+                  assert get(raw+p)==z.read(p), p
+              assert 'ios/MidnightMarket.xcodeproj/project.pbxproj' in z.namelist()
+          print('PASS: iPhone archive, project, web screens and native widget')
           script=get(raw+'mobile/stock-widget.js')
           assert b'const VERSION = 76;' in script and b'MM-L-' in script
           print('PASS: Scriptable build 76')
