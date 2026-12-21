@@ -1,0 +1,52 @@
+name: Verify published downloads
+on:
+  push:
+    branches: [check/downloads-76]
+    paths: ['.github/workflows/check-downloads.yml']
+permissions:
+  contents: read
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Verify the public update source and the three desktop downloads
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,pathlib,urllib.request,shutil,zipfile,time
+          release='https://github.com/MidnightMarketApp/stock-widget/releases/download/'
+          raw='https://raw.githubusercontent.com/MidnightMarketApp/stock-widget/e08b29474b65e853566cbe039616fdf5dabd6911/'
+          def get(url):
+              for attempt in range(4):
+                  try:
+                      with urllib.request.urlopen(url,timeout=40) as r:return r.read()
+                  except OSError:
+                      if attempt==3:raise
+                      time.sleep(3)
+          live=raw.rsplit('/',2)[0]+'/main/'
+          m=json.loads(get(raw+'manifest.json'))
+          assert m==json.loads(get(live+'manifest.json'))
+          for item in ('ios/Web/version.txt','ios/Web/index.html','mobile/stock-widget.js'):
+              assert get(live+item)==get(raw+item), item
+          assert get(live+'ios/Web/version.txt').strip()==b'7600'
+          print('Verified live main manifest, iPhone screens and Scriptable')
+          assert m['version']==76 and m['name']=='1.14.11'
+          assert len(m['files'])==60
+          for f in m['files']:
+              assert hashlib.sha256(get(raw+f['path'])).hexdigest()==f['sha256'], f['path']
+          print('60 verified raw update files')
+          for tag,name in [('windows','Windows'),('mac','Mac-Intel'),('mac','Mac-Apple-Silicon')]:
+              url=release+tag+'-v1.14.11/Midnight-Market-'+name+'-v1.14.11.zip'
+              with urllib.request.urlopen(url,timeout=120) as response,open('release.zip','wb') as out:
+                  shutil.copyfileobj(response,out)
+              with zipfile.ZipFile('release.zip') as z:
+                  assert z.testzip() is None
+                  manifest,=[p for p in z.namelist() if p.endswith('/app-live/manifest.json')]
+                  assert json.loads(z.read(manifest))==m
+                  for f in m['files']:
+                      assert hashlib.sha256(z.read(manifest[:-13]+f['path'])).hexdigest()==f['sha256'],f['path']
+                  print('PASS:',name,'archive CRC and 60 files')
+          script=get(raw+'mobile/stock-widget.js')
+          assert b'const VERSION = 76;' in script and b'MM-L-' in script
+          print('PASS: Scriptable build 76')
+          PY
