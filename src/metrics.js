@@ -15,6 +15,45 @@ const MM = (() => {
     }
     return Date.parse(day + 'T00:00:00Z') + (hour + dayOffsets.get(day)) * 3600000 + minute * 60000;
   }
+  // NYSE equity calendar (2026–2028), https://www.nyse.com/trade/hours-calendars.
+  // Alpaca overnight (8 PM–4 AM) belongs to the following trading date:
+  // https://docs.alpaca.markets/us/docs/245-trading-for-trading-api
+  const marketHolidays = new Set([
+    '2026-01-01','2026-01-19','2026-02-16','2026-04-03','2026-05-25','2026-06-19','2026-07-03','2026-09-07','2026-11-26','2026-12-25',
+    '2027-01-01','2027-01-18','2027-02-15','2027-03-26','2027-05-31','2027-06-18','2027-07-05','2027-09-06','2027-11-25','2027-12-24',
+    '2028-01-17','2028-02-21','2028-04-14','2028-05-29','2028-06-19','2028-07-04','2028-09-04','2028-11-23','2028-12-25'
+  ]);
+  const earlyCloses = new Set(['2026-11-27','2026-12-24','2027-11-26','2028-07-03','2028-11-24']);
+  const sessionClock = new Intl.DateTimeFormat('en-US', { timeZone:'America/New_York', hour:'2-digit', minute:'2-digit', hourCycle:'h23' });
+  const shiftMarketDay = (day, days) => new Date(Date.parse(day + 'T12:00:00Z') + days * dayMs).toISOString().slice(0,10);
+  function isMarketDay(day) {
+    const weekday = new Date(day + 'T12:00:00Z').getUTCDay();
+    return weekday !== 0 && weekday !== 6 && !marketHolidays.has(day);
+  }
+  function marketSession(now = Date.now()) {
+    const day = etDay(now);
+    const p = Object.fromEntries(sessionClock.formatToParts(now).map(({type,value}) => [type,value]));
+    const mins = Number(p.hour) * 60 + Number(p.minute);
+    // An evening session can run only if the following date is a trading day.
+    if (mins >= 1200) return isMarketDay(shiftMarketDay(day,1)) ? 'overnight' : 'closed';
+    if (!isMarketDay(day)) return 'closed';
+    if (mins < 240) return 'overnight';
+    if (mins < 570) return 'pre';
+    const early = earlyCloses.has(day);
+    if (mins < (early ? 780 : 960)) return 'open';
+    // NYSE late equity sessions end at 5 PM on listed half-days.
+    return mins < (early ? 1020 : 1200) ? 'post' : 'closed';
+  }
+  function nextOvernightMinutes(now = Date.now()) {
+    const t = Number(now), day = etDay(t);
+    for (let i = 0; i <= 7; i++) {
+      const evening = shiftMarketDay(day,i);
+      if (!isMarketDay(shiftMarketDay(evening,1))) continue;
+      const start = marketTime(evening,20);
+      if (start > t) return Math.ceil((start - t) / 60000);
+    }
+    return null;
+  }
   // Keep the target cadence measured from request start, with no overlapping polls.
   function pollDelay(seconds,elapsedMs) {
     const interval=Math.max(2,Number(seconds)||2)*1000;
@@ -239,7 +278,7 @@ const MM = (() => {
     }
     return groups;
   }
-  return { etDay, marketTime, pollDelay, ticker, livePrice, closingValue, weightedPE, summarize, shock, income, riskSeries, risk, events, clusters };
+  return { etDay, marketTime, marketSession, nextOvernightMinutes, pollDelay, ticker, livePrice, closingValue, weightedPE, summarize, shock, income, riskSeries, risk, events, clusters };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = MM;
 

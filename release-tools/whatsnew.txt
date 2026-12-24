@@ -1,3 +1,2 @@
-- Fixed Fidelity History imports that could miss a second purchase on the same day or a trade that posted late. Reimporting overlapping history keeps previously counted fills.
-- Import results now show which share counts changed. If earlier purchases are missing, download a current Fidelity Positions CSV. In Settings → Holdings, choose Import Positions CSV, review every included account, then select Done.
-- The positions importer rejects order and activity reports. Scriptable continues to support positions only.
+- Correct market status and quote refresh timing for exchange holidays and early closes, including Christmas Eve and Christmas Day.
+- Overnight countdown skips holiday closures and reopens on the next eligible trading evening.

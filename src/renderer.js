@@ -1175,7 +1175,7 @@ function render() {
   const lastClose=MM.closingValue(everything,quotes,errors);
   $('closingLine').hidden=!everything.length;
   // what both accounts were worth at the 9:30 open and at the 4 PM close of the latest session
-  const regular=everything.some(h=>quotes[h.symbol]?.session==='open');
+  const regular=clockSession()==='open' && everything.some(h=>quotes[h.symbol]?.session==='open');
   let openValue=0, openDay=null;
   for (const h of everything) {
     const q=quotes[h.symbol], sh=+h.shares||0;
@@ -1191,9 +1191,9 @@ function render() {
   const showOpen=regular && openValue!=null && openDay===MM.etDay(Date.now());
   $('closeLabel').textContent=showOpen?'Day open':regular?'Prev close':'Day close';
   $('closingValue').textContent=fmtMoney(showOpen?openValue:lastClose);
-  $('closingLine').title=showOpen?'Both accounts at today\'s 9:30 AM opening prices. Changes to the 4 PM close after the market closes. Funds count at the prior day\'s price.':
+  $('closingLine').title=showOpen?'Both accounts at today\'s 9:30 AM opening prices. Changes to the regular close after the market closes. Funds count at the prior day\'s price.':
     lastClose==null?'Waiting for complete regular closing prices.':
-    'Both accounts at the last 4 PM closing prices, using the shares in this widget. Excludes untracked cash. Changes to the 9:30 AM open when the market opens.';
+    'Both accounts at the last regular closing prices, using the shares in this widget. Excludes untracked cash. Changes to the 9:30 AM open when the market opens.';
   const holdingStale=everything.some(h=>errors[h.symbol]);
   const night=clockSession()==='overnight';
   const indicative=everything.some(h=>quotes[h.symbol]?.extSession==='overnight');
@@ -1368,15 +1368,7 @@ function dividendCard(list) {
 
 // ---------- overnight moves view (moon button) ----------
 function untilOvernight() {
-  // minutes until the next overnight session opens (8 PM ET, Sun-Thu)
-  for (let m = 1; m <= 7 * 1440; m += 1) {
-    const d = new Date(Date.now() + m * 60000);
-    const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: 'numeric', hour12: false }).formatToParts(d);
-    const get = (t) => (parts.find(x => x.type === t) || {}).value;
-    const mins = (+get('hour') % 24) * 60 + +get('minute'), wd = get('weekday');
-    if (mins === 1200 && !['Fri', 'Sat'].includes(wd)) return m;
-  }
-  return null;
+  return MM.nextOvernightMinutes();
 }
 function renderNight(list) {
   const el = $('night');
@@ -1392,7 +1384,7 @@ function renderNight(list) {
     if (!store.hasAlpaca) why = 'To see overnight moves, add your free Alpaca keys in <b>Settings → Overnight Prices</b>.';
     else if (clockSession() !== 'overnight') {
       const m = untilOvernight();
-      why = `Overnight trading runs Sunday 8 PM to Friday 4 AM ET.${m ? ` Next session opens in <b>${m >= 1440 ? Math.floor(m / 1440) + 'd ' : ''}${Math.floor(m % 1440 / 60)}h ${m % 60}m</b>.` : ''}`;
+      why = `Overnight trading runs on eligible nights, 8 PM to 4 AM ET.${m ? ` Next session opens in <b>${m >= 1440 ? Math.floor(m / 1440) + 'd ' : ''}${Math.floor(m % 1440 / 60)}h ${m % 60}m</b>.` : ''}`;
     } else why = overnightError ? '⚠ ' + esc(overnightError) : 'Waiting for overnight prices…';
     el.innerHTML = `<div class="night-empty">🌙<p>${why}</p></div>`;
     return;
@@ -1407,7 +1399,7 @@ function renderNight(list) {
     <div class="night-sum">
       <div><span class="k">Overnight · Individual + Roth IRA</span>
         <b class="${cls(gain)}">${fmtSigned(gain)}</b> <span class="${cls(gain)}">${fmtArrowPct(base ? gain / base : 0)}</span></div>
-      <span class="night-asof">vs 4 PM close${asOf ? ' · ' + new Date(asOf).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''}</span>
+      <span class="night-asof">vs regular close${asOf ? ' · ' + new Date(asOf).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''}</span>
     </div>
     ${nightBars(have)}
     ${missing.map(r => `
@@ -1594,25 +1586,13 @@ setInterval(() => { if (store && !editing) tickUpdated(); }, 1000);
 
 // US market hours by the clock (Eastern Time), used alongside what Yahoo reports
 function clockSession() {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: 'numeric', hour12: false }).formatToParts(new Date());
-  const get = (t) => (parts.find(x => x.type === t) || {}).value;
-  const wd = get('weekday');
-  const mins = (+get('hour') % 24) * 60 + +get('minute');
-  if (wd === 'Sat') return 'closed';
-  if (wd === 'Sun') return mins >= 1200 ? 'overnight' : 'closed';   // overnight opens Sunday 8 PM
-  if (mins < 240) return 'overnight';                               // 12 - 4 AM, Mon-Fri
-  if (mins < 570) return 'pre';                                     // 4:00 - 9:30 AM
-  if (mins < 960) return 'open';                                    // 9:30 AM - 4:00 PM
-  if (mins < 1200) return 'post';                                   // 4:00 - 8:00 PM
-  return wd === 'Fri' ? 'closed' : 'overnight';                     // 8 PM - midnight, Mon-Thu
+  return MM.marketSession();
 }
 function currentSession() {
-  const qs = Object.values(quotes);
-  if (store.hasAlpaca && clockSession() === 'overnight') return 'overnight';
-  for (const s of ['open', 'pre', 'post']) if (qs.some(q => q.session === s)) return s;
-  const c = clockSession();
-  if (c === 'overnight' && !store.hasAlpaca) return 'closed';   // no overnight data source set up
-  return c;
+  // Market status and polling depend on the equity calendar, not a stale
+  // quote's session. Keep quote prices/timestamps separate from this label.
+  const session = clockSession();
+  return session === 'overnight' && !store.hasAlpaca ? 'closed' : session;
 }
 
 // ---------- appearance choices (Settings → Appearance) ----------

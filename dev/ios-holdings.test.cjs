@@ -8,7 +8,14 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const vm = require('node:vm');
 const html = readFileSync(join(__dirname, '../ios/Web/index.html'), 'utf8');
-const host = new vm.Script(html.match(/<script>([\s\S]*?)<\/script>/)[1]);
+// The signed-in host now lives inside startPhone(); the old harness ran the
+// license UI against a store-only DOM mock. Test the host after authorization,
+// without invoking any real license or native networking operation.
+const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const begin = script.indexOf('function startPhone(initialStore) {');
+const end = script.indexOf('// Shared, dependency-free portfolio calculations', begin);
+assert.ok(begin >= 0 && end > begin, 'generated authorized host is present');
+const host = new vm.Script(script.slice(begin + 'function startPhone(initialStore) {'.length, end));
 
 function phone() {
   const state = {
@@ -31,7 +38,9 @@ function phone() {
   }
   state.launch = () => {
     const ctx = {
-      webkit: { messageHandlers: { native: { postMessage } } },
+      initialStore: structuredClone(state.disk),
+      current: () => true,
+      sendNative: (op,args) => postMessage({op,...args}),
       document: { documentElement: { classList: { add() {} } } },
       // No clock advances. Done must write before control returns to the portfolio.
       setInterval() {}, setTimeout() {}, clearTimeout() {}
